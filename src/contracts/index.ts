@@ -13,7 +13,9 @@ export const POWER_IDS = ['strength', 'flight', 'speed', 'earth', 'telekinesis',
 export type PowerId = (typeof POWER_IDS)[number];
 
 export const MAX_LEVEL = 60;
-export const POWER_PICK_LEVELS = [1, 20, 40] as const;
+export const POWER_PICK_LEVELS = [1, 10, 20] as const;
+/** Points needed in each tree to unlock a two-power or three-power synergy. */
+export const SYNERGY_POINTS = 3, TRIAD_POINTS = 6;
 export const TREE_COST = 40;
 
 /** Global scaling. Author all player damage at level 1 (a basic hit is ~10, a big cooldown ~40, an ultimate ~150).
@@ -463,7 +465,7 @@ export interface SynergyDef {
   name: string;
   description: string;
   powers: PowerId[];
-  /** Points required in EACH listed tree. Default 5. */
+  /** Points required in EACH listed tree. The game caps this at SYNERGY_POINTS, or TRIAD_POINTS for three powers. */
   requiresPoints?: number;
   icon: string;
   ability?: AbilityDef;

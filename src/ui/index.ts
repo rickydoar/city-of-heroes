@@ -1,7 +1,7 @@
 import type { GameContext, GameModule, GamePhase } from '@/contracts';
 import { TAGLINE, TITLE, type Game } from '@/game/game';
 import type { Powers } from '@/game/powers';
-import { isPowerId } from '@/game/progression';
+import { isPowerId, picksEarned } from '@/game/progression';
 import { safe } from '@/game/util';
 import { $, $$, esc, h, isCustom, loadSettings, saveSettings, type Screen, type ScreenId, type UI } from './dom';
 import { Credits } from './credits';
@@ -114,7 +114,7 @@ export function createUI(ctx: GameContext): GameModule {
   const quick = { level: 40, powers: [] as string[] };
   function showQuick() {
     const q = $(menu, '.quick'); q.classList.remove('hidden');
-    const max = quick.level >= 40 ? 3 : quick.level >= 20 ? 2 : 1; quick.powers = quick.powers.slice(0, max);
+    const max = picksEarned(quick.level); quick.powers = quick.powers.slice(0, max);
     q.innerHTML = `<h3>Free roam</h3><p>Sessions started here are not saved.</p><label>Level <b>${quick.level}</b></label><input type="range" min="1" max="60" value="${quick.level}" style="--p:${((quick.level - 1) / 59) * 100}%">
       <label>Powers <b>${quick.powers.length}/${max}</b></label><div class="qgrid">${[...pw.defs.values()].map((d) => `<button data-p="${d.id}" class="${quick.powers.includes(d.id) ? 'on' : ''}" style="--c:${d.color}">${emblem(d)}<span>${esc(d.name)}</span></button>`).join('')}</div>
       <button class="cta" data-a="go"><span>Deploy</span></button>`;
@@ -124,12 +124,12 @@ export function createUI(ctx: GameContext): GameModule {
   }
   menu.addEventListener('click', (e) => {
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-p]'); if (!t) return; ui.sfx('ui.click');
-    if (t.dataset.p) { const i = quick.powers.indexOf(t.dataset.p), max = quick.level >= 40 ? 3 : quick.level >= 20 ? 2 : 1; if (i >= 0) quick.powers.splice(i, 1); else { if (quick.powers.length >= max) quick.powers.shift(); quick.powers.push(t.dataset.p); } showQuick(); return; }
+    if (t.dataset.p) { const i = quick.powers.indexOf(t.dataset.p), max = picksEarned(quick.level); if (i >= 0) quick.powers.splice(i, 1); else { if (quick.powers.length >= max) quick.powers.shift(); quick.powers.push(t.dataset.p); } showQuick(); return; }
     switch (t.dataset.a) {
       case 'continue': game.load(); lock(); break;
       case 'new': if (game.hasSave()) ui.confirm('Start a new game?', 'Your saved hero will be replaced once you choose a new power.', 'Start over', () => { game.debug = false; game.newGame(); lock(); }); else { game.debug = false; game.newGame(); lock(); } break;
       case 'quick': showQuick(); break;
-      case 'go': { const ids = quick.powers.filter(isPowerId); const n = quick.level >= 40 ? 3 : quick.level >= 20 ? 2 : 1; const rest = [...pw.defs.keys()].filter((p) => !ids.includes(p)).sort(() => Math.random() - 0.5); game.startDebug({ level: quick.level, powers: [...ids, ...rest].slice(0, ids.length || n) }); lock(); break; }
+      case 'go': { const ids = quick.powers.filter(isPowerId); const n = picksEarned(quick.level); const rest = [...pw.defs.keys()].filter((p) => !ids.includes(p)).sort(() => Math.random() - 0.5); game.startDebug({ level: quick.level, powers: [...ids, ...rest].slice(0, ids.length || n) }); lock(); break; }
       case 'settings': open('settings'); break;
       case 'credits': open('credits'); break;
     }

@@ -1,4 +1,4 @@
-import { MAX_LEVEL, type Entity, type GameContext, type GameEvents, type GameModule, type GamePhase, type GameState, type GameSystem, type MissionSystem, type Objective, type PowerId, type Vec3 } from '@/contracts';
+import { MAX_LEVEL, POWER_PICK_LEVELS, type Entity, type GameContext, type GameEvents, type GameModule, type GamePhase, type GameState, type GameSystem, type MissionSystem, type Objective, type PowerId, type Vec3 } from '@/contracts';
 import { FallbackMissions } from './fallback';
 import { Fx } from './fx';
 import { MAX_POWERS, type Powers, type PowerSave } from './powers';
@@ -178,7 +178,7 @@ export class Game implements GameSystem, GameModule {
     this.ctx.events.emit('power:offered', { options: opts });
     return true;
   }
-  /** Postpone a level 20/40 pick. The first pick is mandatory. */
+  /** Postpone a later pick. The first pick is mandatory. */
   deferPick() { if (this.state.phase === 'powerSelect' && this.pw.owned().length > 0) { this.pickDelay = Infinity; this.enterPlay(); } }
 
   offerPowers(): PowerId[] {
@@ -240,7 +240,7 @@ export class Game implements GameSystem, GameModule {
     const ids = [...this.pw.defs.keys()];
     let powers = o?.powers ?? (q.get('powers') ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(isPowerId).filter((p) => this.pw.defs.has(p));
     powers = [...new Set(powers)].slice(0, MAX_POWERS);
-    const minL = [1, 1, 20, 40][powers.length];
+    const minL = POWER_PICK_LEVELS[Math.max(0, powers.length - 1)];
     const level = clamp(Math.round(o?.level ?? (Number(q.get('level')) || (q.has('showcase') ? 60 : minL))), 1, MAX_LEVEL);
     const screen = q.get('screen');
     if (!powers.length && !q.has('skipintro') && screen !== 'select' && !o) powers = rollOffer(ids, [], ctx.rand, picksEarned(level));

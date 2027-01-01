@@ -135,3 +135,30 @@ export async function pack(level: number, talents: string[], seed: number) {
   mon.passive = false; mon.despawn();
   return { names, shots, first, hp: list[0].maxHealth };
 }
+
+/** Start a hero with one power. `levelTo` then walks them up. */
+export async function unlockStart() {
+  await begin('strength', 3);
+  m.reset();
+  ctx.monsters.despawn();
+}
+
+/** Gain XP one level at a time until `level` or until a power is offered. */
+export async function levelTo(level: number) {
+  const name = (id: PowerId) => ctx.powers.defs.get(id)!.name;
+  while (game.state.level < level && game.state.phase === 'playing') {
+    game.addXp(game.state.xpToNext - game.state.xp, 'Test');
+    for (let i = 0; i < (game.state.pendingPicks ? 300 : 3) && game.state.phase === 'playing'; i++) step();
+  }
+  if (game.state.phase !== 'powerSelect') return { offered: false, line: `Level ${game.state.level}: no new power offered (holding ${ctx.powers.owned().map(name).join(', ')})` };
+  for (let i = 0; i < 45; i++) { step(); await wait(10); }
+  const head = document.querySelector('.sel-head h1')?.textContent ?? '';
+  const cards = [...document.querySelectorAll('.sel-cards .card-t b')].map((c) => c.textContent);
+  return { offered: true, level: game.state.level, line: `Level ${game.state.level}: offered "${head}": ${cards.join(', ')}` };
+}
+
+export async function unlockChosen() {
+  const had = ctx.powers.owned().length;
+  for (let i = 0; i < 400 && (ctx.powers.owned().length === had || game.state.phase !== 'playing'); i++) { step(); await wait(50); }
+  return `  Now holding: ${ctx.powers.owned().map((id) => ctx.powers.defs.get(id)!.name).join(', ')}`;
+}

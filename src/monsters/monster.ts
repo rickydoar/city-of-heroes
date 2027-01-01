@@ -61,7 +61,7 @@ export class Monster implements Entity {
     const grow = 1 + Math.min(0.25, Math.max(0, this.level - def.min) * 0.008);
     const k = grow * (this.variant?.scale ?? 1) * (this.elite ? 1.3 : 1) * (0.94 + r() * 0.12);
     this.scale = def.scale * k; this.radius = def.radius * k; this.height = def.height * k; this.mass = def.mass * k * k * k;
-    this.maxHealth = this.health = Math.round(def.hp * this.ps * this.tuned(monsterHealth(this.level, def.cost)) * (this.variant?.hp ?? 1) * (this.elite ? eliteHealth(def) * (1 + this.level / 100) * (this.affix?.hp ?? 1) : 1));
+    this.maxHealth = this.health = Math.round(def.hp * this.ps * this.tuned(monsterHealth(this.level, def.cost)) * (this.variant?.hp ?? 1) * (this.elite ? eliteHealth(def) * (1 + this.level / 150) * (this.affix?.hp ?? 1) : 1));
     this.speed = def.speed * (this.affix?.speed ?? 1) * (0.95 + r() * 0.1);
     this.resist = { ...(this.variant?.resist ?? def.resist), ...(this.affix?.resist ?? {}) };
     // Keep resistances meaningful without walling off a hero who has one damage type.
@@ -92,7 +92,7 @@ export class Monster implements Entity {
 
   /** Minions called by a boss get half the extra toughness, to keep boss fights near their old pace. */
   private tuned(x: number) { return this.group?.startsWith('boss-') ? 1 + (x - 1) * 0.5 : x; }
-  get dmgMul() { return this.ps * this.tuned(monsterDamage(this.level)) * (this.elite ? (this.level < 25 ? 1.3 : 1.7) : 1) * (1 + this.enraged * 0.2); }
+  get dmgMul() { return this.ps * this.tuned(monsterDamage(this.level)) * (this.elite ? (this.level < 25 ? 1.25 : 1.45) : 1) * (1 + this.enraged * 0.2); }
   center(out: THREE.Vector3) { return out.set(this.position.x, this.position.y + this.height * 0.55, this.position.z); }
   socket(n: string, out: THREE.Vector3) { return this.model ? this.model.socket(n, out) : this.center(out); }
   has(s: StatusId) { return this.statuses.has(s); }

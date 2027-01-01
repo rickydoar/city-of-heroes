@@ -13,7 +13,7 @@ Open `http://localhost:5173` and choose **New game**. `npm run build` makes a pr
 
 - San Francisco built from real map data, with fifteen landmarks including the Golden Gate and Bay bridges, traffic, pedestrians, trees and damageable buildings.
 - An origin sequence and a six-chapter story, plus side challenges and city emergencies.
-- Twelve powers with talent trees and synergies between them.
+- Twelve powers with talent trees and synergies between them. A second power unlocks at level 10 and a third at level 20.
 - Sixteen monster kinds and six multi-phase bosses, from level 1 to 60.
 - Attacks punch holes in buildings and leave cracks, broken glass, scorch, fire, rubble and craters. Buildings stay standing; bridges can collapse.
 

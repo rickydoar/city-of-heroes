@@ -1,4 +1,5 @@
-import type { AbilityDef, PowerDef, PowerId, SlotId, TalentNode } from '@/contracts';
+import * as contracts from '@/contracts';
+import { POWER_PICK_LEVELS, type AbilityDef, type PowerDef, type PowerId, type SlotId, type TalentNode } from '@/contracts';
 
 /** The first talent a typical player takes, and the branch they push deepest. */
 const PLAN: Record<PowerId, { first: string; focus: string }> = {
@@ -72,6 +73,9 @@ export function talentOrder(def: PowerDef, points: number): string[] {
   return out;
 }
 
+// Older checkouts measured with --root lack this constant.
+const SYNERGY_POINTS: number = (contracts as any).SYNERGY_POINTS ?? 5;
+
 export interface Build { level: number; powers: PowerId[]; split: number[] }
 
 /** Default build for measuring one power: every point in that power, overflow into partners. */
@@ -81,10 +85,12 @@ export function soloBuild(p: PowerId, level: number): Build {
 }
 /** A typical campaign build: one power per pick earned, weighted toward the first. */
 export function campaignBuild(p: PowerId, level: number): Build {
-  const [b, c] = PARTNERS[p];
-  if (level < 20) return { level, powers: [p], split: [level] };
-  if (level < 40) { const s = Math.max(5, Math.round(level * 0.3)); return { level, powers: [p, b], split: [level - s, s] }; }
-  const t = Math.max(5, Math.round((level - 30) * 0.35)), s = Math.round((level - t) * 0.3);
+  const [b, c] = PARTNERS[p], [, second, third] = POWER_PICK_LEVELS;
+  // Each new power gets enough points to open its synergy, then a steady share.
+  const share = (since: number, k: number) => Math.max(SYNERGY_POINTS, Math.round((level - since + 10) * k));
+  if (level < second) return { level, powers: [p], split: [level] };
+  if (level < third) { const s = share(second, 0.3); return { level, powers: [p, b], split: [level - s, s] }; }
+  const t = share(third, 0.3), s = share(second, 0.3);
   return { level, powers: [p, b, c], split: [level - s - t, s, t] };
 }
 export function evenBuild(powers: PowerId[], level: number): Build {

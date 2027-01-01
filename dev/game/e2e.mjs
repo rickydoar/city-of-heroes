@@ -45,9 +45,9 @@ await p.keyboard.down('KeyG'); await adv(0.05); await p.keyboard.up('KeyG'); awa
 ok(await E(() => window.__game.powers.slots()[5].cooldown > 0), 'rebound key casts');
 // map
 await p.keyboard.press('KeyM'); await adv(0.1); await p.mouse.click(900, 300); ok(await E(() => !!window.__game.game.waypoint), 'waypoint'); await p.keyboard.press('KeyM');
-// level 20
-await E(() => { const g = window.__game.game; while (g.state.level < 20) g.addXp(g.state.xpToNext, 't'); });
-await adv(30); ok(await ph() === 'powerSelect', 'second pick at 20');
+// level 10
+await E(() => { const g = window.__game.game; while (g.state.level < 10) g.addXp(g.state.xpToNext, 't'); });
+await adv(30); ok(await ph() === 'powerSelect', 'second pick at 10');
 ok(await E(() => !window.__game.game.offer.includes('strength') && window.__game.game.offer.length === 4), 'offer excludes owned');
 await adv(1); await p.keyboard.press('Escape'); ok(await ph() === 'playing', 'defer pick');
 await p.keyboard.press('KeyN'); await adv(1); await p.keyboard.press('Enter'); await p.waitForTimeout(1400);
@@ -59,7 +59,16 @@ ok(await ph() === 'dead', 'dead'); await adv(2.5); await p.keyboard.press('Enter
 await p.keyboard.press('Escape'); await p.click('[data-a=quit]'); ok(await ph() === 'menu', 'quit to menu');
 await p.reload(); await p.waitForFunction(() => window.__game); await adv(0.1);
 await p.click('[data-a=continue]'); await adv(0.2);
-ok(await E(() => { const G = window.__game; return G.game.state.level === 20 && G.powers.owned().length === 2 && G.powers.totalInvested() === 1 && G.game.state.talentPoints === 19 && G.powers.slots()[5].ability?.name === 'Ground Slam'; }), 'save restored');
+ok(await E(() => { const G = window.__game; return G.game.state.level === 10 && G.powers.owned().length === 2 && G.powers.totalInvested() === 1 && G.game.state.talentPoints === 9 && G.powers.slots()[5].ability?.name === 'Ground Slam'; }), 'save restored');
+// a save from before the picks moved earlier owes both
+await E(() => { const g = window.__game.game; g.save(); const k = 'superhuman.save.v1', d = JSON.parse(localStorage.getItem(k)); d.level = 25; d.powers = { owned: [d.powers.owned[0]], ranks: {} }; localStorage.setItem(k, JSON.stringify(d)); });
+await p.reload(); await p.waitForFunction(() => window.__game); await adv(0.1);
+await p.click('[data-a=continue]'); await adv(0.2);
+ok(await E(() => window.__game.game.state.pendingPicks === 2), 'old save owes two picks');
+await adv(30); await adv(1); await p.keyboard.press('Enter'); await p.waitForTimeout(1400); await adv(30);
+ok(await ph() === 'powerSelect' && await E(() => window.__game.powers.owned().length === 2), 'second owed pick follows');
+await adv(1); await p.keyboard.press('Enter'); await p.waitForTimeout(1400);
+ok(await E(() => window.__game.powers.owned().length === 3), 'third power');
 // kinds
 const r = await E(() => { const G = window.__game, P = G.powers; P.bindings.reset(); P.restore({ owned: ['fire'], ranks: {} }, 60); G.game.state.level = 60; P.autoSpend(); const out = {};
   for (const s of P.slots()) { if (!s.ability || s.ability.powerId === 'base') continue; G.ctx.player.energy = 100; const k = s.ability.kind, sl = s.slot; G.press(sl); G.step(0.03); G.step(0.03); const act = P.slots().find(x => x.slot === sl).active; G.rel(sl); G.step(0.03); const st = P.slots().find(x => x.slot === sl); out[k] = [act, st.active, st.cooldown > 0]; }
