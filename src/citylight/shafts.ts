@@ -242,6 +242,9 @@ void main() {
   vec3 ax = normalize(cross(uAlong, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0));
   vec3 ay = cross(ax, uAlong);
   bool beams = uContrast > 0.01;
+  float c = dot(dir, clSun.xyz);
+  // 1 looking into the sun, 0 from the side, where beams are softer and weaker.
+  float facing = smoothstep(0.9, 0.97, mix(dot(-uCamWorld[2].xyz, clSun.xyz), c, 0.1));
   // At low sun spend the steps nearer the camera, where beams are resolved.
   float span = beams && !mapped ? min(reach, mix(${REACH}.0, 1100.0, uContrast)) : reach;
   for (int i = 0; i < ${N}; i++) {
@@ -270,19 +273,18 @@ void main() {
       vec2 g = top - p.y;
       // Shallow gaps between low roofs would only lay a sheet of light over them.
       vec2 deep = smoothstep(vec2(4.0, 12.0), vec2(18.0, 45.0), top - max(m.g, m.r));
-      vec2 inside = smoothstep(vec2(-2.0, -6.0), vec2(8.0, 24.0), g) * deep;
-      float gap = max(inside.x, inside.y * 0.4) * mix(0.15, 1.0, gapAt.b);
+      vec2 inside = smoothstep(mix(vec2(-4.0, -10.0), vec2(-2.0, -6.0), facing), mix(vec2(14.0, 32.0), vec2(8.0, 24.0), facing), g) * deep;
+      float gap = mix(mix(inside.x, inside.y, 0.3), max(inside.x, inside.y * 0.4), facing) * mix(0.15, 1.0, gapAt.b);
       if (gap > 0.0) {
         vec2 c2 = vec2(dot(p, ax), dot(p, ay));
-        float streak = noise(c2 / vec2(7.0, 16.0)) * 0.65 + noise(c2 / vec2(23.0, 40.0) + 7.3) * 0.35;
-        streak = mix(0.2, 1.9, smoothstep(0.36, 0.72, streak));
+        float streak = mix(noise(c2 / vec2(23.0, 40.0) + 7.3), noise(c2 / vec2(7.0, 16.0)), mix(0.35, 0.65, facing));
+        streak = mix(mix(0.4, 0.2, facing), mix(1.7, 1.9, facing), smoothstep(mix(0.3, 0.36, facing), mix(0.76, 0.72, facing), streak));
         float fall = exp(-start / 500.0) * (1.0 - smoothstep(500.0, 1000.0, start)) * smoothstep(0.0, 25.0, start + len * 0.5) * exp(y / -260.0);
         beam += gap * lit * len * streak * fall;
       }
     }
     start = end;
   }
-  float c = dot(dir, clSun.xyz);
   float phase = mix(hg(c, 0.7), 1.0 / (4.0 * 3.14159265), 0.35);
   float v = sum * phase;
   // Soft shoulder, for engines whose own fog already carries some of this glow.
@@ -291,6 +293,8 @@ void main() {
   if (beams) {
     // At low sun, hold back even haze and bring out the beams between buildings.
     float lobe = 0.5 + 0.6 * smoothstep(-0.3, 0.9, c) + 0.3 * pow(max(c, 0.0), 8.0);
+    // Seen from the side, beams scatter far less and stay off nearby facades.
+    lobe *= mix(0.4 * smoothstep(110.0, 340.0, reach), 1.0, facing);
     float b = 1.0 - exp(-beam * uHaze.x * 12.0);
     v = mix(v, v * 0.15, uContrast);
     ray = b * lobe * uContrast;
