@@ -210,6 +210,7 @@ export class Fx {
   /** Immediate-mode ribbon callbacks, invoked each frame. */
   drawers = new Set<(fx: Fx) => void>();
   quiet = false; // suppress screen fx (previews)
+  onClear = new Set<() => void>();
 
   constructor(readonly ctx: GameContext) {
     const b = BUDGET[ctx.quality] ?? BUDGET.medium;
@@ -475,6 +476,7 @@ export class Fx {
   sound(name: string, at?: Vec3, volume = 1, pitch = 1) { if (!this.quiet) this.ctx.audio?.play(name, { at, volume, pitch }); }
 
   clear() {
+    for (const f of this.onClear) f();
     for (const b of this.batches) { b.arr(1).fill(0); b.wrapped = true; b.mark(0); }
     this.decals.arr(2).fill(0); this.decals.wrapped = true; this.decals.mark(0);
     this.bolts = []; this.trails = []; this.beams = []; this.tasks = []; this.lights = 0;
