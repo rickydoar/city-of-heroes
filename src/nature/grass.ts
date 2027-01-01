@@ -173,6 +173,7 @@ export class Grass {
         let clear = true;
         for (let e = 0; e < 8 && clear; e++) clear = green(w.surfaceAt(px + RING[e * 2], pz + RING[e * 2 + 1]));
         if (!clear) continue;
+        if (this.place.footprint(px, pz)?.covered(px, h, pz)) continue;
         let c = this.place.coverAt(px, pz);
         if (c === COVER.paved || c === COVER.bare) continue;
         const nz = noise2(px / 9, pz / 9, 5), big = noise2(px / 60, pz / 60, 6);

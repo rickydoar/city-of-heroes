@@ -41,7 +41,7 @@ export async function createNature(ctx: GameContext): Promise<NatureModule> {
   const mats = createTreeMaterials(tex, u, false), dyn = createTreeMaterials(tex, u, true);
   const treeModels = models.filter((_, i) => !species.some((s) => s.shrub && s.models.includes(i)));
   const imp = createImpostors(renderer, treeModels, tex, u, q);
-  const placement = new Placement(ctx.world, models, species, geo, q.density);
+  const placement = new Placement(ctx.world, models, species, geo, q.density, ctx.scene);
   const field = new Field(models, placement, mats, imp, u, q);
   const grounding = new Grounding(models);
   field.onRebuild = () => grounding.fill(field.nearList);

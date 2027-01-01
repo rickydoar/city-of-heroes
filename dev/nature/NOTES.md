@@ -7,6 +7,7 @@ Entry: `src/nature/index.ts` exports `createNature(ctx): Promise<NatureModule>`.
 - Species: Canary Island date palm, Mexican fan palm, London plane, ficus, a generic broadleaf, Monterey cypress, eucalyptus, Monterey pine, park shrubs and coastal scrub.
 - Trees stream in 128 m cells. Two instanced mesh LODs morph into each other and hand over to impostors baked at startup from 12 azimuths and 4 elevations. `ctx.quality` sets distances, budgets and density (`src/nature/util.ts`).
 - Trees surveyed inside a `roadsNear` ribbon move onto the kerb. Water and building footprints are skipped. Green ground the survey left empty gets procedural fill.
+- `src/nature/landmarks.ts` reads the coarsest LOD meshes under scene groups named `landmarks*` at startup and maps their footprint from above. Trees keep clear of that structure, overhangs and pergolas included, and crowns beside it are narrowed or dropped. Trees under high bridge decks are shortened to fit. Surveyed trees may stand on low landmark paving; grass and shrubs may not. The Conservatory's front garden (apart from four palms) and the lagoon side of the Palace of Fine Arts rotunda stay open.
 - Near-field grass grows only on `grass` or `foliage` surfaces, clear of roads, pavements and paths.
 
 ## API beyond GameModule

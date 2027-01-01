@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { RoadPath, WorldSystem } from '@/contracts';
 import type { TreeModel } from './geometry';
+import { LandmarkMask, type Footprint } from './landmarks';
 import { Sp, isPalm, type SpeciesInfo } from './species';
 import { assetUrl, clamp, fetchGz, hash2, mulberry32, noise2 } from './util';
 
@@ -14,7 +15,7 @@ export interface Tree {
   /** 0 standing, 1 taken over by destruction */
   state: number; damage: number; shake: number; shrub: boolean; pit?: number;
 }
-export interface Cell { key: number; cx: number; cz: number; trees: Tree[]; shrubs: Tree[] | null; roads: Roads | null; minY: number; maxY: number }
+export interface Cell { key: number; cx: number; cz: number; trees: Tree[]; shrubs: Tree[] | null; roads: Roads | null; foot?: Footprint | null; minY: number; maxY: number }
 
 // Cores of hand-built landmarks, kept free of generated fill. [lat, lon, radius]
 const KEEP_CLEAR: [number, number, number][] = [
@@ -22,6 +23,15 @@ const KEEP_CLEAR: [number, number, number][] = [
   [37.7762, -122.4328, 25], [37.7552, -122.4528, 50], [37.7786, -122.3893, 120], [37.8267, -122.423, 50], [37.7793, -122.4193, 70],
   [37.7908, -122.4056, 8], [37.8059, -122.4229, 40], [37.7726, -122.4602, 40],
 ];
+
+// Open ground in front of landmarks, as [lat, lon, x0, z0, x1, z1] in metres from the anchor.
+const GARDEN = { lat: 37.7726, lon: -122.4602 };
+const OPEN: [number, number, number, number, number, number][] = [
+  [GARDEN.lat, GARDEN.lon, -44, 8, 44, 100], // the Conservatory's formal front garden
+  [37.8029, -122.4484, 15, -28, 70, 28], // the view of the Palace of Fine Arts rotunda across its lagoon
+];
+// Palms flanking the Conservatory entrance.
+const GARDEN_PALMS: [number, number, number][] = [[-13, 27, 17], [11, 25, 17], [-17, 33, 14], [15, 31, 14]];
 
 export interface GeoData { trees: ArrayBuffer; cover: ArrayBuffer }
 export async function loadGeo(): Promise<GeoData> {
@@ -91,10 +101,15 @@ export class Placement {
   private v = new THREE.Vector3();
   private useCollide = true; private avoidAsphalt = true; private probed = false;
   inventory = 0;
+  private mask: LandmarkMask; private garden: { x: number; z: number };
+  private open: number[][];
   /** Harness hook: replaces generated content for a cell. */
   custom?: (cx: number, cz: number, add: (x: number, z: number, sp: number, h: number) => void) => void;
 
-  constructor(private world: WorldSystem, private models: TreeModel[], private species: SpeciesInfo[], geo: GeoData, private density: number) {
+  constructor(private world: WorldSystem, private models: TreeModel[], private species: SpeciesInfo[], geo: GeoData, private density: number, scene?: THREE.Object3D) {
+    this.mask = new LandmarkMask(scene, CELL);
+    this.garden = world.geoToWorld(GARDEN.lat, GARDEN.lon).clone();
+    this.open = OPEN.map(([la, lo, x0, z0, x1, z1]) => { const p = world.geoToWorld(la, lo); return [p.x + x0, p.z + z0, p.x + x1, p.z + z1]; });
     const dv = new DataView(geo.trees);
     const n = dv.getUint32(4, true);
     // The projection is affine; sample geoToWorld once instead of allocating per tree.
@@ -165,6 +180,44 @@ export class Placement {
     return false;
   }
 
+  private inOpen(x: number, z: number) {
+    for (const o of this.open) if (x > o[0] && x < o[2] && z > o[1] && z < o[3]) return true;
+    return false;
+  }
+
+  /** Landmark footprint under a point's cell. */
+  footprint(x: number, z: number) { return this.custom ? null : this.mask.at(Math.floor(x / CELL), Math.floor(z / CELL)); }
+
+  /** Fits a tree beside landmark structure. Returns false when there is no room. */
+  private fit(t: Tree, f: Footprint, roads: Roads | null): boolean {
+    const M = this.models[t.model];
+    const H = M.height * t.sy;
+    const R = Math.max(M.crownR.x, M.crownR.z) * t.sx, base = Math.max(2, (M.crown.y - M.crownR.y * 0.8) * t.sy);
+    let h = f.probe(t.x, t.y, t.z, Math.max(R, 6), base, H);
+    if (h.ceiling < H + 2) {
+      const k = (h.ceiling - 2) / H;
+      if (k < 0.6) return false;
+      t.sx *= k; t.sy *= k; t.sz *= k;
+      return h.dist >= 1e9;
+    }
+    if (h.dist >= 1e9) return true;
+    const rule = h.rule;
+    // Kerbside trees squeezed against a facade step out toward the kerb.
+    if (roads && h.dist < R * rule.crown && roads.edge(t.x, t.z) < 4.5 && roads.hit.kind === 0) {
+      const move = Math.min(roads.hit.d - 0.9, R * rule.crown - h.dist);
+      if (move > 0.2) {
+        const x = t.x - roads.hit.nx * move, z = t.z - roads.hit.nz * move, y = this.world.groundHeight(x, z);
+        if (roads.edge(x, z) > 0.7 && !this.blocked(x, y, z, 0.4)) { t.x = x; t.y = y; t.z = z; h = f.probe(x, y, z, Math.max(R, 6), base, H); }
+      }
+    }
+    if (h.dist >= 1e9) return true;
+    if (h.dist < rule.trunk) return false;
+    const k = h.dist / (R * rule.crown);
+    if (k < rule.squeeze) return false;
+    if (k < 1) { t.sx *= k; t.sz *= k; }
+    return true;
+  }
+
   make(x: number, y: number, z: number, sp: number, h: number, crownR = 0, purple = false): Tree {
     const S = this.species[sp];
     const ix = Math.floor(x * 8), iz = Math.floor(z * 8);
@@ -213,7 +266,19 @@ export class Placement {
     const x0 = cx * CELL, z0 = cz * CELL;
     if (b && (x0 > b.maxX || x0 + CELL < b.minX || z0 > b.maxZ || z0 + CELL < b.minZ)) return cell;
 
-    const raw = this.raw.get(key);
+    let raw = this.raw.get(key);
+    const foot = (cell.foot = this.mask.at(cx, cz));
+    if (raw && this.open.some((o) => o[2] > x0 && o[0] < x0 + CELL && o[3] > z0 && o[1] < z0 + CELL)) {
+      const kept: number[] = [];
+      for (let i = 0; i < raw.length; i += STRIDE) if (!this.inOpen(raw[i], raw[i + 1])) kept.push(...raw.slice(i, i + STRIDE));
+      raw = kept;
+    }
+    for (const [dx, dz, ph] of GARDEN_PALMS) {
+      const x = this.garden.x + dx, z = this.garden.z + dz;
+      if (Math.floor(x / CELL) !== cx || Math.floor(z / CELL) !== cz) continue;
+      const y = w.groundHeight(x, z);
+      if (!w.isWater(x, z) && !this.blocked(x, y, z, 0.5)) push(this.make(x, y, z, Sp.FanPalm, ph));
+    }
     let measured = 0;
     const roads = (cell.roads = this.roadsFor(cx, cz));
     const useRoads = !roads.empty;
@@ -277,6 +342,7 @@ export class Placement {
         }
         if (room < R) { const k = clamp((room / R) * 1.6, 0.75, 1); t.sx *= k; t.sz *= k; }
       }
+      if (foot && !this.fit(t, foot, useRoads && !park ? roads : null)) continue;
       push(t);
     }
 
@@ -297,7 +363,7 @@ export class Placement {
       else if (c === COVER.garden) p = 0.08;
       else if (c === COVER.open || c === COVER.scrub) p = grove > 0.72 ? 0.15 : 0;
       else if (c === COVER.none) p = grove > 0.55 ? 0.25 : 0.02;
-      if (r > p || this.kept(x, z)) continue;
+      if (r > p || this.kept(x, z) || this.inOpen(x, z)) continue;
       const s = w.surfaceAt(x, z);
       if (s !== 'grass' && s !== 'foliage' && !(s === 'dirt' && c === COVER.wood)) continue;
       if (w.isWater(x, z)) continue;
@@ -313,7 +379,9 @@ export class Placement {
       const sp = c === COVER.wood || s === 'foliage'
         ? (q < 0.35 ? Sp.Eucalyptus : q < 0.65 ? Sp.Cypress : q < 0.9 ? Sp.Pine : Sp.Ficus)
         : (q < 0.25 ? Sp.Cypress : q < 0.4 ? Sp.Eucalyptus : q < 0.55 ? Sp.Pine : q < 0.72 ? Sp.Plane : q < 0.86 ? Sp.Broadleaf : Sp.Ficus);
-      push(this.make(x, y, z, sp, this.species[sp].height * (0.75 + r3 * 0.5)));
+      const t = this.make(x, y, z, sp, this.species[sp].height * (0.75 + r3 * 0.5));
+      if (foot && (foot.covered(x, y, z) || !this.fit(t, foot, null))) continue;
+      push(t);
     }
     return cell;
   }
@@ -338,12 +406,13 @@ export class Placement {
         case COVER.park: p = cl > 0.64 ? 0.45 : 0.01; break;
         default: p = cl > 0.72 ? 0.2 : 0;
       }
-      if (r > p || this.kept(x, z)) continue;
+      if (r > p || this.kept(x, z) || this.inOpen(x, z)) continue;
       const s = w.surfaceAt(x, z);
       if (s !== 'grass' && s !== 'foliage' && !(s === 'dirt' && c !== COVER.none)) continue;
       if (w.isWater(x, z) || (cell.roads && cell.roads.edge(x, z, true) < 1.2)) continue;
       const y = w.groundHeight(x, z);
       if (!Number.isFinite(y) || this.blocked(x, y, z, 0.6)) continue;
+      if (cell.foot && (cell.foot.covered(x, y, z) || cell.foot.probe(x, y, z, 6, 1.5, 2).dist < 2.5)) continue;
       const sp = hash2(x * 4, z * 4, 8) < wild ? Sp.Scrub : Sp.Shrub;
       out.push(this.make(x, y, z, sp, (sp === Sp.Scrub ? 0.7 : 0.9) + r2 * 1.2));
     }
