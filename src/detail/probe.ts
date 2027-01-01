@@ -18,8 +18,9 @@ export interface Probe {
 }
 
 // Material table of the San Francisco world's shared city shader (attributes aA..aD).
-const WORLD_LAYER: Record<number, number> = { 3: L.concrete, 10: L.stucco, 11: L.plaster, 12: L.brick, 13: L.brick, 14: L.brick, 15: L.siding, 16: L.ashlar, 17: L.concrete, 18: L.concrete, 19: L.granite, 27: L.corrugated, 28: L.galv, 30: L.staves };
-const WORLD_MEAN: Record<number, number[]> = { 12: [0.1109, 0.0665, 0.0543], 13: [0.2219, 0.1429, 0.0877], 14: [0.2203, 0.1372, 0.0849], 30: [0.0699, 0.0482, 0.0354] };
+const WORLD_LAYER: Record<number, number> = { 3: L.concrete, 10: L.stucco, 11: L.plaster, 12: L.brick, 13: L.brick, 14: L.brick, 15: L.siding, 16: L.ashlar, 17: L.concrete, 18: L.concrete, 19: L.granite, 27: L.corrugated, 28: L.galv, 30: L.staves,
+  31: L.plaster, 32: L.brick, 33: L.brick, 34: L.stone, 35: L.stone, 36: L.concrete, 37: L.concrete, 38: L.granite, 39: L.plaster, 40: L.granite, 43: L.siding };
+const WORLD_MEAN: Record<number, number[]> = { 12: [0.1109, 0.0665, 0.0543], 13: [0.2219, 0.1429, 0.0877], 14: [0.2203, 0.1372, 0.0849], 30: [0.0699, 0.0482, 0.0354], 32: [0.2732, 0.1705, 0.122], 33: [0.3216, 0.2506, 0.1696] };
 
 const IDENT = new THREE.Matrix4();
 const m4 = new THREE.Matrix4(), va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
@@ -35,7 +36,7 @@ export function probe(access: BuildingAccess, b: BuildingInfo): Probe | null {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh || !mesh.geometry) return;
     const g = mesh.geometry as THREE.BufferGeometry, pos = g.attributes.position;
-    if (!pos) return;
+    if (!pos?.array) return;
     m4.copy(mesh.matrixWorld);
     const aA = g.attributes.aA, aB = g.attributes.aB, aC = g.attributes.aC, aD = g.attributes.aD;
     const known = aA?.itemSize === 4 && aB?.itemSize === 4 && aC?.itemSize === 4 && aD?.itemSize === 4 && aB.array instanceof Uint8Array;
@@ -56,7 +57,12 @@ export function probe(access: BuildingAccess, b: BuildingInfo): Probe | null {
         } else if (!wallSeen && (mode === 9 || (mode === 1 && !(layer === 19 && aux === 9))) && WORLD_LAYER[layer] !== undefined) {
           wallSeen = true; out.layer = WORLD_LAYER[layer];
           const r = C[i * 4], gg = C[i * 4 + 1], bb = C[i * 4 + 2], mean = WORLD_MEAN[layer];
-          if (mode === 1 && (aux & 4) !== 0 && mean) out.wall = new THREE.Color(mean[0] * (r / 255) ** 2.2, mean[1] * (gg / 255) ** 2.2, mean[2] * (bb / 255) ** 2.2).getHex();
+          if (mode === 1 && (aux & 4) !== 0 && mean) {
+            // Same normalisation the world's shader applies to scanned masonry.
+            const l = mean[0] * 0.2126 + mean[1] * 0.7152 + mean[2] * 0.0722, k = THREE.MathUtils.clamp(0.16 / l, 0.8, 1.5);
+            const ch = (i: number, t: number) => (l + (mean[i] - l) * 0.8) * k * (t / 255) ** 2.2;
+            out.wall = new THREE.Color(ch(0, r), ch(1, gg), ch(2, bb)).getHex();
+          }
           else out.wall = (r << 16) | (gg << 8) | bb;
           if (mode === 9) { out.tower = true; if ((aux & 7) === 0) out.wall = 0x4c5054; }
         } else if (mode === 9) out.tower = true;

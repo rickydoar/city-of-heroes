@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { BuildingAccess, GameContext, GameModule, ImpactInfo, Quality } from '@/contracts';
 import { Debris } from './debris';
 import { buildKind, KINDS } from './kit';
-import { Env, layout, Layout, STRIDE } from './layout';
+import { Env, layout, Layout, SignBook, Span, spanHits, STRIDE } from './layout';
 import { createMaterial, DetailMaterial } from './material';
 import { LOOK, makePool, Pool } from './pool';
 import { probe } from './probe';
@@ -73,7 +73,7 @@ class Detail implements DetailSystem {
 
   constructor(private ctx: GameContext, private access: BuildingAccess, private B: Budget, private M: DetailMaterial) {
     this.root.name = 'detail'; this.root.matrixAutoUpdate = false;
-    this.env = { world: ctx.world, access, density: B.density, maxPerBuilding: B.perBuilding };
+    this.env = { world: ctx.world, access, density: B.density, maxPerBuilding: B.perBuilding, signs: new SignBook() };
     this.ownClock = !ctx.render?.uniforms?.time;
     for (const k of KINDS) this.geos.push(buildKind(k, false));
     KINDS.forEach((k, i) => this.geos.push(k.near > 0 ? buildKind(k, true) : this.geos[i]));
@@ -115,7 +115,7 @@ class Detail implements DetailSystem {
     }
     this.active.sort((a, b) => a.dist - b.dist);
     this.queue = this.active.filter((e) => e.born < 0 || (!e.probed && e.dist < this.B.probe * this.reach && !this.damage.has(e.info.id)));
-    if (this.entries.size > 2500) for (const [id, e] of this.entries) if (this.clock - e.seen > 30) this.entries.delete(id);
+    if (this.entries.size > 2500) for (const [id, e] of this.entries) if (this.clock - e.seen > 30) { this.entries.delete(id); this.env.signs.release(id); }
     this.dirty = true;
   }
 
@@ -156,8 +156,10 @@ class Detail implements DetailSystem {
       if (dmg?.hidden) continue;
       const d = L.data, born = e.born > 0 ? e.born : -10;
       nb++;
+      for (const sp of L.spans) this.anchor(sp, d);
       for (let i = 0, o = 0; i < L.count; i++, o += STRIDE) {
         const k = d[o], K = KINDS[k];
+        if (L.spans.length && K.span) { const sp = L.spans.find((q) => q.i === i); if (!sp?.ok || this.damage.get(sp.to)?.hidden) continue; }
         const dx = d[o + 1] - cx, dy = d[o + 2] - cy, dz = d[o + 3] - cz, dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
         const range = R * K.range;
         if (dist > range) continue;
@@ -180,6 +182,23 @@ class Detail implements DetailSystem {
     }
     this.near.commit(); this.far.commit();
     Object.assign(this.stats, { buildings: nb, instances: n, tris, draws: this.near.draws + this.far.draws });
+  }
+
+  /** Move a cross-street cable to the first anchor that clears the building opposite. */
+  private anchor(sp: Span, d: Float32Array) {
+    const other = this.entries.get(sp.to);
+    const lay = other && other.born >= 0 ? other.lay : undefined;
+    if (lay === undefined) { sp.ok = false; return; }
+    if (lay === sp.other) return;
+    sp.other = lay; sp.ok = false;
+    const o = sp.i * STRIDE;
+    for (const [x, y, z, len, to] of sp.alts) {
+      const t = this.entries.get(to);
+      if (!t || t.born < 0 || (t.lay && spanHits(t.lay.data, d[o], x, y, z, d[o + 4], len))) continue;
+      d[o + 1] = x; d[o + 2] = y; d[o + 3] = z; d[o + 5] = len / 16;
+      sp.to = to; sp.other = t.lay; sp.ok = true;
+      return;
+    }
   }
 
   private dmg(id: number, e?: Entry) {

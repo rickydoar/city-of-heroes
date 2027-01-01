@@ -4,17 +4,17 @@ import * as THREE from 'three';
 export const L = {
   plaster: 0, stone: 1, concrete: 2, stucco: 3, siding: 4, paint: 5, brick: 6, staves: 7, iron: 8, galv: 9, rust: 10,
   canvas: 11, clay: 12, glaze: 13, corrugated: 14, shingle: 15, louver: 16, fan: 17, room: 18, acFront: 19, acRusty: 20,
-  acSide: 21, grime: 22, granite: 23, ashlar: 24, bitumen: 25, grate: 26, foliage: 27, solar: 28,
+  acSide: 21, grime: 22, granite: 23, ashlar: 24, bitumen: 25, grate: 26, foliage: 27, solar: 28, worn: 29, clutter: 30, weather: 31,
 } as const;
-export const LAYER_COUNT = 29;
+export const LAYER_COUNT = 32;
 /** Metres covered by one repeat of each layer. */
-export const LAYER_SCALE = [2.4, 1.8, 3, 2.2, 1.5, 1.6, 1.6, 2.2, 1.6, 2, 1.5, 1.4, 2.6, 2.2, 2.2, 2.4, 1.2, 1, 1, 1, 1, 1, 8, 1.5, 3.2, 4, 1, 1.2, 1];
+export const LAYER_SCALE = [2.4, 1.8, 3, 2.2, 1.5, 1.6, 1.6, 2.2, 1.6, 2, 1.5, 1.4, 2.6, 2.2, 2.2, 2.4, 1.2, 1, 1, 1, 1, 1, 8, 1.5, 3.2, 4, 1, 0.8, 1, 1.8, 1, 6];
 /** Layers stored in natural colour; the rest are neutral and expect a tint. */
-export const NATURAL = new Set<number>([6, 7, 10, 12, 18, 19, 20, 21, 27, 28]);
+export const NATURAL = new Set<number>([6, 7, 10, 12, 18, 19, 20, 21, 27, 28, 30]);
 
 export const MODE = {
   fixed: 0, tintA: 1, tintB: 2, wall: 3, map: 4, mapA: 5, window: 6, sign: 7, lamp: 8, beacon: 9, glass: 10,
-  awning: 11, ac: 12, mapB: 14,
+  awning: 11, ac: 12, paper: 13, mapB: 14, leaf: 15, clothA: 16, clothB: 17, cloth: 18,
 } as const;
 
 export type V3 = [number, number, number];
@@ -283,6 +283,56 @@ export class Geo {
       this.v([a[0] + n[0] * r, a[1] + n[1] * r, a[2] + n[2] * r], n, t * r, 0);
       this.v([b[0] + n[0] * r, b[1] + n[1] * r, b[2] + n[2] * r], n, t * r, len);
       if (k < seg) { const j = base + k * 2; this.idx.push(j, j + 2, j + 3, j, j + 3, j + 1); }
+    }
+    return this;
+  }
+  /** Cheap three-sided strand through a polyline, for wires and thin rods. */
+  strand(pts: V3[], w: number, sides = 3) {
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1], dir = norm(sub(b, a));
+      const ref: V3 = Math.abs(dir[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const u = norm(cross(dir, ref)), v = cross(dir, u), r = w * 0.6, base = this.count;
+      for (let k = 0; k <= sides; k++) {
+        const t = (k / sides) * Math.PI * 2, c = Math.cos(t), s = Math.sin(t);
+        const n: V3 = [u[0] * c + v[0] * s, u[1] * c + v[1] * s, u[2] * c + v[2] * s];
+        this.v([a[0] + n[0] * r, a[1] + n[1] * r, a[2] + n[2] * r], n);
+        this.v([b[0] + n[0] * r, b[1] + n[1] * r, b[2] + n[2] * r], n);
+        if (k < sides) { const j = base + k * 2; this.idx.push(j, j + 2, j + 3, j, j + 3, j + 1); }
+      }
+    }
+    return this;
+  }
+  /**
+   * Smooth double-sided patch over f(u, v). The front faces along dP/du x dP/dv. `shade` gives per-vertex occlusion.
+   */
+  patch(nu: number, nv: number, f: (u: number, v: number) => V3, shade?: (u: number, v: number) => number, uvScale = 1) {
+    const P: V3[] = [], N: V3[] = [], W = nu + 1;
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) P.push(f(i / nu, j / nv));
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const a = P[j * W + Math.max(0, i - 1)], b = P[j * W + Math.min(nu, i + 1)], c = P[Math.max(0, j - 1) * W + i], d = P[Math.min(nv, j + 1) * W + i];
+      N.push(norm(cross(sub(b, a), sub(d, c))));
+    }
+    for (const s of [1, -1]) {
+      const base = this.count;
+      for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+        const k = j * W + i, n = N[k], u = i / nu, v = j / nv;
+        this.v(P[k], [n[0] * s, n[1] * s, n[2] * s], u * uvScale, v * uvScale, shade ? shade(u, v) : 1);
+        if (i < nu && j < nv) { const q = base + k; if (s > 0) this.idx.push(q, q + 1, q + W + 1, q, q + W + 1, q + W); else this.idx.push(q, q + W + 1, q + 1, q, q + W, q + W + 1); }
+      }
+    }
+    return this;
+  }
+  /** Cut-out sprig card rooted at o, growing along `up`, lit with a shared soft normal. */
+  card(cell: number, o: V3, up: V3, side: V3, n: V3, bend = 0) {
+    const u0 = (cell % 2) * 0.5, v0 = cell < 2 ? 0.5 : 0;
+    const rows = bend ? 2 : 1;
+    for (const s of [1, -1]) {
+      const base = this.count;
+      for (let j = 0; j <= rows; j++) for (let i = 0; i < 2; i++) {
+        const t = j / rows, w = i - 0.5, dr = bend * t * t;
+        this.v([o[0] + up[0] * t + side[0] * w, o[1] + up[1] * t + side[1] * w - dr, o[2] + up[2] * t + side[2] * w], n, u0 + i * 0.5, v0 + t * 0.5, 0.55 + 0.45 * t);
+      }
+      for (let j = 0; j < rows; j++) { const q = base + j * 2; if (s > 0) this.idx.push(q, q + 1, q + 3, q, q + 3, q + 2); else this.idx.push(q, q + 3, q + 1, q, q + 2, q + 3); }
     }
     return this;
   }

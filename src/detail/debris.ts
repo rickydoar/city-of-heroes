@@ -10,7 +10,7 @@ interface Piece {
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), T = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 
-/** Pieces knocked off buildings, simulated as tumbling bodies and drawn from small per-kind pools. */
+/** Pieces knocked off buildings, simulated as tumbling bodies and drawn from a small pool. */
 export class Debris {
   private live: Piece[] = [];
   constructor(private ctx: GameContext, private pool: Pool, private geos: THREE.BufferGeometry[], private max: number) {}
