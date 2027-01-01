@@ -20,11 +20,6 @@ function clean(g: THREE.BufferGeometry) {
 }
 export const merge = (gs: THREE.BufferGeometry[]) => mergeGeometries(gs.map(clean))!;
 
-function place(g: THREE.BufferGeometry, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
-  g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz)));
-  return g;
-}
-
 export function rock(seed = 1, detail = 2, flat = 1): THREE.BufferGeometry {
   let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, detail);
   g.deleteAttribute('normal'); g.deleteAttribute('uv');
@@ -67,171 +62,61 @@ export function chunk(seed: number, detail = 6): THREE.BufferGeometry {
   return boxUv(clean(o), 0.9);
 }
 
-/** Jagged slab of asphalt, radius 1. */
-export function slab(seed = 1): THREE.BufferGeometry {
-  const s = new THREE.Shape();
-  const n = 11;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2, r = 0.7 + h3(i, seed, 5) * 0.35;
-    i ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+/** Icicle-like spike from y=0 to y=1: rippled, slightly bent, with lengthwise flutes. */
+export function spike(seed = 1, r = 0.13, double = false): THREE.BufferGeometry {
+  const rings = 28, sides = 14;
+  const pts = Array.from({ length: rings + 1 }, (_, i) => {
+    const t = i / rings;
+    const prof = double ? Math.pow(Math.sin(Math.PI * Math.pow(t, 0.75)), 0.8) : Math.pow(1 - t, 0.85) * (t < 0.05 ? 0.9 + t * 2 : 1);
+    return new THREE.Vector2(Math.max(0.0005, r * prof * (1 + 0.07 * Math.sin(t * 38 + seed))), double ? t * 2 - 1 : t);
+  });
+  const g = new THREE.LatheGeometry(pts, sides);
+  const p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), ca = Math.cos(a), sa = Math.sin(a);
+    const k = 0.75 + noise3(ca * 1.6 + seed * 7, y * 1.5, sa * 1.6) * 0.5 + noise3(ca * 3 + seed, y * 9, sa * 3) * 0.15;
+    p.setXYZ(i, x * k * 1.15 + Math.sin(y * 2 + seed) * r * 0.25, y, z * k * 0.85);
+    uv.setXY(i, uv.getX(i) * 1, y * 1.5);
   }
-  const g = new THREE.ExtrudeGeometry(s, { depth: 0.22, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 1 });
-  g.rotateX(-Math.PI / 2); g.translate(0, -0.11, 0);
-  return clean(g);
-}
-
-/** Crystal spike from y=0 to y=1. */
-export function spike(sides = 6, r = 0.16): THREE.BufferGeometry {
-  const pts = [[0, -0.05], [r * 0.8, 0], [r, 0.25], [r * 0.75, 0.7], [0, 1]].map(([x, y]) => new THREE.Vector2(x, y));
-  const g = new THREE.LatheGeometry(pts, sides).toNonIndexed();
   g.computeVertexNormals();
-  return clean(g);
+  return g;
 }
 export function shard(): THREE.BufferGeometry {
-  const pts = [[0, -1], [0.22, -0.3], [0.18, 0.4], [0, 1]].map(([x, y]) => new THREE.Vector2(x, y));
-  const g = new THREE.LatheGeometry(pts, 5).toNonIndexed(); g.computeVertexNormals();
-  return clean(g);
+  const gs = [spike(2, 0.16, true)];
+  for (let i = 0; i < 4; i++) { const g = spike(i + 5, 0.2, true); g.scale(0.45, 0.35 + i * 0.06, 0.45); g.rotateZ(0.12); g.translate(0.1, -0.45 + i * 0.12, 0); g.rotateY(i * 1.7); gs.push(g); }
+  return merge(gs);
 }
-export function cluster(seed = 3, n = 7): THREE.BufferGeometry {
+export function cluster(seed = 3, n = 9): THREE.BufferGeometry {
   const gs: THREE.BufferGeometry[] = [];
   for (let i = 0; i < n; i++) {
-    const a = i * 2.4, t = i ? 0.35 + h3(i, seed, 1) * 0.5 : 0, s = i ? 0.4 + h3(i, seed, 2) * 0.45 : 1.1;
-    const g = spike(); g.scale(s * 1.3, s, s * 1.3); g.rotateZ(t); g.rotateY(a); g.translate(Math.cos(a) * -0.12 * (i ? 1 : 0), 0, Math.sin(a) * 0.12);
+    const a = i * 2.4, t = i ? 0.2 + h3(i, seed, 1) * 0.6 : 0.05, s = i ? 0.35 + h3(i, seed, 2) * 0.55 : 1.1;
+    const g = spike(i + seed); g.scale(s * 1.4, s, s * 1.4); g.rotateZ(t); g.translate(-0.08 * (i ? 1 : 0), -0.05, 0); g.rotateY(a);
     gs.push(g);
   }
   return merge(gs);
 }
 
-const cap = (r: number, l: number) => new THREE.CapsuleGeometry(r, l, 4, 10);
-const ball = (r = 1) => new THREE.SphereGeometry(r, 14, 10);
-
-/** Giant fist, knuckles toward -Y, about 1 unit wide, wrist up. */
-export function fist(): THREE.BufferGeometry {
+/** Bent reinforcing bars sticking out of a broken slab. */
+export function rebar(seed: number): THREE.BufferGeometry {
   const gs: THREE.BufferGeometry[] = [];
-  gs.push(place(ball(), 0, 0.1, 0, 0.52, 0.45, 0.34));
-  for (let i = 0; i < 4; i++) {
-    const x = -0.36 + i * 0.24, s = i === 0 || i === 3 ? 0.9 : 1;
-    gs.push(place(cap(0.125, 0.3), x, -0.25, -0.16, 1, s, 1));
-    gs.push(place(cap(0.12, 0.22), x, -0.42 * s - 0.02, 0.04, 1, 1, 1, Math.PI / 2));
-    gs.push(place(cap(0.11, 0.16), x, -0.28, 0.22, 1, 1, 1));
-    gs.push(place(ball(0.14), x, -0.42, -0.2));
-  }
-  gs.push(place(cap(0.14, 0.35), 0.5, -0.05, 0.12, 1, 1, 1, 0.3, 0, 0.5));
-  gs.push(place(cap(0.13, 0.3), 0.25, -0.2, 0.36, 1, 1, 1, 0, 0, Math.PI / 2 - 0.2));
-  const arm = new THREE.CylinderGeometry(0.42, 0.3, 1.6, 16, 4, true);
-  gs.push(place(arm, 0, 1.2, 0, 1.1, 1, 0.8));
-  return merge(gs);
-}
-
-/** Open hand, fingers toward +Y, palm facing +Z. */
-export function hand(): THREE.BufferGeometry {
-  const gs: THREE.BufferGeometry[] = [place(ball(), 0, 0, 0, 0.42, 0.48, 0.16)];
-  const L = [0.5, 0.62, 0.58, 0.45];
-  for (let i = 0; i < 4; i++) {
-    const g = cap(0.085, L[i]); g.translate(0, L[i] / 2 + 0.05, 0);
-    gs.push(place(g, -0.28 + i * 0.19, 0.32, 0, 1, 1, 1, 0.15, 0, 0.25 - i * 0.16));
-  }
-  const t = cap(0.1, 0.4); t.translate(0, 0.25, 0);
-  gs.push(place(t, 0.32, -0.15, 0.05, 1, 1, 1, 0.3, 0, -0.9));
-  gs.push(place(new THREE.CylinderGeometry(0.24, 0.3, 1.2, 14, 1, true), 0, -0.95, 0, 1.1, 1, 0.7));
-  return merge(gs);
-}
-
-/** Stylised humanoid silhouette, 1.8 tall, facing -Z. Used for shades, echoes and afterimages. */
-export function figure(heroic = false): THREE.BufferGeometry {
-  const w = heroic ? 1.2 : 1;
-  const torso = new THREE.LatheGeometry([[0, 0.88], [0.15, 0.9], [0.17, 1.0], [0.14, 1.12], [0.19, 1.3], [0.21, 1.42], [0.12, 1.52], [0.06, 1.55], [0, 1.56]].map(([x, y]) => new THREE.Vector2(x * w, y)), 14);
-  const gs = [place(torso, 0, 0, 0, 1.15, 1, 0.68), place(ball(), 0, 1.67, 0, 0.1, 0.125, 0.115)];
-  for (const s of [-1, 1]) {
-    gs.push(place(ball(0.085 * w), s * 0.25 * w, 1.43, 0));
-    gs.push(place(cap(0.058 * w, 0.24), s * 0.3 * w, 1.27, 0, 1, 1, 1, 0, 0, s * 0.25));
-    gs.push(place(cap(0.05 * w, 0.24), s * 0.36 * w, 1.02, -0.08, 1, 1, 1, 0.6, 0, s * 0.15));
-    gs.push(place(ball(0.055 * w), s * 0.38 * w, 0.9, -0.18));
-    gs.push(place(cap(0.085, 0.36), s * 0.11, 0.7, 0, 1, 1, 1, 0, 0, s * 0.06));
-    gs.push(place(cap(0.062, 0.38), s * 0.13, 0.28, 0.02, 1, 1, 1, 0, 0, s * 0.03));
-    gs.push(place(ball(), s * 0.14, 0.05, -0.05, 0.06, 0.05, 0.13));
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * 6.283 + h3(i, seed, 1) * 0.8, L = 0.3 + h3(i, seed, 2) * 0.45, bend = (h3(i, seed, 3) - 0.5) * 0.7;
+    const d = new THREE.Vector3(Math.cos(a), 0, Math.sin(a) * 0.8);
+    const c = new THREE.QuadraticBezierCurve3(d.clone().multiplyScalar(0.5), d.clone().multiplyScalar(0.75 + L * 0.6), d.clone().multiplyScalar(0.75 + L).setY(bend));
+    gs.push(new THREE.TubeGeometry(c, 6, 0.014, 5));
   }
   return merge(gs);
-}
-
-/** Wraith: hooded torso dissolving into a tail. */
-export function wraith(): THREE.BufferGeometry {
-  const body = new THREE.LatheGeometry([[0, 0], [0.06, 0.3], [0.16, 0.7], [0.24, 1.1], [0.3, 1.4], [0.2, 1.55], [0.17, 1.7], [0.12, 1.88], [0, 2.0]].map(([x, y]) => new THREE.Vector2(x, y)), 16);
-  const p = body.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i), a = Math.atan2(p.getZ(i), p.getX(i));
-    const k = 1 + Math.sin(a * 7 + y * 3) * 0.12 * (1.5 - Math.min(1.5, y));
-    p.setXYZ(i, p.getX(i) * k * 1.15, y, p.getZ(i) * k * 0.8 + Math.max(0, 1 - y) * 0.35);
-  }
-  body.computeVertexNormals();
-  const gs: THREE.BufferGeometry[] = [body];
-  for (const s of [-1, 1]) {
-    gs.push(place(ball(), s * 0.33, 1.42, 0, 0.16, 0.1, 0.14, 0, 0, s * -0.4));
-    gs.push(place(cap(0.06, 0.5), s * 0.48, 1.15, -0.15, 1, 1, 1, 0.6, 0, s * 0.4));
-    for (let i = 0; i < 3; i++) gs.push(place(spike(4, 0.08), s * 0.6 + (i - 1) * 0.05, 0.95, -0.32, 0.4, 0.35, 0.4, Math.PI + 0.9, 0, (i - 1) * 0.3));
-    gs.push(place(spike(5, 0.1), s * 0.1, 1.85, 0, 0.5, 0.4, 0.5, 0.5, 0, -s * 0.6));
-  }
-  return merge(gs);
-}
-
-/** Blade along +Y from 0 to 1. */
-export function blade(): THREE.BufferGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(0, 1); s.lineTo(0.07, 0.8); s.lineTo(0.055, 0.25); s.lineTo(0.16, 0.22); s.lineTo(0.03, 0.18); s.lineTo(0.025, 0); s.lineTo(-0.025, 0); s.lineTo(-0.03, 0.18); s.lineTo(-0.16, 0.22); s.lineTo(-0.055, 0.25); s.lineTo(-0.07, 0.8);
-  const g = new THREE.ExtrudeGeometry(s, { depth: 0.01, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 1 });
-  return clean(g);
-}
-
-/** Feathered wing extending +X, about 1.6 wide. */
-export function wing(bat = false): THREE.BufferGeometry {
-  const gs: THREE.BufferGeometry[] = [];
-  if (bat) {
-    const s = new THREE.Shape();
-    s.moveTo(0, 0); s.quadraticCurveTo(0.5, 0.9, 1.0, 0.9); s.lineTo(2.0, 0.5);
-    s.quadraticCurveTo(1.6, 0.3, 1.6, -0.2); s.quadraticCurveTo(1.25, 0.05, 1.1, -0.45); s.quadraticCurveTo(0.8, -0.15, 0.55, -0.5); s.quadraticCurveTo(0.35, -0.2, 0, -0.25);
-    const g = new THREE.ShapeGeometry(s, 8);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 1.6) * 0.2);
-    g.computeVertexNormals(); gs.push(g);
-    for (const [x, y] of [[2, 0.5], [1.6, -0.2], [1.1, -0.45], [0.55, -0.5]]) gs.push(new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(1, 0.9, 0.2), new THREE.Vector3(x, y, Math.sin(x * 1.6) * 0.2)), 3, 0.02, 5));
-    gs.push(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(), new THREE.Vector3(0.5, 0.9, 0.15), new THREE.Vector3(1, 0.9, 0.2)), 6, 0.04, 6));
-    return merge(gs);
-  }
-  for (let i = 0; i < 11; i++) {
-    const t = i / 10;
-    const g = shard(); const len = 0.45 + t * 0.55;
-    g.scale(0.45, len, 0.12); g.translate(0, len, 0);
-    g.rotateZ(-2.6 + t * 2.0 + 0.0);
-    g.rotateZ(0);
-    const bx = 0.1 + t * 0.8, by = Math.sin(t * 2.2) * 0.55;
-    g.translate(bx, by, t * 0.03);
-    gs.push(g);
-  }
-  return merge(gs);
-}
-
-/** Curved horn / fang along +Y. */
-export function fang(): THREE.BufferGeometry {
-  const g = new THREE.ConeGeometry(0.18, 1, 8, 6); g.translate(0, 0.5, 0);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setZ(i, p.getZ(i) + y * y * 0.35); }
-  g.computeVertexNormals();
-  return clean(g);
 }
 
 const cache = new Map<string, THREE.BufferGeometry>();
 const builders = {
-  rock: () => rock(1, 4), chunk: () => chunk(1), chunk2: () => chunk(4), chip: () => chunk(8, 2), rock2: () => rock(7, 1, 0.55), pebble: () => rock(3, 1, 0.6), slab: () => slab(2), slab2: () => slab(5),
-  spike: () => spike(), shard, cluster: () => cluster(), fist, hand, figure: () => figure(), titan: () => figure(true), wraith,
-  blade, wing: () => wing(), batwing: () => wing(true), fang,
+  rock: () => rock(1, 4), chunk: () => chunk(1, 10), chunk2: () => chunk(4, 10), chip: () => chunk(8, 2), pebble: () => rock(3, 1, 0.6),
+  spike: () => spike(4, 0.14), shard, cluster: () => cluster(), rebar: () => rebar(1), rebar2: () => rebar(6),
   sphere: () => new THREE.SphereGeometry(1, 40, 24),
   plane: () => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
   quad: () => new THREE.PlaneGeometry(2, 2),
   tube: () => new THREE.CylinderGeometry(1, 1, 1, 24, 1, true).translate(0, 0.5, 0),
-  wall: () => new THREE.CylinderGeometry(1.08, 1, 1, 64, 1, true).translate(0, 0.5, 0),
-  cone: () => new THREE.LatheGeometry(Array.from({ length: 13 }, (_, i) => new THREE.Vector2(0.25 + Math.pow(i / 12, 1.6) * 0.75, i / 12)), 48),
-  torus: () => new THREE.TorusGeometry(1, 0.03, 8, 72).rotateX(Math.PI / 2),
-  disc: () => new THREE.CylinderGeometry(1, 0.8, 0.12, 6),
+  cone: () => new THREE.LatheGeometry(Array.from({ length: 13 }, (_, i) => new THREE.Vector2(0.3 + Math.pow(i / 12, 1.4) * 0.7, i / 12)), 48),
 };
 export type GeoName = keyof typeof builders;
 export function geo(n: GeoName): THREE.BufferGeometry {

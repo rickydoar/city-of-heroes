@@ -1,7 +1,7 @@
 import { FLIP, MESH_HEAD } from './glsl';
 
 export type Blend = 'add' | 'alpha' | 'premul';
-export interface ShaderDef { frag: string; vert?: string; geo: 'sphere' | 'plane' | 'tube' | 'quad' | 'cone' | 'wall' | 'any'; blend: Blend; side?: 'front' | 'back' | 'double'; order?: number; refract?: boolean }
+export interface ShaderDef { frag: string; vert?: string; geo: 'sphere' | 'plane' | 'tube' | 'quad' | 'cone'; blend: Blend; side?: 'front' | 'back' | 'double'; order?: number; refract?: boolean }
 
 const HEAD = `${MESH_HEAD}
 ${FLIP}
@@ -42,11 +42,12 @@ export const SHADERS = {
     float d=sat(dot(normalize(vN),normalize(vV))); float f=1.-d;
     vec3 p=vL*.6; p.xz=rot(uTime*.9+p.y)*p.xz;
     vec4 n=tri(p+vec3(0.,-uTime*.3,uSeed)); vec4 m=tri(p*2.3+uTime*.2);
-    float edge=smoothstep(0.,.25,d);
-    off=vn()*(.02+.06*f*f)*( .5+n.r)+ (n.rg-.5)*.03;
-    mask=edge*(.5+.5*f);
+    float edge=smoothstep(0.,.12,d);
+    float front=exp(-sq((d-.22+(n.r-.5)*.25)*7.));
+    off=vn()*(.015+.07*f*f+.05*front)*(.5+n.r)+(n.rg-.5)*.035+(m.rg-.5)*.012;
+    mask=edge*(.6+.4*f); dim=1.-front*.12;
     float fil=smoothstep(.62,1.,m.b)*smoothstep(.35,.7,n.r);
-    col=(uA*pow(f,3.)*.35+mix(uB,uA,.5)*fil*(.15+f)*.9)*edge; ca=.04;`, TRI) },
+    col=(uA*front*.25+mix(uB,uA,.5)*fil*(.1+f)*.6)*edge; ca=.04;`, TRI) },
   /** Held barrier: layered refraction with crawling interference. */
   barrier: { geo: 'sphere', blend: 'premul', side: 'front', refract: true, frag: refr(`
     float d=sat(dot(normalize(vN),normalize(vV))); float f=1.-d;
@@ -57,7 +58,7 @@ export const SHADERS = {
     float edge=smoothstep(0.,.15,d);
     off=vn()*.05*f*f+(n.rg-.5)*(.012+uParam*.05);
     mask=edge;
-    col=(uA*pow(f,4.)*.7+mix(uA,uB,caus)*caus*(.08+f*.6+uParam*1.5)+uB*rip*uParam*.3*f)*edge;`, TRI) },
+    col=(uA*pow(f,4.)*.5+mix(uA,uB,caus)*caus*(.06+f*.5+uParam*1.2)+uB*rip*uParam*.2*f)*edge; dim=1.-f*f*.15;`, TRI) },
   /** Incandescent turbulent core. */
   plasma: { geo: 'sphere', blend: 'add', side: 'front', frag: out(`
     float d=sat(dot(normalize(vN),normalize(vV)));
@@ -67,40 +68,6 @@ export const SHADERS = {
     float t=sat(d*1.1+(n.r-.5)*1.3)*( .35+m.b*1.1);
     t*=smoothstep(0.,.4,d);
     col=heat(t*1.25,uB,uA); a=t*1.3;`, TRI) },
-  void: { geo: 'sphere', blend: 'premul', side: 'front', frag: out(`
-    float d=sat(dot(normalize(vN),normalize(vV)));
-    vec3 p=vL*.5; p.xz=rot(uTime*1.2+p.y*2.)*p.xz;
-    vec4 n=tri(p+uSeed+uTime*.1);
-    float body=smoothstep(.05,.6,d+(n.r-.5)*.5);
-    float rim=exp(-sq((d-.35+(n.r-.5)*.3)*7.));
-    col=(uA*rim*.8+uB*smoothstep(.7,1.,n.b)*body*.5)*uPower;
-    a=body*.95;`, TRI) },
-  /** Force construct: mostly refracted air with a thin lit contour. */
-  construct: { geo: 'any', blend: 'premul', side: 'front', refract: true, frag: refr(`
-    vec3 N=normalize(vN); if(!gl_FrontFacing) N=-N;
-    float f=1.-sat(abs(dot(N,normalize(vV))));
-    vec2 w=vW.xy*.22+vW.z*.17;
-    vec4 n=nz(w+vec2(0.,-uTime*.4)); vec4 m=nz(w*2.6+n.rg*.3+vec2(uTime*.1,-uTime*.7));
-    float dis=uParam>0.?smoothstep(uParam,uParam+.2,n.r):1.;
-    float burn=uParam>0.?exp(-sq((n.r-uParam-.12)*10.)):0.;
-    vec2 o=(viewMatrix*vec4(N,0.)).xy;
-    off=o*.035+(n.rg-.5)*.03+(m.rg-.5)*.01; ca=.2;
-    mask=dis*.95; dim=.82;
-    float l=sat(dot(N,uSun));
-    float fil=smoothstep(.6,1.,m.b);
-    col=(uA*(pow(f,2.5)*1.1+.05)+mix(uA,uB,.6)*fil*.45*(.3+f)+uSunCol*pow(l,8.)*.12+uB*burn*1.5)*dis;`) },
-  umbra: { geo: 'any', blend: 'premul', side: 'front', frag: out(`
-    float f=fres(2.4);
-    vec4 n=nz(vUv*vec2(1.,2.)+vec2(uSeed,-uTime*.6)+vL.xz*.2);
-    float dis=uParam>0.?smoothstep(uParam,uParam+.2,n.r):1.;
-    col=(uA*f*.8+uB*smoothstep(.7,1.,n.b)*.4)*uPower*dis; a=.95*dis;`) },
-  crystal: { geo: 'any', blend: 'premul', side: 'front', refract: true, frag: refr(`
-    vec3 N=normalize(vN); float f=fres(2.);
-    vec4 n=nz(vL.xy*.8+vL.z*.5);
-    off=(viewMatrix*vec4(N,0.)).xy*.06+(n.rg-.5)*.02; mask=1.; dim=.9; ca=.12;
-    float cr=1.-smoothstep(0.,.06,n.a);
-    float sp=pow(sat(dot(reflect(-normalize(vV),N),uSun)),40.);
-    col=uA*.12+uAmb*f*.5+uB*cr*.25+uSunCol*sp*2.;`) },
 
   // ---- ground ----
   /** Ground pressure front: a ragged band of displaced dust, barely emissive. */
@@ -133,7 +100,7 @@ export const SHADERS = {
     float h=pow(1.-uLife,6.)*smoothstep(.55,.0,rr)*smoothstep(.4,.7,m.g);
     col=vec3(.02,.018,.016)*a*(uAmb+uSunCol*.3)+uA*crack*h*1.6*uPower*fade;`) },
   /** Area under telekinetic strain: trembling grit and interference shimmer on the ground. */
-  sigil: { geo: 'plane', blend: 'premul', side: 'double', frag: out(`
+  sigil: { geo: 'plane', blend: 'premul', side: 'double', refract: true, order: 4, frag: refr(`
     vec2 q=vUv*2.-1.; float r=length(q); if(r>1.) discard;
     vec4 n=nz(q*.6+uSeed+uTime*.03); vec4 m=nz(rot(uTime*.1)*q*1.1-uTime*.04);
     float rr=r+(n.r-.5)*.25;
@@ -141,10 +108,11 @@ export const SHADERS = {
     float caus=pow(sat(1.-abs(n.r-m.r)*6.),5.);
     float wave=pow(.5+.5*sin(rr*28.-uTime*5.+n.g*6.),6.)*smoothstep(.4,.7,m.g);
     float rim=exp(-sq((rr-.86)*16.))*smoothstep(.35,.7,m.r);
-    a=body*.28;
-    col=(uA*(caus*.35+wave*.12)+mix(uA,uB,.5)*rim*.5)*body*uPower+uA*rim*.25*uPower;`) },
+    vec4 j=nz(q*2.2+vec2(uTime*.9,-uTime*.7));
+    off=((j.rg-.5)*.012+q*wave*.006)*body; mask=body; dim=1.-body*.22;
+    col=(uA*(caus*.3+wave*.1)+mix(uA,uB,.5)*rim*.4)*body*uPower;`) },
   /** Gravity-loaded ground: darkened, stressed, with inward-creeping strain. */
-  grid: { geo: 'plane', blend: 'premul', side: 'double', frag: out(`
+  grid: { geo: 'plane', blend: 'premul', side: 'double', refract: true, order: 4, frag: refr(`
     vec2 q=vUv*2.-1.; float r=length(q); if(r>1.) discard;
     float an=atan(q.y,q.x);
     vec2 w=rot((1.-r)*2.2*uParam+uTime*.25)*q;
@@ -154,18 +122,10 @@ export const SHADERS = {
     float body=smoothstep(1.,.45,r+(n.r-.5)*.3);
     float streak=smoothstep(.55,.95,m.b)*smoothstep(.3,.7,n.r);
     float pulse=exp(-sq((r-(1.-fract(uTime*.6)))*7.));
-    a=sat(body*(.35+.3*(1.-r))+cr*.6*body);
-    col=vec3(.01)*a+(mix(uB,uA,sat(1.-r))*(streak*(.25+pulse*.9))+uA*cr*pulse*.5+uB*exp(-r*4.)*.15)*body*uPower;`) },
-  pool: { geo: 'plane', blend: 'premul', side: 'double', order: 3, frag: out(`
-    vec2 q=vUv*2.-1.; float r=length(q); if(r>1.) discard;
-    vec2 w=rot(uTime*.25+(1.-r)*2.5)*q; vec4 n=nz(w*.4+uSeed); vec4 m=nz(w*.9-uTime*.05);
-    float R=.85*smoothstep(0.,.6,uT); float rr=r+(n.r-.5)*.35;
-    float body=smoothstep(R,R-.2,rr);
-    col=(uA*exp(-sq((rr-R+.05)*14.))*.6+uB*smoothstep(.65,1.,m.b)*body*.5)*uPower; a=body*.9;`) },
-  glowpad: { geo: 'plane', blend: 'add', side: 'double', frag: out(`
-    vec2 q=vUv*2.-1.; float r=length(q); if(r>1.) discard;
-    float n=fbm2(q*.7+uSeed+uTime*.02);
-    a=pow(1.-r,2.5)*(.3+n)*.6; col=mix(uB,uA,1.-r);`) },
+    vec3 tw=(viewMatrix*vec4(q.x,0.,-q.y,0.)).xyz;
+    off=tw.xy*body*(.02*(1.-r)+pulse*.012+(streak-.3)*.01); mask=body;
+    dim=1.-sat(body*(.3+.3*(1.-r))+cr*.5*body+streak*.15*body);
+    col=(mix(uB,uA,sat(1.-r))*(streak*(.15+pulse*.6))+uA*cr*pulse*.4+uB*exp(-r*4.)*.12)*body;`) },
   frost: { geo: 'plane', blend: 'premul', side: 'double', order: 3, frag: out(`
     vec2 q=vUv*2.-1.; float r=length(q); if(r>1.) discard;
     vec4 n=nz(q*.5+uSeed); vec4 m=nz(q*2.3); vec4 k=nz(q*7.);
@@ -183,23 +143,14 @@ export const SHADERS = {
     vec4 n=nz(vec2(vUv.x*2.+y*.03,y*.05-uTime*2.4+uSeed));
     vec4 m=nz(vec2(vUv.x*4.+n.r*.2,y*.11-uTime*4.));
     float ends=smoothstep(0.,.03,vUv.y)*smoothstep(1.,.96,vUv.y);
-    float t=pow(d,2.2)*(.3+n.r*.8)+smoothstep(.6,1.,m.b)*d*.8+pow(d,8.)*.6;
-    col=heat(t,uB,uA); a=t*ends*.8;`) },
+    float t=pow(d,4.)*(.25+n.r*.6)+smoothstep(.65,1.,m.b)*pow(d,2.)*.6+pow(d,14.)*.9;
+    col=heat(t,uB,uA); a=t*ends*.7;`) },
   pillar: { geo: 'tube', blend: 'add', side: 'double', frag: out(`
     float d=abs(dot(normalize(vN),normalize(vV)));
     vec4 n=nz(vec2(vUv.x*3.+uSeed,vUv.y*.6-uTime*.9*uParam));
     vec4 m=nz(vec2(vUv.x*7.+n.r*.3,vUv.y*.25-uTime*1.5*uParam));
     float t=pow(d,2.)*pow(1.-vUv.y,1.5)*(smoothstep(.4,.9,n.r)*.8+smoothstep(.6,1.,m.b));
     a=t*smoothstep(0.,.08,vUv.y)*.8; col=heat(t*1.2,uB,uA);`) },
-  /** Rolling wall of dust. */
-  wall: { geo: 'wall', blend: 'premul', side: 'double', frag: out(`
-    vec2 uv=vec2(vUv.x*6.+uSeed,vUv.y*.35-uTime*.25);
-    float n=fbm2(uv); float g=nz(uv*3.+n*.2).g;
-    float h=vUv.y+(n-.5)*.9;
-    float body=smoothstep(.9,.1,h)*smoothstep(0.,.08,vUv.y+.02);
-    float d=abs(dot(normalize(vN),normalize(vV)));
-    a=body*smoothstep(.25,.7,n+g*.3)*(1.-uLife)*(1.-uLife*.5)*.6*smoothstep(0.,.5,d+.15);
-    col=vec3(.45,.41,.36)*(uAmb*(.6+.6*vUv.y)+uSunCol*(.25+.5*g))*a;`) },
   /** Spiral of entrained dust and vapour. */
   vortex: { geo: 'cone', blend: 'premul', side: 'double', frag: out(`
     float d=abs(dot(normalize(vN),normalize(vV)));
@@ -207,13 +158,9 @@ export const SHADERS = {
     float n=fbm2(uv+uSeed); vec4 m=nz(uv*vec2(1.,3.)+n*.3);
     float env=sin(vUv.y*PI)*smoothstep(.05,.7,d);
     float s=smoothstep(.42,.8,n)*env;
-    a=s*.28;
-    col=vec3(.4,.37,.34)*(uAmb+uSunCol*.4*(.5+m.g))*a+mix(uB,uA,m.g)*smoothstep(.7,1.,m.b)*env*.35*uPower;`) },
-  darkvortex: { geo: 'cone', blend: 'premul', side: 'double', frag: out(`
-    float d=abs(dot(normalize(vN),normalize(vV)));
-    vec4 n=nz(vec2(vUv.x*2.+vUv.y*1.5-uTime*.9*uParam,vUv.y*.8-uTime*.4)+uSeed);
-    float s=smoothstep(.35,.75,n.r)*sin(vUv.y*PI)*smoothstep(0.,.5,d);
-    col=uA*smoothstep(.7,1.,n.b)*s*.5*uPower; a=s*.7;`) },
+    a=s*.22;
+    float l=sat(dot(normalize(vN),uSun)*.5+.5);
+    col=vec3(.42,.38,.33)*(uAmb+uSunCol*(.2+.5*l)*(.5+m.g))*a+mix(uB,uA,m.g)*smoothstep(.75,1.,m.b)*env*.2*uPower;`) },
   /** Crescent pressure cut. */
   slash: { geo: 'plane', blend: 'premul', side: 'double', refract: true, frag: refr(`
     vec2 q=vUv*2.-1.; float r=length(q); float an=atan(q.x,q.y);
@@ -232,14 +179,17 @@ export const SHADERS = {
     vec2 dir=q/max(r,1e-3);
     float n=nz(q*.6+uSeed+uTime*.2).r;
     if(uParam<.5){
-      float R=mix(.1,.85,1.-pow(1.-uLife,2.5)); float x=(r-R+(n-.5)*.08)/.12;
+      float R=mix(.1,.85,1.-pow(1.-uLife,2.5)); float x=(r-R+(n-.5)*.06)/.09;
       float k=exp(-x*x)*(1.-uLife);
-      off=-dir*x*k*.035; mask=sat(k*1.5); ca=.06;
+      off=-dir*x*k*.045; mask=sat(k*1.5); ca=.05; dim=1.-k*sat(x)*.1;
     } else {
-      float k=smoothstep(1.,0.,r); k*=k;
-      vec2 sw=rot(k*1.5)*q;
+      // point-mass lens: background is pushed outward around an Einstein ring
+      float k=smoothstep(1.,.15,r);
+      vec2 sw=rot(k*2.-uTime*1.5)*q;
       vec2 tb=(nz(sw*.8+vec2(uTime*.3,-uTime*.2)+uSeed).rg-.5);
-      off=(-q*k*.5+tb*k*.35)*vN.xy; mask=smoothstep(1.,.6,r); ca=.04;
+      off=(-dir*min(.09/max(r,.06),1.2)*k+tb*k*.12)*vN.xy; mask=smoothstep(1.,.7,r); ca=.03;
+      dim=mix(.12,1.,smoothstep(.06,.3,r+(n-.5)*.06));
+      col=uSunCol*exp(-sq((r-.2)*18.))*.12;
     }`) },
 
   /** Black hole: rays are integrated along Schwarzschild geodesics through a thin turbulent accretion disk. */
@@ -249,7 +199,6 @@ void main(){ vUv=uv; float s=length(modelMatrix[0].xyz); vW=(modelMatrix*vec4(0,
   vec4 mv=viewMatrix*vec4(vW,1.); vN=vec3(s*projectionMatrix[0][0]*.5/max(-mv.z,.1), s*projectionMatrix[1][1]*.5/max(-mv.z,.1), s);
   vec3 wp=vW+(vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0])*position.x+vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1])*position.y)*s;
   vL=wp; vV=cameraPosition; vec3 toE=cameraPosition-wp; float L=length(toE); gl_Position=projectionMatrix*viewMatrix*vec4(wp+toE/L*min(s*.6,L*.8),1.); }`, frag: `${HEAD}
-  uniform mat4 projectionMatrix;
   vec3 bb(float t){ // blackbody-like ramp tinted by the palette
     vec3 c=mix(uB*.35,uB,smoothstep(0.,.35,t)); c=mix(c,uA,smoothstep(.3,.8,t)); return mix(c,vec3(1.,.92,.82),smoothstep(.9,1.8,t));
   }
@@ -306,21 +255,16 @@ void main(){ vUv=uv; float s=length(modelMatrix[0].xyz); vW=(modelMatrix*vec4(0,
           T*=1.-sat(d.x*1.6)*.9;
         }
       }
-      // faint hot corona
-      
       p=np;
     }
     if(length(p)<1.6) hit=1.;
-    vec3 vd=normalize(F*v); vec3 v0=normalize(vL-vV);
-    vec4 c0=(viewMatrix*vec4(v0,0.)), c1=(viewMatrix*vec4(vd,0.));
-    vec2 s0=c0.xy/max(-c0.z,.05), s1=c1.xy/max(-c1.z,.2);
-    float infl=smoothstep(.55,.2,r0);
-    vec2 off=-qs*vN.xy*(.9*infl*infl)*(.04/max(r0*r0,.04));
+    float infl=smoothstep(.7,.22,r0);
+    vec2 off=-qs*vN.xy*infl*infl*min(.03/max(r0*r0,.03),.7);
     vec3 bg=uHasScene>.5?min(scene(off),vec3(6.)):vec3(0.);
-    float bga=uHasScene>.5?smoothstep(.55,.4,r0):0.;
+    float bga=uHasScene>.5?smoothstep(.7,.5,r0):0.; bg*=mix(.55,1.,smoothstep(.2,.6,r0));
     float edge=smoothstep(1.,.8,r0);
     float occ=max(hit,1.-T)*edge;
-    vec3 col=acc*uPower*edge; col=col/(1.+max(col.r,max(col.g,col.b))*.18);
+    vec3 col=acc*uPower*edge; col=col/(1.+max(col.r,max(col.g,col.b))*.3);
     float A=max(bga,occ);
     gl_FragColor=vec4((bg*bga*(1.-occ)+col)*uAlpha,A*uAlpha);
   }` },

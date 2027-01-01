@@ -10,6 +10,7 @@ import { loadChars, loadProps, makeCity, makeSky } from './scene';
 import { assets } from '../../src/powers/b/fx/assets';
 import { createSim } from './sim';
 import { installTests } from './test';
+import { installShowcase } from './showcase';
 import * as effects from '../../src/powers/b/fx/effects';
 import { GRAV } from '../../src/powers/b/gravity';
 
@@ -34,11 +35,11 @@ const post = new ShaderPass({
   vertexShader: 'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: `uniform sampler2D tDiffuse; uniform vec4 uWave[4]; uniform float uChroma,uDesat,uAspect; uniform vec4 uFlash,uTint; varying vec2 vUv;
   void main(){ vec2 uv=vUv; float ca=uChroma*.006;
-    for(int i=0;i<4;i++){ vec4 w=uWave[i]; if(w.w<=0.) continue; vec2 d=(uv-w.xy)*vec2(uAspect,1.); float r=length(d); float x=(r-w.z)/(.03+w.z*.25); float k=exp(-x*x)*w.w; uv-=normalize(d+1e-5)/vec2(uAspect,1.)*k*.035*x; ca+=k*.004; }
+    for(int i=0;i<4;i++){ vec4 w=uWave[i]; if(w.w<=0.) continue; vec2 d=(uv-w.xy)*vec2(uAspect,1.); float r=length(d); float x=(r-w.z)/(.03+w.z*.25); float k=exp(-x*x)*w.w; uv-=normalize(d+1e-5)/vec2(uAspect,1.)*k*.012*x; ca+=k*.002; }
     vec2 c=uv-.5; vec3 col=vec3(texture2D(tDiffuse,uv+c*ca*2.).r,texture2D(tDiffuse,uv).g,texture2D(tDiffuse,uv-c*ca*2.).b);
     col=min(col,vec3(60.));
     float l=dot(col,vec3(.3,.59,.11)); col=mix(col,vec3(l),uDesat); col=mix(col,col*uTint.rgb*1.5+uTint.rgb*.03,uTint.a); col+=uFlash.rgb*uFlash.a;
-    col*=1.-dot(c,c)*.45; col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)*.012; gl_FragColor=vec4(col,1.); }`,
+    col*=1.-dot(c,c)*.45; col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)*.004; gl_FragColor=vec4(col,1.); }`,
 });
 composer.addPass(post); composer.addPass(new OutputPass());
 
@@ -109,7 +110,7 @@ addEventListener('mousemove', (e) => { if (document.pointerLockElement === cv) {
 
 const caption = (t: string, sub = '') => { const c = document.getElementById('cap')!; c.style.display = t ? 'block' : 'none'; c.innerHTML = `<small>${sub}</small>${t}`; };
 (window as any).__game = Object.assign(sim, { pack, render, arena, preview, caption, renderer, advance(sec: number, fps = 30) { for (let i = 0; i < Math.round(sec * fps); i++) sim.step(1 / fps); } });
-installTests(sim, (window as any).__game); (window as any).__fx = { ...effects, GRAV };
+installTests(sim, (window as any).__game); installShowcase(sim, (window as any).__game); (window as any).__fx = { ...effects, GRAV };
 if (!manual) {
   apply();
   let last = performance.now();

@@ -7,6 +7,8 @@ import { Kit, procs } from './kit';
 export interface Act {
   id: string; name: string; desc: string; icon: string; cd: number; cost: number; range?: number; anim?: HeroAnim; slot?: SlotId;
   kind?: AbilityDef['kind'];
+  /** Seconds a held ability may run. */
+  maxDuration?: number;
   cast: (k: Kit) => boolean | void;
   hold?: (k: Kit, dt: number, t: number) => void;
   end?: (k: Kit, t: number) => void;
@@ -36,6 +38,7 @@ export function ability(a: Act, prefix: string, powerId: PowerId | 'synergy', ge
   // Held abilities draw from the kit clock; sustain only keeps them fed.
   if (a.hold) {
     const key = 'hold.' + id;
+    def.maxDuration = a.maxDuration ?? 10;
     const inner = def.activate;
     def.activate = (ctx, rt) => {
       const r = inner(ctx, rt); if (r === false) return r;
@@ -54,6 +57,11 @@ export function ability(a: Act, prefix: string, powerId: PowerId | 'synergy', ge
 export interface TreeDef {
   id: PowerId; name: string; tagline: string; desc: string; color: string; color2: string; type: DamageType; icon: string; pal: Pal;
   base?: Act; free: (k: Kit) => void; branches: Branch[];
+  /** Shown by the UI when there is no base ability. */
+  perk?: PowerDef['perk'];
+  /** What each talent enhances: a base action or local ability id -> space-separated node ids. */
+  enhances: Record<string, string>;
+  view?: { distance: number; height: number };
   preview: (fx: Fx, at: THREE.Vector3, s: Stage) => void;
 }
 
@@ -70,6 +78,9 @@ export function tree(d: TreeDef): PowerDef {
   const get = (rt: PowerRuntime) => kitOf(rt, d.pal, d.type, d.id);
   const abilities: AbilityDef[] = [], talents: TalentNode[] = [];
   const installs: [string, (k: Kit) => void][] = [];
+  const acts = new Set(d.branches.flatMap((b) => b.nodes.flatMap((n) => (n[4] && typeof n[4] === 'object' ? [n[4].id] : []))));
+  const enh = new Map<string, string>();
+  for (const [what, ids] of Object.entries(d.enhances)) for (const id of ids.split(' ')) enh.set(id, acts.has(what) ? `${d.id}.${what}` : what);
   if (d.base) abilities.push(ability(d.base, d.id, d.id, get));
   d.branches.forEach((b, bi) => b.nodes.forEach(([id, name, ic, desc, impl], i) => {
     const L = LAYOUT[i], nid = `${d.id}.${id}`;
@@ -77,6 +88,7 @@ export function tree(d: TreeDef): PowerDef {
     if (L.req.length) n.requires = L.req.map((r) => `${d.id}.${b.nodes[r][0]}`);
     if (L.pts) n.requiresPoints = L.pts;
     if (i === 9) n.capstone = true;
+    if (enh.has(id)) n.enhances = enh.get(id);
     if (impl && typeof impl === 'object') { const a = ability(impl, d.id, d.id, get); abilities.push(a); n.grants = a.id; n.icon = a.icon; }
     else if (impl) installs.push([id, impl]);
     talents.push(n);
@@ -85,6 +97,7 @@ export function tree(d: TreeDef): PowerDef {
     id: d.id, name: d.name, tagline: d.tagline, description: d.desc, color: d.color, color2: d.color2, damageType: d.type, icon: icon(d.icon),
     branches: d.branches.map((b) => ({ id: b.id, name: b.name, description: b.desc })),
     baseAbility: d.base ? `${d.id}.${d.base.id}` : '', abilities, talents,
+    perk: d.base ? undefined : d.perk, previewDistance: d.view?.distance, previewHeight: d.view?.height,
     install(rt) {
       const k = get(rt);
       d.free(k);

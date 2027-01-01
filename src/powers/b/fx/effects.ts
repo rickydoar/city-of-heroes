@@ -1,18 +1,18 @@
 import * as THREE from 'three';
 import { assets, rubbleMesh } from './assets';
-import { clamp, easeIn, easeOut, lerp, rand, randDir, ringDir, UP, V, type Fx, type FxMesh, type Live, type Pal } from './fx';
-import { geo, type GeoName } from './geometry';
+import { clamp, easeIn, easeOut, rand, randDir, ringDir, V, type Fx, type Live, type Pal } from './fx';
+import { geo } from './geometry';
 import type { ShaderName } from './shaders';
 
-const col = (c: Pal, power = 2.5) => ({ a: c.a, b: c.b, power });
-const DUST = new THREE.Color(0.62, 0.58, 0.53);
+const col = (c: Pal, power = 2.5) => ({ a: c.a, b: c.b, power: c.kinetic ? power * 0.2 : power });
+const DUST = new THREE.Color(0.5, 0.46, 0.41), GRIT = new THREE.Color(0.16, 0.145, 0.13);
 
 export interface Handle { pos: THREE.Vector3; stop(): void; live: Live; r: number }
 
 /** Black hole with lensing, accretion flow and infalling matter. r ≈ radius of the shadow. */
-export function blackHole(fx: Fx, at: THREE.Vector3, c: Pal, r: number, dur: number, o: { tilt?: number; inflow?: number; end?: () => void; disk?: boolean } = {}): Handle {
+export function blackHole(fx: Fx, at: THREE.Vector3, c: Pal, r: number, dur: number, o: { tilt?: number; inflow?: number; end?: () => void } = {}): Handle {
   const pos = at.clone();
-  const m = fx.mesh('blackhole', { ...col(c, 3.4), at: pos, param: o.tilt ?? 0.12, scale: 0.01 });
+  const m = fx.mesh('blackhole', { ...col(c, 2.3), at: pos, param: o.tilt ?? 0.12, scale: 0.01 });
   const inflow = o.inflow ?? r * 7;
   const light = fx.light(pos.clone().add(V(0, -r, 0)), c.a, 10 + r * 6, r * 10, Infinity);
   const h: Handle = { pos, r, stop: () => live.stop(), live: null! };
@@ -26,7 +26,7 @@ export function blackHole(fx: Fx, at: THREE.Vector3, c: Pal, r: number, dur: num
       const p = pos.clone().add(V(Math.cos(a) * d, rand(-0.18, 0.18) * d, Math.sin(a) * d));
       fx.emit({ p, color: c.glow2, color2: c.hot, size: 0.02 + r * 0.012, size2: 0.015 + r * 0.01, life: rand(0.9, 1.6), shape: 'spark', stretch: 0.03, swirl: pos, swirlSpeed: 2.2, pull: 0.85, alpha: 0.7 });
     }
-    if (o.disk !== false) for (let i = 0, n = fx.n(dt * 14); i < n; i++) {
+    for (let i = 0, n = fx.n(dt * 14); i < n; i++) {
       const a = rand(0, 6.283), d = inflow * rand(0.5, 0.9);
       fx.puff({ p: pos.clone().add(V(Math.cos(a) * d, rand(-0.3, 0.1) * d, Math.sin(a) * d)), color: DUST, size: r * 0.9, size2: r * 0.2, life: rand(1.4, 2.2), swirl: pos, swirlSpeed: 1.6, pull: 1, alpha: 0.25, shape: 'haze' });
     }
@@ -38,13 +38,12 @@ export function blackHole(fx: Fx, at: THREE.Vector3, c: Pal, r: number, dur: num
 /** Knot of warped space (pure refraction) following handle.pos. */
 export function lens(fx: Fx, at: THREE.Vector3, c: Pal, r: number, dur = Infinity): Handle {
   const pos = at.clone();
-  const w = fx.mesh('warp', { at: pos, param: 1, scale: r * 2 });
-  const sh = fx.mesh('shell', { ...col(c, 1.6), at: pos, wobble: 0.25 });
+  const w = fx.mesh('warp', { ...col(c, 1.5), at: pos, param: 1, scale: r * 2 });
   const h: Handle = { pos, r, stop: () => live.stop(), live: null! };
   const live = fx.anim(dur, (_k, _dt, t) => {
     const s = easeOut(t / 0.3) * (dur === Infinity ? 1 : clamp((dur - t) / 0.3));
-    w.pos.copy(pos); w.scale(h.r * 2.4 * s + 0.01); sh.pos.copy(pos); sh.scale(h.r * s + 0.01); sh.obj.rotation.y = t;
-  }, () => { w.remove(); sh.remove(); });
+    w.pos.copy(pos); w.scale(h.r * 3.2 * s + 0.01);
+  }, () => w.remove());
   h.live = live;
   return h;
 }
@@ -63,30 +62,13 @@ export function orb(fx: Fx, at: THREE.Vector3, c: Pal, r: number, dur = Infinity
     core.pos.copy(pos); core.scale(R); shell.pos.copy(pos); shell.scale(R * 1.6);
     light?.position.copy(pos);
     fx.sprite(pos, R * 2.2, c.glow, 0.7, 'core', seed);
-    fx.sprite(pos, R * 4, c.glow, 0.5, 'flare', seed, 1.8);
+    fx.sprite(pos, R * 3.5, c.glow, 0.4, 'flare', seed, 1.8);
     arcT -= dt;
     if (o.arcs && arcT <= 0) { arcT = 0.07; for (let i = 0; i < o.arcs; i++) fx.bolt(pos, pos.clone().add(randDir().multiplyScalar(R * rand(1.8, 3.2))), c, R * 0.08, 0.1, 0.25, 0); }
     if (Math.random() < dt * 40 * fx.q.n) fx.emit({ p: pos.clone().add(randDir().multiplyScalar(R)), v: randDir().multiplyScalar(R * 3), color: c.hot, color2: c.glow2, size: 0.03 + R * 0.04, size2: 0, life: 0.6, shape: 'spark' });
   }, () => { core.remove(); shell.remove(); light?.release(); });
   h.live = live;
   return h;
-}
-
-/** A single lashing tendril of force from a to b. */
-export function lash(fx: Fx, a: THREE.Vector3, b: THREE.Vector3, c: Pal, thick = 0.25, dur = 0.45) {
-  const A = a.clone(), B = b.clone(), t = fx.tendril(c, thick, 'construct');
-  const bend = V(rand(-1, 1), rand(0.5, 1.5), rand(-1, 1)).multiplyScalar(A.distanceTo(B) * 0.2), seed = rand(0, 9);
-  fx.anim(dur, (k, _dt, tt) => { t.grow = Math.max(0.02, k < 0.35 ? easeOut(k / 0.35) : 1 - easeIn((k - 0.35) / 0.65)); t.curve(A, B, bend, tt * 2, 0.3, seed); }, () => t.remove());
-}
-
-export function apparition(fx: Fx, g: GeoName, c: Pal, at: THREE.Vector3, scale: number, dur: number, f?: (m: FxMesh, k: number, t: number, dt: number) => void, kind: ShaderName = 'construct') {
-  const m = fx.mesh(kind, { ...col(c, 2), geo: g, at, scale });
-  const live = fx.anim(dur, (k, dt, t) => {
-    const edge = Math.min(t / 0.25, dur === Infinity ? 1 : (dur - t) / 0.3);
-    m.param = edge >= 1 ? 0 : clamp(1 - edge) * 0.999 + 0.001;
-    f?.(m, k, t, dt);
-  }, () => m.remove());
-  return { m, live };
 }
 
 /** Dome barrier following a getter. */
@@ -139,7 +121,9 @@ export function vortex(fx: Fx, at: THREE.Vector3, c: Pal, r: number, h: number, 
     }
     for (let i = 0, n = fx.n(dt * 40); i < n; i++) {
       const a = rand(0, 6.28), d = hd.r * rand(0.3, 1);
-      fx.emit({ p: V(pos.x + Math.cos(a) * d, pos.y + (down ? h : rand(0, 1)), pos.z + Math.sin(a) * d), v: V(0, (down ? -1 : 1) * h * 0.8, 0), color: c.glow, color2: c.glow2, size: 0.025 + r * 0.004, size2: 0.01, life: 1.1, swirl: pos, swirlSpeed: 4, shape: 'spark', stretch: 0.05 });
+      const p = V(pos.x + Math.cos(a) * d, pos.y + (down ? h : rand(0, 1)), pos.z + Math.sin(a) * d);
+      if (c.kinetic) { fx.puff({ p, v: V(0, h * 0.7, 0), color: GRIT, size: rand(0.03, 0.09), life: 1.2, swirl: pos, swirlSpeed: 4, shape: 'grit' }); continue; }
+      fx.emit({ p, v: V(0, (down ? -1 : 1) * h * 0.8, 0), color: c.glow, color2: c.glow2, size: 0.025 + r * 0.004, size2: 0.01, life: 1.1, swirl: pos, swirlSpeed: 4, shape: 'spark', stretch: 0.05 });
     }
   }, () => ms.forEach((m) => m.remove()));
   hd.live = live;
@@ -154,7 +138,7 @@ export function nova(fx: Fx, at: THREE.Vector3, c: Pal, r: number) {
   fx.burst(ctr, c, { n: 40 + r * 3, speed: r * 3.2, size: 0.1, life: 0.5, flat: true, drag: 3 });
   fx.dust(g, r * 0.8, 14 + r);
   fx.debris(g, 6 + r, 6 + r * 0.5, 0.15, { radius: r * 0.4 });
-  fx.light(ctr, c.a, 120, r * 3, 0.4);
+  if (!c.kinetic) fx.light(ctr, c.a, 120, r * 3, 0.4);
 }
 
 /** Rubble that lifts off the ground, hangs, then drops. */
@@ -182,6 +166,6 @@ export function tremor(fx: Fx, at: THREE.Vector3, r: number, dt: number, rate = 
   for (let i = 0, n = fx.n(dt * rate); i < n; i++) {
     const p = at.clone().add(ringDir(rand(0, 6.283)).multiplyScalar(r * Math.sqrt(Math.random())));
     if (i % 6 === 0) fx.puff({ p: p.setY(at.y + 0.8), v: V(rand(-0.5, 0.5), rand(0.8, 1.8), rand(-0.5, 0.5)), color: DUST, size: 0.8, size2: 2 + r * 0.06, life: 1.8, alpha: 0.18, shape: 'haze' });
-    else fx.puff({ p, v: V(rand(-1, 1), rand(2, 6), rand(-1, 1)), color: DUST, size: rand(0.03, 0.08), life: 0.6, grav: 18, shape: 'grit' });
+    else fx.puff({ p, v: V(rand(-1, 1), rand(2, 6), rand(-1, 1)), color: GRIT, size: rand(0.03, 0.08), life: 0.6, grav: 18, shape: 'grit' });
   }
 }

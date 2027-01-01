@@ -16,9 +16,13 @@ function blank(r: number, g: number, b: number) {
 class Assets {
   flips = Object.fromEntries(Object.keys(FLIPS).map((k) => [k, { value: blank(0, 0, 0) as THREE.Texture }])) as Record<FlipName, { value: THREE.Texture }>;
   rock = new THREE.MeshStandardMaterial({ color: 0x77726c, roughness: 1 });
-  concrete = new THREE.MeshStandardMaterial({ color: 0x6f6b66, roughness: 1 });
-  asphalt = new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 0.95 });
-  ice = new THREE.MeshPhysicalMaterial({ color: 0xbfe3f5, roughness: 0.12, metalness: 0, clearcoat: 1, ior: 1.31, emissive: 0x0a2233, envMapIntensity: 1.5 });
+  concrete = new THREE.MeshStandardMaterial({ color: 0xa8a49e, roughness: 1 });
+  rubble = new THREE.MeshStandardMaterial({ color: 0xb0aca6, roughness: 1 });
+  asphalt = new THREE.MeshStandardMaterial({ color: 0x9a9a9a, roughness: 0.95 });
+  steel = new THREE.MeshStandardMaterial({ color: 0x4a3326, roughness: 0.7, metalness: 0.6 });
+  ice = new THREE.MeshPhysicalMaterial({ color: 0xc4dcea, roughness: 0.35, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, ior: 1.31, specularIntensity: 1, emissive: 0x1c3040, envMapIntensity: 1.8, transparent: true, opacity: 0.88 });
+  /** Ground and wall damage decals, once loaded. */
+  decals: { crack: THREE.MeshStandardMaterial[]; wall: THREE.MeshStandardMaterial; scorch: THREE.MeshStandardMaterial } | null = null;
   boulder: THREE.BufferGeometry = geo('rock');
   pebble: THREE.BufferGeometry = geo('pebble');
   boulderMat: THREE.Material = this.rock;
@@ -43,7 +47,10 @@ class Assets {
       jobs.push(tex(n + '_n.jpg').then((t) => { m.normalMap = t; m.normalScale.set(1.4, 1.4); m.needsUpdate = true; }));
       if (rough) jobs.push(tex(n + '_r.jpg').then((t) => { m.roughnessMap = t; m.needsUpdate = true; }));
     };
-    skin(this.rock, 'rock'); skin(this.concrete, 'concrete'); skin(this.asphalt, 'asphalt', false);
+    skin(this.rock, 'rock'); skin(this.concrete, 'concrete'); skin(this.rubble, 'rubble'); skin(this.asphalt, 'asphalt', false); skin(this.ice, 'ice');
+    const decal = (map: THREE.Texture, normalMap: THREE.Texture | null = null) => new THREE.MeshStandardMaterial({ map, normalMap, roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    const cr = (n: string) => Promise.all([tex(n + '_c.webp', true, false), tex(n + '_n.jpg', false, false)]).then(([m, nm]) => decal(m, nm));
+    jobs.push(Promise.all([cr('crack'), cr('crack2'), cr('crackw'), tex('scorch.webp', true, false)]).then(([a, b, wall, s]) => { this.decals = { crack: [a, b], wall, scorch: decal(s) }; }));
     const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const model = (f: string) => gl.loadAsync(base() + f).then((g) => {
       let mesh: THREE.Mesh | null = null; g.scene.updateMatrixWorld(true);
@@ -101,9 +108,12 @@ function slabGeo(seed: number) {
 export function rubbleMesh(kind: string, r: number): THREE.Group {
   const g = new THREE.Group();
   const add = (geom: THREE.BufferGeometry, m: THREE.Material, s = r) => { const me = new THREE.Mesh(geom, m); me.scale.setScalar(s); me.castShadow = me.receiveShadow = true; g.add(me); return me; };
-  if (kind === 'slab') { const [t, s] = slabGeo(Math.floor(Math.random() * 5)); add(t, assets.asphalt, r * 1.3); add(s, assets.concrete, r * 1.3); }
+  if (kind === 'slab') { const [t, s] = slabGeo(Math.floor(Math.random() * 5)); add(t, assets.asphalt, r * 1.3); add(s, assets.rubble, r * 1.3); if (r > 0.7) add(geo(Math.random() < 0.5 ? 'rebar' : 'rebar2'), assets.steel, r * 1.3); }
   else if (kind === 'ice') add(geo('cluster'), assets.ice, r * 1.6).position.y = -r * 0.7;
-  else if (kind === 'rubble') { const m = add(geo(Math.random() < 0.5 ? 'chunk' : 'chunk2'), assets.concrete); m.rotation.set(Math.random() * 3, Math.random() * 3, 0); }
+  else if (kind === 'rubble') {
+    const m = add(geo(Math.random() < 0.5 ? 'chunk' : 'chunk2'), Math.random() < 0.5 ? assets.concrete : assets.rubble); m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+    if (r > 0.7) add(geo('rebar2'), assets.steel, r * 1.05).rotation.copy(m.rotation);
+  }
   else add(assets.boulder, assets.boulderMat);
   return g;
 }

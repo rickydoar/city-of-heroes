@@ -56,7 +56,7 @@ export async function makeSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
 
 function fixMat(m: THREE.MeshStandardMaterial) {
   for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = 8;
-  if (/glass/i.test(m.name) && /facade/.test(m.name)) { m.transparent = false; m.opacity = 1; m.color.set(0x30343a); m.metalness = 0.9; m.roughness = 0.12; m.metalnessMap = null; m.roughnessMap = null; m.map = null; m.envMapIntensity = 1.6; }
+  if (/glass/i.test(m.name) && /facade/.test(m.name)) { m.transparent = false; m.opacity = 1; m.color.set(0x30343a); m.metalness = 0.6; m.roughness = 0.3; m.metalnessMap = null; m.roughnessMap = null; m.map = null; m.envMapIntensity = 1; }
   if (m.name === 'road_paint') { m.color.set(0x6e6b64); m.roughness = 0.9; }
   if (m.name === 'asphalt') m.color.setScalar(0.75);
 }
@@ -70,9 +70,16 @@ export async function makeCity(scene: THREE.Scene, low: boolean): Promise<Buildi
     const c = toW(x, y, 0), w = sy, d = sx, h = sz;
     const shell = new THREE.Mesh(new THREE.BoxGeometry(w - 0.8, h - 0.6, d - 0.8), shellMat);
     shell.position.set(c.x, h / 2 + 0.1, c.z); shell.castShadow = true; scene.add(shell);
-    return { box: new THREE.Box3(new THREE.Vector3(c.x - w / 2, 0, c.z - d / 2), new THREE.Vector3(c.x + w / 2, h, c.z + d / 2)), hp: h * 8, maxHp: h * 8, h, w, d, x: c.x, z: c.z, fall: -1, parts: [], shell };
+    return { box: new THREE.Box3(new THREE.Vector3(c.x - w / 2, 0, c.z - d / 2), new THREE.Vector3(c.x + w / 2, h, c.z + d / 2)), hp: h * 40, maxHp: h * 40, h, w, d, x: c.x, z: c.z, fall: -1, parts: [], shell };
   });
-  const near = bs.filter((b) => Math.hypot(b.x, b.z + 20) < (low ? 50 : 95));
+  const near = bs.filter((b) => Math.abs(b.x) < 30 && b.z < 50 && b.z > (low ? -60 : -130));
+  // Only facades that can be seen from the main street are built.
+  const seen = (b: Building, c: THREE.Vector3) => {
+    const dx = (c.x - b.x) / (b.w / 2), dz = (c.z - b.z) / (b.d / 2);
+    const nx = Math.abs(dx) > Math.abs(dz) ? Math.sign(dx) : 0, nz = nx ? 0 : Math.sign(dz);
+    if (nx) return nx * b.x < 0;
+    return !bs.some((o) => o !== b && Math.abs(o.x - b.x) < 4 && Math.abs(o.z - (b.z + nz * (b.d / 2 + 1))) < o.d / 2 + 0.5);
+  };
   const find = (p: THREE.Vector3) => near.find((b) => Math.abs(p.x - b.x) < b.w / 2 + 0.6 && Math.abs(p.z - b.z) < b.d / 2 + 0.6);
   const mods = new Map<string, THREE.Object3D>();
   kits.forEach((k, i) => { k.scene.updateMatrixWorld(true); for (const n of k.scene.children) mods.set(['apartments/', 'factory/'][i] + n.name, n); });
@@ -83,7 +90,7 @@ export async function makeCity(scene: THREE.Scene, low: boolean): Promise<Buildi
     for (let i = 0; i < arr.length; i += 4) {
       const m = new THREE.Matrix4().compose(new THREE.Vector3(arr[i], arr[i + 1], arr[i + 2]), q.setFromAxisAngle(Z, arr[i + 3]), one).premultiply(ROOT);
       const c = new THREE.Vector3(-1.5, 0, 0).applyMatrix4(m);
-      const b = find(c); if (b) list.push({ m, b, y: arr[i + 2] });
+      const b = find(c); if (b && seen(b, c)) list.push({ m, b, y: arr[i + 2] });
     }
     if (!list.length) continue;
     node.traverse((o: any) => {
@@ -100,15 +107,15 @@ const shellMat = new THREE.MeshStandardMaterial({ color: 0x0c0b0a, roughness: 1 
 const _m = new THREE.Matrix4(), _r = new THREE.Matrix4();
 export function poseBuilding(b: Building) {
   const t = Math.max(0, b.fall);
-  b.shell.visible = t < 0.3;
+  // Pancake collapse: the whole block drops into its own footprint.
+  const drop = Math.min(b.h + 3, 5.5 * t * t);
+  b.shell.position.y = b.h / 2 + 0.1 - drop; b.shell.visible = drop < b.h;
   b.parts.forEach((p, i) => {
     if (b.fall < 0) { p.m.setMatrixAt(p.i, p.base); p.m.instanceMatrix.needsUpdate = true; return; }
-    const k = Math.max(0, t - 0.1 - ((i * 7919) % 13) / 30);
-    const dropY = Math.min(p.y + 4, 7 * k * k);
-    const e = p.base.elements;
+    const e = p.base.elements, k = Math.min(1, t) * 0.12;
     _m.makeTranslation(-e[12], -e[13], -e[14]);
-    _r.makeRotationFromEuler(new THREE.Euler(Math.sin(i) * 0.5 * k, 0, Math.cos(i * 3) * 0.5 * k));
-    _m.premultiply(_r).premultiply(_r.makeTranslation(e[12] + (b.x - e[12]) * Math.min(0.3, k * 0.1), e[13] - dropY, e[14] + (b.z - e[14]) * Math.min(0.3, k * 0.1))).multiply(p.base);
+    _r.makeRotationFromEuler(new THREE.Euler(Math.sin(i) * k, 0, Math.cos(i * 3) * k));
+    _m.premultiply(_r).premultiply(_r.makeTranslation(e[12], e[13] - drop, e[14])).multiply(p.base);
     p.m.setMatrixAt(p.i, _m); p.m.instanceMatrix.needsUpdate = true;
   });
 }
@@ -144,7 +151,7 @@ export function propSpec(n: string, tint = 0, scale = 1): PropSpec {
 export function propLayout() {
   const out: { spec: PropSpec; p: THREE.Vector3; yaw: number }[] = [];
   for (const [n, x, y, z, yaw, tint] of layout.props as [string, number, number, number, number, number][]) {
-    const p = toW(x, y, z); if (Math.hypot(p.x, p.z + 15) > 75) continue;
+    const p = toW(x, y, z); if (Math.abs(p.x) > 14 || p.z > 30 || p.z < -80) continue;
     out.push({ spec: propSpec(n, tint), p, yaw: yaw + Math.PI / 2 });
   }
   // Fill the empty stretch of the main street.
@@ -156,104 +163,46 @@ export const carSpec = () => propSpec(CARS[Math.floor(Math.random() * 4)]);
 export const heavySpec = () => propSpec('fairheaven_sw84', 1, 1.8);
 
 // ---------- characters ----------
-const MAP: [string, string, string?][] = [
-  ['pelvis', 'Bip01'], ['spine_01', 'Bip01_Spine'], ['spine_02', 'Bip01_Spine1'], ['spine_03', 'Bip01_Spine2'], ['neck_01', 'Bip01_Neck'], ['Head', 'Bip01_Head'],
-  ...(['l', 'r'] as const).flatMap((s) => { const S = s.toUpperCase(); return [
-    [`clavicle_${s}`, `Bip01_${S}_Clavicle`], [`upperarm_${s}`, `Bip01_${S}_UpperArm`, 'a'], [`lowerarm_${s}`, `Bip01_${S}_Forearm`, 'a'], [`hand_${s}`, `Bip01_${S}_Hand`, 'h'],
-    [`thigh_${s}`, `Bip01_${S}_Thigh`, 'a'], [`calf_${s}`, `Bip01_${S}_Calf`, 'a'], [`foot_${s}`, `Bip01_${S}_Foot`],
-    [`index_01_${s}`, `Bip01_${S}_Finger1`, 'f'], [`middle_01_${s}`, `Bip01_${S}_Finger2`, 'f'], [`ring_01_${s}`, `Bip01_${S}_Finger3`, 'f'], [`pinky_01_${s}`, `Bip01_${S}_Finger4`, 'f'],
-  ] as [string, string, string?][]; }),
-];
 const chars: Record<string, GLTF> = {};
-const clips = new Map<string, THREE.AnimationClip>();
-
-function retarget(src: GLTF, dst: THREE.Object3D) {
-  const S = src.scene; S.updateMatrixWorld(true); dst.updateMatrixWorld(true);
-  const wq = (o: THREE.Object3D) => o.getWorldQuaternion(new THREE.Quaternion()), wp = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
-  // face both the same way
-  const side = (root: THREE.Object3D, l: string, r: string) => wp(root.getObjectByName(l)!).sub(wp(root.getObjectByName(r)!)).setY(0).normalize();
-  const align = new THREE.Quaternion().setFromUnitVectors(side(S, 'upperarm_l', 'upperarm_r'), side(dst, 'Bip01_L_UpperArm', 'Bip01_R_UpperArm'));
-  const pairs = MAP.map(([a, b, k]) => ({ s: S.getObjectByName(a)!, d: dst.getObjectByName(b)!, k })).filter((p) => p.s && p.d);
-  const byD = new Map(pairs.map((p) => [p.d, p]));
-  const info = new Map<THREE.Object3D, { sRest: THREE.Quaternion; dRest: THREE.Quaternion }>();
-  const childOf = (o: THREE.Object3D, set: (c: THREE.Object3D) => boolean): THREE.Object3D | undefined => { for (const c of o.children) { if (set(c)) return c; const r = childOf(c, set); if (r) return r; } };
-  const fixOf = new Map<THREE.Object3D, THREE.Quaternion>();
-  for (const p of pairs) {
-    const sRest = align.clone().multiply(wq(p.s)), dRest = wq(p.d);
-    let fix = new THREE.Quaternion();
-    if (p.k === 'a' || p.k === 'f') {
-      const dc = p.k === 'f' ? p.d.children[0] : childOf(p.d, (c) => byD.has(c)), sc = p.k === 'f' ? p.s.children[0] : dc && byD.get(dc)!.s;
-      if (dc && sc) fix.setFromUnitVectors(wp(dc).sub(wp(p.d)).normalize(), wp(sc).sub(wp(p.s)).normalize().applyQuaternion(align));
-    } else if (p.k === 'h') fix = fixOf.get(p.d.parent!)!.clone();
-    fixOf.set(p.d, fix);
-    info.set(p.d, { sRest: sRest.invert(), dRest: fix.clone().multiply(dRest) });
-  }
-  const order: THREE.Object3D[] = []; dst.traverse((o) => { if (byD.has(o)) order.push(o); });
-  const saved = new Map<THREE.Object3D, [THREE.Vector3, THREE.Quaternion]>(); S.traverse((o) => saved.set(o, [o.position.clone(), o.quaternion.clone()]));
-  const mixer = new THREE.AnimationMixer(S);
-  const hipS = pairs[0].s, hipD = pairs[0].d, hs0 = wp(hipS), hd0 = wp(hipD), ratio = hd0.y / hs0.y;
-  for (const clip of src.animations) {
-    const act = mixer.clipAction(clip); act.reset().play();
-    const n = Math.max(2, Math.ceil(clip.duration * 20)), times: number[] = [], vals = new Map(order.map((o) => [o, [] as number[]])), pos: number[] = [];
-    for (let i = 0; i <= n; i++) {
-      const t = Math.min(clip.duration - 1e-3, (i / n) * clip.duration); times.push((i / n) * clip.duration);
-      mixer.setTime(t); S.updateMatrixWorld(true);
-      const world = new Map<THREE.Object3D, THREE.Quaternion>();
-      const getW = (o: THREE.Object3D): THREE.Quaternion => world.get(o) ?? (o.parent && o !== dst ? getW(o.parent).clone().multiply(o.quaternion) : wq(o));
-      for (const o of order) {
-        const p = byD.get(o)!, f = info.get(o)!;
-        const w = align.clone().multiply(wq(p.s)).multiply(f.sRest).multiply(f.dRest);
-        world.set(o, w);
-        const l = getW(o.parent!).clone().invert().multiply(w); vals.get(o)!.push(l.x, l.y, l.z, l.w);
-      }
-      const dp = wp(hipS).sub(hs0).applyQuaternion(align).multiplyScalar(ratio); dp.x *= 0.3; dp.z *= 0.3;
-      const lp = hipD.parent!.worldToLocal(hd0.clone().add(dp)); pos.push(lp.x, lp.y, lp.z);
-    }
-    act.stop();
-    const tracks: THREE.KeyframeTrack[] = order.map((o) => new THREE.QuaternionKeyframeTrack(o.name + '.quaternion', times, vals.get(o)!));
-    tracks.push(new THREE.VectorKeyframeTrack(hipD.name + '.position', times, pos));
-    clips.set(clip.name.replace('-loop', ''), new THREE.AnimationClip(clip.name, clip.duration, tracks));
-  }
-  saved.forEach(([p, q], o) => { o.position.copy(p); o.quaternion.copy(q); });
-}
-
+const heroClips = new Map<string, THREE.AnimationClip>();
+const inPlace = (c: THREE.AnimationClip) => { c.tracks = c.tracks.filter((t) => !t.name.endsWith('.scale')); return c; };
 export async function loadChars() {
-  const [hero, mob1, mob2, rb, ual] = await Promise.all(['hero', 'mob1', 'mob2', 'rb_m', 'ual'].map((f) => load(f + '.glb')));
+  const [hero, mob1, mob2, anim] = await Promise.all(['hero', 'mob1', 'mob2', 'anim'].map((f) => load(f + '.glb')));
   Object.assign(chars, { hero, mob1, mob2 });
-  for (const c of rb.animations) {
-    c.tracks = c.tracks.filter((t) => t.name.endsWith('.quaternion') || t.name === 'Bip01.position');
-    clips.set(c.name.replace('-loop', ''), c);
-  }
-  retarget(ual, cloneSkinned(hero.scene));
+  for (const c of [...hero.animations, ...anim.animations]) heroClips.set(c.name, inPlace(c));
 }
+const MOB: Record<string, Record<string, [string, number]>> = {
+  mob1: { idle: ['idle', 1], run: ['gallop', 1], air: ['leap', 0.8], hit: ['idle', 2], dead: ['idle', 0] },
+  mob2: { idle: ['idle', 1], run: ['walk', 1.8], air: ['hit', 0.6], hit: ['hit', 1], dead: ['death', 1] },
+};
 
 export class Rig {
-  root = new THREE.Group(); body: THREE.Object3D; mixer: THREE.AnimationMixer; mats: THREE.MeshStandardMaterial[] = [];
+  root = new THREE.Group(); body = new THREE.Group(); mixer: THREE.AnimationMixer; mats: THREE.MeshStandardMaterial[] = [];
   head: THREE.Object3D; handR: THREE.Object3D; handL: THREE.Object3D; chest: THREE.Object3D;
-  private cur?: THREE.AnimationAction; private name = '';
-  constructor(kind: string, corrupt = false) {
-    this.body = cloneSkinned(chars[kind].scene);
-    this.body.updateMatrixWorld(true);
-    const b = (n: string) => this.body.getObjectByName(n)!;
-    // glTF characters face +Z; the game faces -Z.
-    const l = b('Bip01_L_UpperArm').getWorldPosition(new THREE.Vector3()), r = b('Bip01_R_UpperArm').getWorldPosition(new THREE.Vector3());
-    const right = r.sub(l); const fwd = new THREE.Vector3(0, 1, 0).cross(right);
-    const holder = new THREE.Group(); holder.rotation.y = Math.atan2(fwd.x, fwd.z) * -1 + Math.PI; holder.add(this.body); this.root.add(holder);
-    this.body.traverse((o: any) => {
-      if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
-      o.material = o.material.clone(); this.mats.push(o.material);
-      if (corrupt) { o.material.color.set(0x6d7566); o.material.roughness = 0.55; }
-    });
-    this.head = b('Bip01_Head'); this.handR = b('Bip01_R_Hand'); this.handL = b('Bip01_L_Hand'); this.chest = b('Bip01_Spine2');
-    this.mixer = new THREE.AnimationMixer(this.body);
+  private cur?: THREE.AnimationAction; private name = ''; private clips: Map<string, THREE.AnimationClip>; mob: boolean; kind: string;
+  constructor(kind: string) {
+    const src = chars[kind], model = cloneSkinned(src.scene);
+    this.mob = kind !== 'hero'; this.kind = kind;
+    this.clips = this.mob ? new Map(src.animations.map((c) => [c.name, c])) : heroClips;
+    model.rotation.y = Math.PI; this.body.add(model); this.root.add(this.body);
+    const bone = (n: string) => model.getObjectByName(n) ?? model;
+    this.head = bone('Bip01_Head'); this.handR = bone('Bip01_R_Hand'); this.handL = bone('Bip01_L_Hand'); this.chest = bone('Bip01_Spine2');
+    model.traverse((o: any) => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; o.material = o.material.clone(); this.mats.push(o.material); });
+    this.mixer = new THREE.AnimationMixer(model);
     this.play('idle'); this.mixer.update(Math.random());
+    if (this.mob) {
+      model.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(model, true), k = 2.2 / (b.max.y - b.min.y), c = b.getCenter(new THREE.Vector3());
+      model.scale.multiplyScalar(k); model.position.set(-c.x * k, -b.min.y * k, -c.z * k);
+    }
   }
   play(n: string, once = false, speed = 1, restart = false) {
     if (n === this.name && !restart) return;
-    const c = clips.get(n); if (!c) return;
-    const a = this.mixer.clipAction(c); a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = true; a.timeScale = speed;
-    if (this.cur && this.cur !== a) a.crossFadeFrom(this.cur, 0.12, false);
-    a.play(); this.cur = a; this.name = n;
+    let key = n; if (this.mob) { [key, speed] = MOB[this.kind][n] ?? MOB[this.kind].idle; once = key === 'death'; }
+    const c = this.clips.get(key); if (!c) return;
+    const a = this.mixer.clipAction(c);
+    if (a !== this.cur || restart) { a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = true; if (this.cur && this.cur !== a) a.crossFadeFrom(this.cur, 0.12, false); a.play(); }
+    a.timeScale = speed; this.cur = a; this.name = n;
   }
   glow(c: THREE.ColorRepresentation, i: number) { for (const m of this.mats) { m.emissive.set(c); m.emissiveIntensity = i; } }
 }

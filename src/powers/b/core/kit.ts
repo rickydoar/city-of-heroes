@@ -325,7 +325,7 @@ export class Kit {
           // Drive hurled enemies ourselves so impacts are reliable.
           g.stiff = -1;
           const v = V().subVectors(to, from).normalize().multiplyScalar(speed);
-          let t = 0; const tr = ho.trail === false ? null : k.fx.trail(k.pal.glow2.clone().multiplyScalar(0.5), b.radius, 12, 'energy');
+          let t = 0; const tr = ho.trail === false ? null : k.fx.wake(k.pal, b.radius, 12);
           const struck = new Set<Entity>();
           k.run((dt) => {
             if (!g.held) return false;
@@ -377,7 +377,7 @@ export class Kit {
     ho.onHit?.(c, e);
   }
   private follow(b: Prop, ho: HurlOpts, dmg: number) {
-    const tr = ho.trail === false ? null : this.fx.trail(this.pal.glow2.clone().multiplyScalar(0.5), Math.min(1.5, b.radius * 0.6), 12, 'energy');
+    const tr = ho.trail === false ? null : this.fx.wake(this.pal, Math.min(1.5, b.radius * 0.6), 12);
     if (tr) this.run(() => { tr.set(b.position); }, () => { tr.alive = false; });
     this.track(b, (p) => { if (tr) tr.alive = false; this.landImpact(p, dmg, ho, this.foes(p, b.radius + 1.5)[0] ?? null); });
   }
@@ -434,7 +434,7 @@ export class Kit {
     const v = (o.dir ? o.dir.clone() : V().subVectors(o.to ?? this.aimAt(), p)).normalize().multiplyScalar(speed);
     if (o.curve) v.add(o.curve);
     const start = () => {
-      const tr = o.trail === 0 ? null : this.fx.trail(c.glow, o.trail ?? size * 0.6, 16, 'energy');
+      const tr = o.trail === 0 ? null : this.fx.wake(c, o.trail ?? size * 0.6, 16);
       tr?.set(p);
       const struck = new Set<Entity>(); let dist = 0; const seed = rand(0, 9);
       const maxD = o.range ?? 120;
@@ -464,6 +464,7 @@ export class Kit {
         if (dist > maxD || t > (o.life ?? 4)) { o.hit?.(p.clone(), null, UP.clone()); return false; }
         tr?.set(p);
         if (o.draw) o.draw(p, v, t, dt);
+        else if (c.kinetic) { if (Math.random() < dt * 20) this.fx.warp(p, size * 4, 0.2); }
         else {
           this.fx.sprite(p, size * 3, c.glow, 0.6, 'glow'); this.fx.sprite(p, size * 1.8, c.glow, 1, 'core', seed);
         }
@@ -551,20 +552,19 @@ export class Kit {
   }
 
   // ---------- shared flourishes ----------
+  /** Briefly darken the sky, then restore whatever weather was there. */
+  dim(dur: number) {
+    const r = this.ctx.render; if (!r?.setWeather) return;
+    const prev = r.weather?.overcast;
+    r.setWeather({ overcast: Math.max(prev ?? 0, 0.6) }, 1);
+    let done = false; const back = () => { if (!done) { done = true; r.setWeather(prev === undefined ? {} : { overcast: prev }, 2); } };
+    this.rt.onDispose(back); this.during(dur, () => {}, back);
+  }
   castFx(at = this.sock('handR'), size = 1) { this.fx.warp(at, 1.5 * size * this.s, 0.35); this.fx.flash(at, this.pal, 0.8 * size * this.s, 0.2); }
   /** Escalating ground blast. */
   blast(p: THREE.Vector3, r: number, dmg: number, o: AoeOpts & { fx?: boolean; c?: Pal } = {}) {
     if (o.fx !== false) this.fx.explode(p, o.c ?? this.pal, r * 0.75);
     return this.aoe(p, r, dmg, { kb: 10, up: 6, ...o });
-  }
-  aura(e: Entity, dur: number, c = this.pal, size = 1) {
-    const seed = rand(0, 9);
-    return this.during(dur, (k, dt, t) => {
-      if (!e.alive) return false;
-      const p = this.center(e), r = Math.max(e.radius, e.height * 0.5) * size;
-      this.fx.sprite(p, r * 1.5, c.glow, 0.5 * Math.min(1, (1 - k) * 5), 'halo', seed + t * 0);
-      if (Math.random() < dt * 15) this.fx.emit({ p: p.add(randDir().multiplyScalar(r)), v: V(0, 1.5, 0), color: c.glow, size: 0.04, size2: 0, life: 0.7, shape: 'ember' });
-    });
   }
   ringPts(c: THREE.Vector3, r: number, n: number, off = 0) { return Array.from({ length: n }, (_, i) => c.clone().add(ringDir(off + (i / n) * Math.PI * 2).multiplyScalar(r))); }
 }

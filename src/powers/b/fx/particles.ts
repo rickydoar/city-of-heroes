@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { COMMON, FLIP } from './glsl';
 
-export const SHAPE = { glow: 0, spark: 1, smoke: 2, flare: 3, shard: 4, ring: 5, wisp: 6, ember: 7, burst: 8, blast: 9, grit: 10, haze: 11 } as const;
+export const SHAPE = { glow: 0, spark: 1, smoke: 2, flare: 3, shard: 4, ring: 5, wisp: 6, ember: 7, burst: 8, blast: 9, grit: 10, haze: 11, streak: 12 } as const;
 export type Shape = keyof typeof SHAPE;
 
 export interface Emit {
@@ -49,6 +49,7 @@ void main(){
   vec4 mv=viewMatrix*vec4(p,1.);
   vec2 q=position.xy; vQ=q;
   int sh=int(aCol.w+.5);
+  vL=normalize((viewMatrix*vec4(uSun,0.)).xyz);
   if(aExt.x>0.){
     vec3 vv=(viewMatrix*vec4(vel,0.)).xyz; vec2 d=vv.xy; float l=length(d);
     d=l>1e-4?d/l:vec2(0.,1.);
@@ -62,7 +63,6 @@ void main(){
     mv.xy+=q*size; vUv=mat2(c,-s,s,c)*q;
   }
   vShape=aCol.w; vAge=t; vSeed=aExt.w; vSize=size;
-  vL=normalize((viewMatrix*vec4(uSun,0.)).xyz);
   vH=q.y*size;
   float fade=smoothstep(0.,.06,t)*(1.-smoothstep(.5,1.,t));
   if(sh==8||sh==9) fade=smoothstep(0.,.03,t)*(1.-smoothstep(.7,1.,t));
@@ -106,6 +106,7 @@ void main(){
   } else { float f=max(0.,1.-r); a=exp(-r*r*12.)*.8+f*f*f*.15; }
   gl_FragColor=vec4(c*a*vCol.a,1.);
 #else
+  if(s==12){ float n=nz(vec2(vUv.y*.4+vSeed*7.,vSeed*3.)).g; a=exp(-vUv.x*vUv.x*6.)*smoothstep(1.,.2,abs(vUv.y))*(.4+n); gl_FragColor=vec4(c*(uAmb+uSunCol*.5),sat(a*vCol.a)); return; }
   vec3 f;
   if(s==8) f=flip1(uBurst,uv,2.+vAge*22.,5.);
   else if(s==9){ f=flip1(uExpl,uv,vAge*24.,5.); }
@@ -114,7 +115,7 @@ void main(){
   else f=flip(uSmoke,uv,vSeed*64.+vAge*20.,8.);
   float er=s==2||s==11||s==6? smoothstep(vAge*.6,vAge*.6+.5,f.g+ (1.-vAge)*.3):1.;
   a=f.g*er*(s==8||s==9?smoothstep(.5,.4,max(abs(vUv.x),abs(vUv.y))*.5):edge);
-  if(s==9){ c=c*lit(f.r*2.,f.g)*(.4+f.r*1.6)+vLo*f.b*f.b*6.; }
+  if(s==9){ float I=max(vLo.r,max(vLo.g,max(vLo.b,1e-3))); c=c*lit(f.r*2.,f.g)*(.4+f.r*1.6)+heat(f.b*1.25,vLo/I*.8,mix(vLo/I,vec3(1.),.25))*f.b*f.b*I*2.5; }
   else c=c*lit(f.r,f.g)*(.35+f.r*1.1);
   if(s!=10) a*=smoothstep(-1.,-.35,vQ.y);
   gl_FragColor=vec4(c,sat(a*vCol.a));
@@ -131,6 +132,7 @@ export class ParticlePool {
   private lo = Infinity;
   private hi = -1;
   private wrapped = false;
+  private full = false;
   time = 0;
   lastDeath = 0;
 
@@ -162,7 +164,7 @@ export class ParticlePool {
   emit(e: Emit) {
     const i = this.head, o = i * 4;
     this.head = (i + 1) % this.cap;
-    if (this.head === 0) this.wrapped = true;
+    if (this.head === 0) this.wrapped = this.full = true;
     if (i < this.lo) this.lo = i;
     if (i > this.hi) this.hi = i;
     const [P, V, C, C2, M, S, X] = this.bufs;
@@ -182,9 +184,10 @@ export class ParticlePool {
   flush() {
     this.mesh.visible = this.time < this.lastDeath;
     if (this.hi < 0) return;
+    (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = this.full ? this.cap : this.head;
     for (const a of this.attrs) {
-      a.clearUpdateRanges();
-      if (this.wrapped) a.addUpdateRange(0, this.cap * 4);
+      // Ranges from earlier flushes may still be pending if nothing was drawn in between.
+      if (this.wrapped || a.updateRanges.length > 16) { a.clearUpdateRanges(); a.addUpdateRange(0, this.cap * 4); }
       else a.addUpdateRange(this.lo * 4, (this.hi - this.lo + 1) * 4);
       a.needsUpdate = true;
     }

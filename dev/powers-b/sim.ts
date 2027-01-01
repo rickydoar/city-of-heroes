@@ -43,8 +43,8 @@ export function createSim(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
     },
     light(p, c, i, r, d) {
       const s = lights.find((x) => !x.busy) ?? lights[0];
-      s.busy = true; s.l.position.copy(p); s.l.color.set(c); s.l.distance = r; s.i = i; s.l.intensity = i; s.t = 0; s.d = d;
-      return { position: s.l.position, get intensity() { return s.i; }, set intensity(v) { s.i = v; }, release() { s.busy = false; s.l.intensity = 0; } };
+      s.busy = true; s.l.position.copy(p); s.l.color.set(c); s.l.distance = r; s.i = i * 12; s.l.intensity = s.i; s.t = 0; s.d = d;
+      return { position: s.l.position, get intensity() { return s.i / 12; }, set intensity(v) { s.i = v * 12; }, release() { s.busy = false; s.l.intensity = 0; } };
     },
   };
   ctx.audio = { play() { stats.sounds++; return { stop() {}, setPosition() {}, setVolume() {}, setPitch() {} }; }, setMusic() {}, setIntensity() {}, setVolume() {} };
@@ -195,7 +195,7 @@ export function createSim(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
         const dmg = i.power * (1 - (d / i.radius) * 0.5) * 1.5; b.hp -= dmg;
         const at = b.box.clampPoint(i.point, V());
         if (i.power > 8) { fx.debris(at, 6 + i.power / 4, 8, 0.35, { floor: 0 }); fx.smokePuff(at, 2 + i.power / 12, 5, 0x8a8078, { speed: 4, life: 2, alpha: 0.5 }); }
-        if (b.hp <= 0 || i.power >= 80) { b.fall = 0; emit('world:destroyed', { kind: 'building', point: V(b.x, 0, b.z), size: b.h, byPlayer: true }); }
+        if (b.hp <= 0 || i.power >= 95) { b.fall = 0; for (let n = 0; n < 6; n++) fx.plume(V(b.x + (Math.random() - 0.5) * b.w, 0, b.z + (Math.random() - 0.5) * b.d), 9, 4); emit('world:destroyed', { kind: 'building', point: V(b.x, 0, b.z), size: b.h, byPlayer: true }); }
         else if (i.power >= 15) emit('world:destroyed', { kind: 'buildingPart', point: at, size: i.radius, byPlayer: true });
       }
       if (i.power >= 40) for (const q of props) {
@@ -253,7 +253,7 @@ export function createSim(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
   // monsters
   function spawn(kind: string, p: THREE.Vector3, o: { level?: number; hp?: number; ai?: boolean } = {}) {
     const boss = kind === 'boss', fly = kind === 'flyer', big = kind === 'brute';
-    const r = new Rig(nid % 2 ? 'mob1' : 'mob2', true), s = boss ? 4 : big ? 1.6 : 1.05;
+    const r = new Rig(boss || big ? 'mob2' : 'mob1'), s = boss ? 4 : big ? 1.6 : 1;
     r.root.scale.setScalar(s); scene.add(r.root);
     const level = o.level ?? player.level, hp = 40 * powerScale(level) * (o.hp ?? 1) * (boss ? 40 : big ? 4 : 1);
     const e = entity('monster', kind, p, level, { rig: r, object: r.root, radius: 0.6 * s, height: 1.9 * s, mass: boss ? 50000 : big ? 1800 : 110, health: hp, maxHealth: hp, ai: !!o.ai, tags: new Set(boss ? ['boss', 'huge'] : fly ? ['flying'] : big ? ['elite', 'ground'] : ['ground', 'grabbable']) });
@@ -313,7 +313,7 @@ export function createSim(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
         if (held === h) { held = null; }
       } else {
         const { origin, dir } = player.aimRay();
-        const score = (p: THREE.Vector3) => { const t = p.clone().sub(ctr(player)), l = t.length(); return l + (1 - p.clone().sub(origin).normalize().dot(dir)) * 60 - (camState.aim ? -p.distanceTo(camState.aim) : 0); };
+        const score = (p: THREE.Vector3) => { const t = p.clone().sub(ctr(player)), l = t.length(); return camState.aim ? p.distanceTo(camState.aim) : l + (1 - p.clone().sub(origin).normalize().dot(dir)) * 60; };
         const cands: (Prop | Entity)[] = ctx.props.query(player.position, ks.grabRange, ks.maxLiftMass).filter((q) => !q.held);
         if (ks.canGrabEnemies) cands.push(...ctx.entities.hostiles('player', player.position, ks.grabRange).filter((e) => e.mass <= ks.maxGrabEnemyMass && !(e as Ent).held));
         const pick = cands.sort((a, b) => score(a.position) - score(b.position))[0];
@@ -434,7 +434,7 @@ export function createSim(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       }
       if (e === (player as any)) continue;
       const r = e.rig!;
-      if (!e.alive) { if (!e.dead) r.play('knockback', true, 1.2); e.dead += dt; if (e.dead > 3) { ctx.entities.remove(e); continue; } }
+      if (!e.alive) { r.play('dead'); e.dead += dt; if (r.kind === 'mob1') { r.body.rotation.x = Math.min(1.45, e.dead * 5); r.body.position.y = Math.min(0.3, e.dead); } if (e.dead > 3) { ctx.entities.remove(e); continue; } }
       if (!e.held) {
         const fly = e.tags.has('flying') && e.alive, st = e.statuses;
         const locked = !e.alive || st.has('stun') || st.has('freeze') || st.has('root') || st.has('lift');
@@ -459,14 +459,14 @@ export function createSim(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       }
       r.root.position.copy(e.position);
       if (e.alive) {
-        if (e.held || e.position.y > 0.6) r.play(e.id % 2 ? 'hit_chest' : 'shout', false, 1.5);
-        else if (e.flashT > 0.05 && !e.statuses.size) r.play('hit_chest', true);
+        if (e.held || e.position.y > 0.6) r.play('air');
         else if (Math.hypot(e.velocity.x, e.velocity.z) > 1.5) r.play('run');
-        else if (e.flashT < -0.6) r.play(e.id % 3 ? 'idle' : 'shout');
+        else r.play('idle');
+        r.body.rotation.x += ((e.flashT > 0 ? 0.25 : e.held ? 0.5 : 0) - r.body.rotation.x) * Math.min(1, dt * 12);
       }
       if (!e.statuses.has('freeze')) r.mixer.update(dt);
       e.flashT -= dt;
-      if (e.statuses.has('freeze') || e.statuses.has('chill')) r.glow(0x2a5a90, 0.5); else r.glow(0xffffff, e.flashT > 0 ? 0.12 : 0);
+      if (e.statuses.has('freeze') || e.statuses.has('chill')) r.glow(0x2a5a90, 0.5); else r.glow(0xffffff, 0);
     }
     // props
     for (const q of [...props]) {
@@ -491,7 +491,7 @@ export function createSim(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
     }
     for (const b of buildings) if (b.fall >= 0 && b.fall < 3) {
       b.fall += dt; poseBuilding(b);
-      if (Math.random() < dt * 14) fx.dust(V(b.x + (Math.random() - 0.5) * b.w, 0, b.z + (Math.random() - 0.5) * b.d), 12, 4, 0x8a8078, { life: 3.5, rise: 4 });
+      if (Math.random() < dt * 10) fx.billow(V(b.x - Math.sign(b.x) * b.w / 2, 3 + Math.random() * 4, b.z + (Math.random() - 0.5) * b.d), 6, 1, 0x8f857a, 3.5);
     }
     for (const s of lights) if (s.busy) { s.t += dt; if (s.d !== Infinity) { const k = 1 - s.t / s.d; if (k <= 0) { s.busy = false; s.l.intensity = 0; } else s.l.intensity = s.i * k; } else s.l.intensity = s.i; }
 
@@ -510,18 +510,20 @@ export function createSim(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
   }
   const driver = {};
   function clipFor(a: string) {
-    if (a === 'punch' || a === 'castOne') return 'punch_jab';
+    if (a === 'punch') return 'punch_jab';
     if (a === 'punchAlt') return 'punch_cross';
-    if (/kick|throw|slam|Ground|stomp/.test(a)) return 'swing_a';
-    if (/Up|lift|powerUp|roar/.test(a)) return 'shout';
+    if (a === 'kick') return 'kick_front';
+    if (a === 'kickSpin') return 'kick_roundhouse';
+    if (a === 'throw') return 'throw';
+    if (/Up|lift|powerUp|roar/.test(a)) return 'cast_loop';
     if (a === 'dodge' || a === 'dash') return 'roll';
-    return 'push';
+    return 'cast_shoot';
   }
   function pose(dt: number) {
     animT -= dt;
     const sp = Math.hypot(player.velocity.x, player.velocity.z);
-    if (holding.size) rig.play('push');
-    else if (animT <= 0) rig.play(!player.onGround ? 'fall' : sp > 9 ? 'run_fast' : sp > 1 ? 'run' : held ? 'push' : 'idle');
+    if (holding.size) rig.play('cast_loop');
+    else if (animT <= 0) rig.play(!player.onGround ? 'jump_loop' : sp > 9 ? 'sprint' : sp > 1 ? 'run' : held ? 'cast_loop' : 'idle');
     void anim; rig.mixer.update(dt);
   }
   function reset() {

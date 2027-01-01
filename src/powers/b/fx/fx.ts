@@ -19,11 +19,12 @@ export const easeBack = (t: number) => { t = clamp(t); const c = 1.7; return 1 +
 export const randDir = (out = V()) => { const u = rand(-1, 1), a = rand(0, 6.2832), s = Math.sqrt(1 - u * u); return out.set(s * Math.cos(a), u, s * Math.sin(a)); };
 export const ringDir = (a: number, y = 0) => V(Math.cos(a), y, Math.sin(a));
 
-export interface Pal { a: THREE.Color; b: THREE.Color; hot: THREE.Color; glow: THREE.Color; glow2: THREE.Color; css: string; dark?: boolean }
+export interface Pal { a: THREE.Color; b: THREE.Color; hot: THREE.Color; glow: THREE.Color; glow2: THREE.Color; css: string; kinetic?: boolean }
 const desat = (c: THREE.Color, k: number) => { const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11; return c.lerp(new THREE.Color(l, l, l), k); };
-export function pal(a: string, b: string, k = 2.2, dark = false): Pal {
+/** `kinetic` palettes describe pure force: effects render as dust, grit and refraction instead of light. */
+export function pal(a: string, b: string, k = 2.2, kinetic = false): Pal {
   const A = desat(new THREE.Color(a), 0.25), B = desat(new THREE.Color(b), 0.3);
-  return { a: A, b: B, hot: A.clone().lerp(new THREE.Color(1, 1, 1), 0.55).multiplyScalar(k * 1.4), glow: A.clone().multiplyScalar(k), glow2: B.clone().multiplyScalar(k), css: a, dark };
+  return { a: A, b: B, hot: A.clone().lerp(new THREE.Color(1, 1, 1), 0.55).multiplyScalar(k * 1.4), glow: A.clone().multiplyScalar(k), glow2: B.clone().multiplyScalar(k), css: a, kinetic };
 }
 
 const QUALITY: Record<Quality, { n: number; cap: number; debris: number; lights: number }> = {
@@ -72,60 +73,6 @@ export class Trail {
   set(p: THREE.Vector3) { this.head.copy(p); if (!this.pts.length) this.pts.push(p.clone()); return this; }
 }
 
-export class Tendril {
-  pts: THREE.Vector3[];
-  mesh: THREE.Mesh;
-  grow = 1;
-  private seg: number; private sides = 7;
-  private posA: Float32Array; private nA: Float32Array;
-  constructor(public fx: Fx, public mat: FxMesh, public radius: number, seg = 16) {
-    this.seg = seg;
-    this.pts = Array.from({ length: seg + 1 }, () => V());
-    const n = (seg + 1) * (this.sides + 1);
-    this.posA = new Float32Array(n * 3); this.nA = new Float32Array(n * 3);
-    const uv = new Float32Array(n * 2), idx: number[] = [];
-    for (let i = 0; i <= seg; i++) for (let j = 0; j <= this.sides; j++) {
-      const k = i * (this.sides + 1) + j; uv[k * 2] = j / this.sides; uv[k * 2 + 1] = i / seg;
-      if (i < seg && j < this.sides) { const b = k + this.sides + 1; idx.push(k, k + 1, b, k + 1, b + 1, b); }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.posA, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('normal', new THREE.BufferAttribute(this.nA, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
-    mat.mesh.geometry = g; mat.mesh.frustumCulled = false; mat.mesh.material.side = THREE.DoubleSide;
-    this.mesh = mat.mesh;
-  }
-  /** Fill points along a writhing curve from a to b. */
-  curve(a: THREE.Vector3, b: THREE.Vector3, bend: THREE.Vector3, t: number, wiggle = 0.3, seed = 0) {
-    const L = a.distanceTo(b);
-    for (let i = 0; i <= this.seg; i++) {
-      const s = (i / this.seg) * this.grow, w = Math.sin(s * Math.PI);
-      const p = this.pts[i].lerpVectors(a, b, s).addScaledVector(bend, w);
-      const amp = wiggle * Math.min(1, L / 6) * (0.3 + s);
-      p.x += Math.sin(s * 7 - t * 6 + seed) * amp; p.z += Math.cos(s * 6 - t * 5 + seed * 2) * amp; p.y += Math.sin(s * 5 - t * 4 + seed) * amp * 0.5;
-    }
-    this.build();
-  }
-  build(taper = 1) {
-    const T = _a, N = _b, B = _c;
-    N.set(0.3, 0.1, 1).normalize();
-    for (let i = 0; i <= this.seg; i++) {
-      const p = this.pts[i];
-      T.subVectors(this.pts[Math.min(this.seg, i + 1)], this.pts[Math.max(0, i - 1)]).normalize();
-      B.crossVectors(T, N).normalize(); N.crossVectors(B, T);
-      const s = i / this.seg, r = this.radius * (1 - s * 0.92 * taper) * (1 + 0.12 * Math.sin(s * 20));
-      for (let j = 0; j <= this.sides; j++) {
-        const an = (j / this.sides) * Math.PI * 2, c = Math.cos(an), d = Math.sin(an), k = (i * (this.sides + 1) + j) * 3;
-        const x = N.x * c + B.x * d, y = N.y * c + B.y * d, z = N.z * c + B.z * d;
-        this.nA[k] = x; this.nA[k + 1] = y; this.nA[k + 2] = z;
-        this.posA[k] = p.x + x * r; this.posA[k + 1] = p.y + y * r; this.posA[k + 2] = p.z + z * r;
-      }
-    }
-    this.mesh.geometry.attributes.position.needsUpdate = true; this.mesh.geometry.attributes.normal.needsUpdate = true;
-  }
-  remove() { if (this.mat.dead) return; this.mesh.geometry.dispose(); this.mat.remove(); }
-}
-
 const systems = new WeakMap<GameContext, Fx>();
 export function getFx(ctx: GameContext): Fx {
   let f = systems.get(ctx);
@@ -133,8 +80,8 @@ export function getFx(ctx: GameContext): Fx {
   return f;
 }
 
-/** Global multiplier for ctx.render.light intensity (see NOTES.md). */
-export const LIGHT_SCALE = 1;
+/** Map the effect strengths used here (10-600) onto the engine's artistic 1-4 light range. */
+const lightLevel = (i: number) => Math.min(4.5, 0.6 + Math.log2(1 + Math.max(0, i) / 10) * 0.75);
 
 export class Fx {
   root = new THREE.Group();
@@ -152,8 +99,8 @@ export class Fx {
   private chunks: Chunk[] = [];
   private debrisMesh: THREE.InstancedMesh;
   private debris2: THREE.InstancedMesh;
-  rockMat = assets.rock;
   private lights = 0;
+  private cracks: Live[] = [];
   private scratch = Array.from({ length: 64 }, () => V());
   /** Drivers: the fx clock advances once per frame no matter who calls. */
   private driver: object | null = null;
@@ -178,7 +125,7 @@ export class Fx {
     this.root.name = 'powersB.fx';
     this.root.add(this.smoke.mesh, this.darkB.mesh, this.add.mesh, this.glowB.mesh, this.debrisMesh, this.debris2);
     // Fallback clock for previews, where no PowerRuntime drives us.
-    const sentinel = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    const sentinel = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true }));
     sentinel.geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
     sentinel.frustumCulled = false; sentinel.renderOrder = -1000; sentinel.name = 'powersB.clock';
     let last = performance.now();
@@ -233,7 +180,6 @@ export class Fx {
       const k = t.dur === Infinity ? 0 : Math.min(1, t.t / t.dur);
       const r = t.fn(k, dt, t.t);
       if ((r === false || t.t >= t.dur) && !t.dead) { t.dead = true; t.end?.(); }
-    this.clearing = false;
     }
     if (ts.some((t) => t.dead)) this.tasks = ts.filter((t) => !t.dead);
     for (const tr of this.trails) {
@@ -243,7 +189,8 @@ export class Fx {
         if (tr.pts.length > tr.len) tr.pts.length = tr.len;
       } else { tr.fade -= dt * 5; if (tr.pts.length > 2) tr.pts.pop(); }
       const w = tr.width, f = Math.max(0, tr.fade);
-      (tr.dark ? this.darkB : this.glowB).ribbon(tr.pts, (s) => w * (1 - s), tr.color, (s) => (1 - s) * f, tr.style);
+      if (tr.dark) this.darkB.ribbon(tr.pts, (s) => w * (0.6 + s), tr.color, (s) => (1 - s) * f * 0.3, tr.style);
+      else this.glowB.ribbon(tr.pts, (s) => w * (1 - s), tr.color, (s) => (1 - s) * f, tr.style);
     }
     this.trails = this.trails.filter((t) => t.fade > 0);
     this.stepDebris(dt);
@@ -268,7 +215,7 @@ export class Fx {
     const custom = o.geo && typeof o.geo !== 'string';
     const key = custom ? '' : name;
     let m = key ? this.pool.get(key)?.pop() : undefined;
-    const g = o.geo ? (typeof o.geo === 'string' ? geo(o.geo) : o.geo) : geo(def.geo === 'any' ? 'sphere' : def.geo);
+    const g = o.geo ? (typeof o.geo === 'string' ? geo(o.geo) : o.geo) : geo(def.geo);
     if (!m) {
       const mat = new THREE.ShaderMaterial({
         vertexShader: def.vert || MESH_VERT, fragmentShader: def.frag,
@@ -287,7 +234,6 @@ export class Fx {
     m.dead = false;
     const me = m.mesh; me.geometry = g;
     me.material.side = o.side ?? (def.side === 'double' ? THREE.DoubleSide : def.side === 'back' ? THREE.BackSide : THREE.FrontSide);
-    me.material.depthWrite = def.geo === 'any';
     me.renderOrder = def.order ?? (def.refract ? 5 : def.geo === 'plane' ? 3 : def.blend === 'add' ? 10 : 7);
     me.position.set(0, 0, 0); me.quaternion.identity(); me.scale.setScalar(1); me.visible = true;
     if (o.at) me.position.copy(o.at);
@@ -295,7 +241,7 @@ export class Fx {
     const u = m.u;
     u.uA.value.set(o.a ?? 0xffffff); u.uB.value.set(o.b ?? o.a ?? 0xffffff);
     u.uAlpha.value = 1; u.uT.value = 0; u.uLife.value = 0; u.uSeed.value = Math.random() * 10;
-    u.uPower.value = (o.power ?? 2) * 0.6; u.uParam.value = o.param ?? (name === 'grid' || name === 'vortex' || name === 'darkvortex' || name === 'pillar' ? 1 : 0); u.uWobble.value = o.wobble ?? 0;
+    u.uPower.value = (o.power ?? 2) * 0.6; u.uParam.value = o.param ?? (name === 'grid' || name === 'vortex' || name === 'pillar' ? 1 : 0); u.uWobble.value = o.wobble ?? 0;
     this.root.add(me); this.live.add(m);
     return m;
   }
@@ -312,10 +258,6 @@ export class Fx {
     this.anim(dur, (k, _dt, t) => { if (m.dead) return false; m.life = k; fn?.(m, k, t); }, () => m.remove());
     return m;
   }
-  tendril(p: Pal, radius: number, kind: ShaderName = 'umbra', seg = 16) {
-    return new Tendril(this, this.mesh(kind, { a: p.a, b: p.b, geo: new THREE.BufferGeometry(), power: 2.2 }), radius, seg);
-  }
-
   // ---------- immediate drawing (valid inside anim/loop callbacks) ----------
   sprite(p: THREE.Vector3, size: number, c: THREE.Color, a = 1, style: keyof typeof SPRITE = 'glow', seed = 0, aspect = 1) {
     (style === 'dark' ? this.darkB : this.glowB).sprite(p, size, c, a, style, seed, aspect);
@@ -334,12 +276,16 @@ export class Fx {
     const t = new Trail(c, width, len, style, dark); this.trails.push(t); return t;
   }
 
+  /** Wake behind a fast body: dust for pure force, light otherwise. */
+  wake(c: Pal, width: number, len = 14) { return c.kinetic ? this.trail(DUSTC, width, len, 'smoke', true) : this.trail(c.glow, width, len, 'energy'); }
+
   // ---------- particles ----------
   emit(e: Emit) { this.add.emit(e); }
   puff(e: Emit) { this.smoke.emit({ shape: 'smoke', spin: rand(-0.4, 0.4), ...e }); }
 
   burst(p: THREE.Vector3, c: Pal, o: BurstOpts = {}) {
     const shape = o.shape ?? 'spark', soft = shape === 'wisp' || shape === 'glow';
+    if (c.kinetic && !o.color) { const v = V(); for (let i = 0, k = this.n((o.n ?? 24) * 0.8); i < k; i++) { randDir(v); if (o.flat) { v.y *= 0.1; } if (o.dir) v.multiplyScalar(o.spread ?? 0.5).add(o.dir).normalize(); v.multiplyScalar((o.speed ?? 10) * rand(0.3, 1.1)); v.y += o.up ?? 0; this.smoke.emit({ p, v, color: GRIT, size: 0.02 + (o.size ?? 0.1) * 0.2, life: (o.life ?? 0.6) * rand(0.6, 1.4), shape: 'streak', stretch: 0.025, drag: o.drag ?? 2, grav: o.grav ?? 8, alpha: 0.75 }); } return; }
     const n = this.n((o.n ?? 24) * (soft ? 0.6 : 0.8)), sp = o.speed ?? 10, size = (o.size ?? 0.12) * (soft ? 1.3 : 0.45), life = o.life ?? 0.6;
     const v = V(), q = V();
     for (let i = 0; i < n; i++) {
@@ -358,33 +304,50 @@ export class Fx {
     for (let i = 0; i < k; i++) {
       randDir(d); const l = life * rand(0.7, 1.2), r = radius * rand(0.7, 1.1);
       q.copy(p).addScaledVector(d, r);
-      this.add.emit({ p: q, v: d.multiplyScalar(-r / l), color: c.glow2, color2: c.hot, size: size * 0.25, size2: size * 0.6, life: l, shape: 'spark', stretch: 0.04 });
+      if (c.kinetic) this.smoke.emit({ p: q, v: d.multiplyScalar(-r / l), color: GRIT, size: 0.02 + size * 0.25, life: l, shape: 'streak', stretch: 0.03, alpha: 0.7 });
+      else this.add.emit({ p: q, v: d.multiplyScalar(-r / l), color: c.glow2, color2: c.hot, size: size * 0.25, size2: size * 0.6, life: l, shape: 'spark', stretch: 0.04 });
     }
   }
-  dust(p: THREE.Vector3, radius: number, n = 14, color: THREE.ColorRepresentation = 0x8a8076, o: { rise?: number; life?: number; size?: number; alpha?: number } = {}) {
-    const k = this.n(n), col = new THREE.Color(color).multiplyScalar(1.5), q = V(), v = V();
+  dust(p: THREE.Vector3, radius: number, n = 14, color: THREE.ColorRepresentation = 0x8f857a, o: { rise?: number; life?: number; size?: number; alpha?: number } = {}) {
+    const k = this.n(n * 0.7), col = new THREE.Color(color).multiplyScalar(1.5), q = V(), v = V();
     for (let i = 0; i < k; i++) {
       const a = rand(0, 6.283), s = Math.min(9, (o.size ?? radius * 0.4)) * rand(0.7, 1.3);
       q.set(p.x + Math.cos(a) * radius * 0.25, p.y + s * 0.45, p.z + Math.sin(a) * radius * 0.25);
       const sp = radius * rand(1.0, 2.6);
       v.set(Math.cos(a) * sp, (o.rise ?? 1) * rand(0.3, 1.8), Math.sin(a) * sp);
-      this.puff({ p: q, v, color: col, size: s * 0.5, size2: s * 1.7, life: (o.life ?? 2.2) * rand(0.8, 1.6), drag: 2.4, grav: -0.15, alpha: (o.alpha ?? 0.5) * 0.9, shape: i % 3 ? 'smoke' : 'haze' });
+      this.puff({ p: q, v, color: col, size: s * 0.6, size2: s * 1.6, life: (o.life ?? 2.2) * rand(0.8, 1.5), drag: 2.4, grav: -0.15, alpha: (o.alpha ?? 0.5) * 0.85, shape: i % 3 ? 'smoke' : 'haze' });
     }
   }
-  smokePuff(p: THREE.Vector3, size: number, n = 6, color: THREE.ColorRepresentation = 0x6e6862, o: { speed?: number; life?: number; rise?: number; alpha?: number; radius?: number; shape?: Shape } = {}) {
+  smokePuff(p: THREE.Vector3, size: number, n = 6, color: THREE.ColorRepresentation = 0x7d756c, o: { speed?: number; life?: number; rise?: number; alpha?: number; radius?: number; shape?: Shape } = {}) {
     const k = this.n(n), col = new THREE.Color(color).multiplyScalar(1.5), q = V(), v = V();
     for (let i = 0; i < k; i++) {
       randDir(v); q.copy(p).addScaledVector(v, (o.radius ?? size * 0.5) * Math.random());
       v.multiplyScalar((o.speed ?? 1.5) * rand(0.4, 1.2)); v.y += o.rise ?? 0.8;
-      this.puff({ p: q, v, color: col, size: size * 0.7, size2: size * rand(1.3, 2), life: (o.life ?? 1.4) * rand(0.8, 1.4), drag: 1.8, alpha: o.alpha ?? 0.6, shape: o.shape ?? 'smoke' });
+      this.puff({ p: q, v, color: col, size: size * 0.8, size2: size * rand(1.3, 1.9), life: (o.life ?? 1.4) * rand(1, 1.6), drag: 1.8, alpha: o.alpha ?? 0.6, shape: o.shape ?? 'smoke' });
     }
   }
   /** Billowing one-shot dust/smoke explosion sprite. */
-  billow(p: THREE.Vector3, size: number, n = 3, color: THREE.ColorRepresentation = 0x7d746b, life = 2.2, hot?: THREE.Color) {
+  billow(p: THREE.Vector3, size: number, n = 3, color: THREE.ColorRepresentation = 0x8a8076, life = 2.2, hot?: THREE.Color) {
     const col = new THREE.Color(color).multiplyScalar(1.6);
-    for (let i = 0, k = Math.max(1, this.n(n)); i < k; i++) {
+    for (let i = 0, k = Math.max(1, Math.min(6, this.n(n))); i < k; i++) {
       const d = i ? randDir().setY(Math.abs(rand(-0.2, 1))) : V();
-      this.smoke.emit({ p: p.clone().addScaledVector(d, size * 0.5), v: d.multiplyScalar(size * 0.8), color: col, color2: hot ?? col, size: size * 0.9, size2: size * rand(1.3, 1.8), life: life * rand(0.8, 1.2), drag: 2, shape: hot ? 'blast' : 'burst', alpha: 0.9, delay: i * 0.04 });
+      this.smoke.emit({ p: p.clone().addScaledVector(d, size * 0.5), v: d.multiplyScalar(size * 0.8), color: col, color2: hot ?? col, size: size * 1.1, size2: size * rand(1.5, 2), life: life * rand(0.9, 1.3), drag: 2, shape: hot ? 'blast' : 'burst', alpha: 0.9, delay: i * 0.04 });
+    }
+  }
+  /** Ground impact: an upright plume of dust with a spreading skirt. */
+  plume(p: THREE.Vector3, r: number, life = 2.4, color: THREE.ColorRepresentation = 0x8f857a, alpha = 0.9) {
+    const col = new THREE.Color(color).multiplyScalar(1.5), s = Math.min(r, 22);
+    this.smoke.emit({ p: _n.copy(p).setY(p.y + s * 0.55), v: V(0, s * 0.4, 0), color: col, size: s * 0.9, size2: s * 1.4, life, drag: 2, shape: 'burst', alpha: alpha * 0.85 });
+    if (r > 2) this.dust(p, s, 6 + s, color, { life: life * 0.9 });
+  }
+  /** Dense spray of dark ejecta, as thrown by a ground blast. */
+  ejecta(p: THREE.Vector3, r: number, n = 60, dir?: THREE.Vector3) {
+    const v = V();
+    for (let i = 0, k = this.n(n); i < k; i++) {
+      randDir(v); v.y = Math.abs(v.y) * 1.4 + 0.3;
+      if (dir) v.multiplyScalar(0.5).add(dir);
+      v.normalize().multiplyScalar((6 + r * 2.5) * rand(0.4, 1.3));
+      this.smoke.emit({ p, v, color: GRIT, size: rand(0.015, 0.04) * (1 + r * 0.25), life: rand(0.6, 1.4), grav: 18, drag: 0.8, shape: 'streak', stretch: 0.025, alpha: 0.85 });
     }
   }
 
@@ -436,18 +399,19 @@ export class Fx {
   light(p: THREE.Vector3, c: THREE.ColorRepresentation, intensity: number, range: number, dur: number) {
     if (!this.ctx.render?.light || this.lights >= this.q.lights) return null;
     this.lights++;
-    const h = this.ctx.render.light(p.clone(), c, intensity * LIGHT_SCALE, range, dur);
+    const h = this.ctx.render.light(p.clone(), c, lightLevel(intensity), range, dur);
     let done = false;
     const release = () => { if (done) return; done = true; this.lights--; if (dur === Infinity) h.release(); };
     if (dur !== Infinity) this.anim(dur, () => {}, release);
-    return { position: h.position, set: (i: number) => { h.intensity = i * LIGHT_SCALE; }, release };
+    return { position: h.position, set: (i: number) => { h.intensity = lightLevel(i); }, release };
   }
   shake(i: number, d = 0.3) { if (!this.muted) this.ctx.cam?.shake(clamp(i), d); }
   get screen() { return this.muted ? null : this.ctx.render?.fx ?? null; }
-  sound(name: string, at?: THREE.Vector3, volume = 1, pitch = 1) { if (!this.muted) this.ctx.audio?.play(name, { at, volume, pitch }); }
+  sound(name: string, at?: THREE.Vector3, volume = 1, pitch = 1, duration?: number) { if (!this.muted) this.ctx.audio?.play(name, { at, volume, pitch, duration }); }
 
   // ---------- composite one-shots ----------
   flash(p: THREE.Vector3, c: Pal, size: number, dur = 0.25, style: keyof typeof SPRITE = 'flare') {
+    if (c.kinetic) return;
     const q = p.clone(), s = rand(0, 6);
     this.anim(dur, (k) => { const e = (1 - k) * (1 - k); this.sprite(q, size * (0.8 + easeOut(k) * 0.5), c.glow, e, style, s, style === 'flare' ? 1.6 : 1); });
   }
@@ -458,25 +422,50 @@ export class Fx {
   }
   ring(p: THREE.Vector3, c: Pal, radius: number, dur = 0.5, normal?: THREE.Vector3, power = 2.5) {
     if (normal) { this.warp(p, radius * 1.2, dur); return null; }
-    const m = this.temp('ring', { a: c.a, b: c.b, at: p, scale: radius * 1.15, power }, dur * 1.5);
+    const m = this.temp('ring', { a: c.a, b: c.b, at: p, scale: radius * 1.15, power: c.kinetic ? 0 : power }, dur * 1.5);
     m.pos.y += 0.15;
     if (radius > 6) this.warp(_n.copy(p).setY(p.y + 1), radius, dur);
     return m;
   }
-  shockwall(p: THREE.Vector3, c: Pal, radius: number, height: number, dur = 0.6) {
-    return this.temp('wall', { a: c.a, b: c.b, at: p, power: 2 }, dur * 1.6, (m, k) => { const r = Math.max(0.1, radius * easeOut(k)); m.scale(r, height * (0.6 + k * 0.6), r); });
+  /** Rolling wall of dust racing outward over the ground. */
+  shockwall(p: THREE.Vector3, _c: Pal, radius: number, height: number, dur = 0.6) {
+    const n = Math.min(36, this.n(10 + radius * 1.2)), s = Math.min(8, Math.max(height, radius * 0.12)), g = p.clone();
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.283 + rand(-0.1, 0.1), d = V(Math.cos(a), 0, Math.sin(a));
+      this.smoke.emit({ p: g.clone().addScaledVector(d, radius * 0.1).setY(g.y + s * 0.5), v: d.multiplyScalar(radius * 3.2 * rand(0.8, 1.1)).setY(1), color: DUSTC, size: s * 0.6, size2: s * rand(1.3, 1.9), life: dur + rand(1.2, 2), drag: 3.5, shape: i % 2 ? 'smoke' : 'haze', alpha: 0.4, spin: rand(-0.5, 0.5) });
+    }
   }
+  private stamp(src: THREE.MeshStandardMaterial, p: THREE.Vector3, radius: number, dur: number, normal?: THREE.Vector3) {
+    if (this.cracks.length > 16) this.cracks[0].stop();
+    const mat = src.clone(), me = new THREE.Mesh(geo('plane'), mat);
+    me.position.copy(p); me.scale.setScalar(radius); me.receiveShadow = true; me.renderOrder = 2;
+    if (normal) { me.quaternion.setFromUnitVectors(UP, normal); me.position.addScaledVector(normal, 0.08); } else me.position.y += 0.04;
+    me.rotateY(rand(0, 6.28));
+    this.root.add(me);
+    const l = this.anim(dur + 3, (k, _dt, t) => { mat.opacity = Math.min(1, t * 8, (1 - k) * 5); }, () => { me.removeFromParent(); mat.dispose(); this.cracks.splice(this.cracks.indexOf(l), 1); });
+    this.cracks.push(l);
+  }
+  /** Cracked (or, for energetic palettes, scorched) ground. */
   scorch(p: THREE.Vector3, c: Pal, radius: number, dur = 6) {
-    const m = this.temp('scorch', { a: c.a, b: c.b, at: p, scale: radius, power: 1.5 }, dur + 2);
+    const D = assets.decals;
+    if (D) {
+      const r = Math.min(radius, 14);
+      if (!c.kinetic) this.stamp(D.scorch, p, r * 1.3, dur);
+      if (c.kinetic || radius > 5) this.stamp(D.crack[radius > 3 ? 0 : 1], p, r * 1.35, dur);
+      return null;
+    }
+    const m = this.temp('scorch', { a: c.a, b: c.b, at: p, scale: radius, power: c.kinetic ? 0 : 1.5 }, dur + 2);
     m.pos.y += 0.05 + Math.random() * 0.03; m.obj.rotation.y = rand(0, 6.28);
     return m;
   }
+  /** Cracks spreading over a wall. */
+  crackWall(p: THREE.Vector3, normal: THREE.Vector3, radius: number) { if (assets.decals) this.stamp(assets.decals.wall, p, Math.min(radius, 8), 8, normal); }
   shellPop(p: THREE.Vector3, c: Pal, r0: number, r1: number, dur = 0.4, kind: ShaderName = 'shell') {
-    return this.temp(kind, { a: c.a, b: c.b, at: p, power: 2, wobble: 0.12 }, dur, (m, k) => { m.scale(lerp(r0, r1, easeOut(k))); m.alpha = 1 - k * k; });
+    return this.temp(kind, { a: c.a, b: c.b, at: p, power: c.kinetic ? 0.3 : 2, wobble: 0.12 }, dur, (m, k) => { m.scale(lerp(r0, r1, easeOut(k))); m.alpha = 1 - k * k; });
   }
   decal(kind: ShaderName, p: THREE.Vector3, c: Pal, radius: number, dur: number, power = 2) {
-    const m = this.temp(kind, { a: c.a, b: c.b, at: p, power }, dur, (mm, k, t) => {
-      mm.scale(radius * (kind === 'pool' || kind === 'frost' ? 1 : 0.6 + 0.4 * easeOut(t / 0.4)));
+    const m = this.temp(kind, { a: c.a, b: c.b, at: p, power: c.kinetic ? power * 0.12 : power }, dur, (mm, k, t) => {
+      mm.scale(radius * (kind === 'frost' ? 1 : 0.6 + 0.4 * easeOut(t / 0.4)));
       mm.alpha = Math.min(1, t / 0.25, ((1 - k) * dur) / 0.6);
     });
     m.pos.y += 0.1 + Math.random() * 0.04;
@@ -485,58 +474,74 @@ export class Fx {
   pillar(p: THREE.Vector3, c: Pal, radius: number, height: number, dur = 0.8) {
     return this.temp('pillar', { a: c.a, b: c.b, at: p, power: 2.5 }, dur, (m, k) => { const r = radius * (1 - easeIn(k) * 0.7) * (0.5 + easeOut(k * 5) * 0.5); m.scale(r + 0.01, height, r + 0.01); m.alpha = 1 - k; });
   }
-  /** Jagged electric arc between two points. */
+  /** Branching electric arc between two points. */
   bolt(a: THREE.Vector3, b: THREE.Vector3, c: Pal, width = 0.25, dur = 0.25, jag = 0.12, branches = 1) {
-    const A = a.clone(), B = b.clone();
-    let pts: THREE.Vector3[][] = [], next = 0;
-    const make = (s: THREE.Vector3, e: THREE.Vector3, amp: number) => {
-      let out = [s.clone(), e.clone()], d = s.distanceTo(e) * amp * 1.6;
-      for (let it = 0; it < 5; it++) { const nx = [out[0]]; for (let i = 1; i < out.length; i++) nx.push(V().lerpVectors(out[i - 1], out[i], 0.5).add(randDir(_a).multiplyScalar(d * Math.random())), out[i]); out = nx; d *= 0.55; }
+    const A = a.clone(), B = b.clone(), L = A.distanceTo(B);
+    let pts: { p: THREE.Vector3[]; w: number }[] = [], next = 0;
+    const make = (s: THREE.Vector3, e: THREE.Vector3, amp: number, it: number) => {
+      let out = [s.clone(), e.clone()], d = s.distanceTo(e) * amp * 1.3;
+      for (let k = 0; k < it; k++) { const nx = [out[0]]; for (let i = 1; i < out.length; i++) nx.push(V().lerpVectors(out[i - 1], out[i], rand(0.4, 0.6)).add(randDir(_a).multiplyScalar(d * rand(0.3, 1))), out[i]); out = nx; d *= 0.58; }
       return out;
+    };
+    const fork = (src: THREE.Vector3[], depth: number, w: number, n: number) => {
+      for (let i = 0; i < n; i++) {
+        const j = Math.floor(rand(src.length * 0.1, src.length * 0.8)), s = src[j];
+        const dir = V().subVectors(src[src.length - 1], src[0]).normalize().add(randDir().multiplyScalar(0.9)).normalize();
+        const len = src[0].distanceTo(src[src.length - 1]) * rand(0.15, 0.4);
+        const f = make(s, s.clone().addScaledVector(dir, len), jag * 1.3, depth ? 4 : 3);
+        pts.push({ p: f, w });
+        if (depth) fork(f, 0, w * 0.5, 2);
+      }
     };
     this.anim(dur, (k, _dt, t) => {
       if (t >= next) {
-        next = t + 0.06; const main = make(A, B, jag); pts = [main];
-        for (let i = 0; i < branches + 1; i++) { const s = main[6 + Math.floor(rand(0, 18))]; pts.push(make(s, V().lerpVectors(s, B, 0.4).add(randDir().multiplyScalar(A.distanceTo(B) * 0.25)), jag)); }
+        next = t + 0.09; const main = make(A, B, jag, L > 3 ? 6 : 4); pts = [{ p: main, w: 1 }];
+        if (L > 2) fork(main, 1, 0.45, branches + 2);
       }
-      const f = (1 - k) * rand(0.5, 1);
-      pts.forEach((p, i) => { const w = (i ? 0.45 : 1) * width; this.ribbon(p, w * 3, c.glow2, f * 0.12, 'soft'); this.ribbon(p, (q) => w * (i ? 1 - q : 1), c.glow, f, 'bolt'); });
+      const f = (1 - k * k) * rand(0.6, 1);
+      for (const { p, w } of pts) {
+        const W = Math.max(0.05, width * 1.3) * w;
+        if (w === 1) this.ribbon(p, W * 5, c.glow2, f * 0.1, 'soft');
+        this.ribbon(p, w === 1 ? W : (q) => W * (1 - q * 0.85), c.hot, w === 1 ? f : (q) => f * (1 - q) * 0.8, 'bolt');
+      }
     });
   }
   /** Flowing tether drawn for one frame. */
   tether(a: THREE.Vector3, b: THREE.Vector3, c: Pal, width = 0.15, sag = 0.5, alpha = 1, seed = 0, style: keyof typeof RIBBON = 'energy') {
     const t = this.time;
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       const sd = seed + i * 3.1;
-      const pts = this.path(20, (s, o) => { o.lerpVectors(a, b, s); const w = Math.sin(s * Math.PI); o.y += w * sag; o.x += Math.sin(s * 9 - t * 8 + sd) * w * width * 2.5; o.z += Math.cos(s * 8 - t * 7 + sd) * w * width * 2.5; o.y += Math.sin(s * 13 - t * 11 + sd) * w * width; });
-      this.ribbon(pts, width * (i ? 1 : 2.2), i ? c.glow : c.glow2, alpha * (i ? 0.8 : 0.5), style, sd);
+      const pts = this.path(32, (s, o) => { o.lerpVectors(a, b, s); const w = Math.sin(s * Math.PI); o.y += w * sag; o.x += Math.sin(s * 9 - t * 8 + sd) * w * width * 2; o.z += Math.cos(s * 8 - t * 7 + sd) * w * width * 2; o.y += Math.sin(s * 13 - t * 11 + sd) * w * width; });
+      if (c.kinetic) this.ribbon(pts, width * 1.5, DUSTC, alpha * 0.25, 'smoke', sd, true);
+      else this.ribbon(pts, width * (i ? 0.5 : 1.6), i ? c.glow : c.glow2, alpha * (i ? 0.7 : 0.35), style, sd);
     }
   }
   /** One-shot beam. */
-  beam(a: THREE.Vector3, b: THREE.Vector3, c: Pal, r: number, dur = 0.35, helix = 0) {
+  beam(a: THREE.Vector3, b: THREE.Vector3, c: Pal, r: number, dur = 0.35) {
     const A = a.clone(), B = b.clone(), L = A.distanceTo(B);
     const outer = this.mesh('beam', { a: c.a, b: c.b, param: L, power: 3 });
     const inner = this.mesh('beam', { a: 0xffffff, b: c.a, param: L * 0.7, power: 4 });
-    const d = V().subVectors(B, A).normalize(), u = V().crossVectors(d, Math.abs(d.y) > 0.95 ? V(1, 0, 0) : UP).normalize(), w = V().crossVectors(d, u);
-    for (let i = 0, n = this.n(Math.min(24, L / 2)); i < n; i++) this.puff({ p: V().lerpVectors(A, B, Math.random()), v: randDir().multiplyScalar(1 + r * 2), color: SMOKE, size: r * 1.5, size2: r * 4, life: rand(0.8, 1.6), shape: 'haze', alpha: 0.25, drag: 2 });
+    for (let i = 0, n = this.n(Math.min(16, L / 2)); i < n; i++) this.puff({ p: V().lerpVectors(A, B, Math.random()), v: randDir().multiplyScalar(1 + r * 2), color: SMOKE, size: r * 1.5, size2: r * 4, life: rand(0.8, 1.6), shape: 'haze', alpha: 0.2, drag: 2 });
     this.anim(dur, (k, _dt, t) => {
       const s = r * (k < 0.15 ? lerp(0.3, 1.2, k / 0.15) : lerp(1.2, 0, easeIn((k - 0.15) / 0.85))) + 0.001;
-      outer.span(A, B, s * 1.3); inner.span(A, B, s * 0.35);
-      this.sprite(A, r * 4, c.glow, 1 - k, 'flare', 0, 1.6); this.sprite(B, r * 5, c.glow, 1 - k, 'star', t);
-      for (let h = 0; h < helix; h++) {
-        const pts = this.path(48, (q, o) => { const an = q * L * 0.5 - t * 14 + (h * 6.283) / helix, rr = r * (1.4 + k * 2.5) * (1 + 0.3 * Math.sin(q * 20 + h)); o.lerpVectors(A, B, q).addScaledVector(u, Math.cos(an) * rr).addScaledVector(w, Math.sin(an) * rr); });
-        this.ribbon(pts, r * 0.3, c.glow2, (1 - k) * 0.6, 'energy', h);
-      }
+      outer.span(A, B, s * 1.2); inner.span(A, B, s * 0.25);
+      this.sprite(A, r * 3, c.glow, 1 - k, 'flare', 0, 1.6); this.sprite(B, r * 4, c.glow, 1 - k, 'star', t);
     }, () => { outer.remove(); inner.remove(); });
   }
   slash(p: THREE.Vector3, dir: THREE.Vector3, c: Pal, size: number, roll = 0, dur = 0.25) {
-    const m = this.temp('slash', { a: c.a, b: c.b, at: p, scale: size, power: 3 }, dur);
+    const m = this.temp('slash', { a: c.a, b: c.b, at: p, scale: size, power: c.kinetic ? 0.4 : 3 }, dur);
     m.obj.lookAt(_a.copy(p).sub(dir)); m.obj.rotateZ(roll);
     if (Math.random() < 0.5) m.obj.scale.x *= -1;
     return m;
   }
   /** Standard impact. size ~ radius in meters. */
   impact(p: THREE.Vector3, c: Pal, size = 1, normal?: THREE.Vector3) {
+    if (c.kinetic) {
+      this.ejecta(p, size, 16 + size * 12, normal);
+      this.smokePuff(p, size * 0.9, 2 + size, 0x8a8076, { speed: 2.5 * size, life: 1.1, alpha: 0.45 });
+      this.warp(p, size * 2.6, 0.35);
+      return;
+    }
     this.flash(p, c, size * 1.8, 0.18);
     this.burst(p, c, { n: 14 + size * 10, speed: 9 + size * 7, size: 0.05 + size * 0.025, life: 0.5, dir: normal, spread: 0.9, grav: 12, drag: 1.8 });
     this.emit({ p, color: c.glow, color2: c.glow2, size: size * 1.1, size2: size * 1.8, life: 0.35, shape: 'blast', alpha: 0.8 });
@@ -545,60 +550,58 @@ export class Fx {
     this.light(p, c.a, 15 + size * 15, 6 + size * 5, 0.2);
   }
   /** Big layered explosion on the ground or in the air. */
-  explode(p: THREE.Vector3, c: Pal, R: number, o: { ground?: boolean; quiet?: boolean; debris?: boolean; fire?: boolean } = {}) {
+  explode(p: THREE.Vector3, c: Pal, R: number, o: { ground?: boolean; quiet?: boolean; debris?: boolean } = {}) {
     const fl = this.floor(p), g = V(p.x, fl, p.z), grounded = o.ground ?? p.y - fl < R * 0.6;
     const ctr = grounded ? V(p.x, Math.max(p.y, fl + R * 0.25), p.z) : p.clone();
-    this.flash(ctr, c, R * 2, 0.3, 'star');
     this.warp(ctr, R * 2.6, 0.55);
-    for (let i = 0, n = Math.max(2, this.n(3 + R * 0.4)); i < n; i++) {
-      const d = randDir(); if (grounded) d.y = Math.abs(d.y);
-      this.emit({ p: ctr.clone().addScaledVector(d, R * 0.35 * Math.random()), v: d.multiplyScalar(R * 1.5), color: c.glow, color2: c.glow2, size: R * 0.6, size2: R * rand(0.9, 1.3), life: rand(0.45, 0.8), shape: 'blast', drag: 3, alpha: 0.75, delay: rand(0, 0.08) });
+    if (c.kinetic) {
+      if (grounded) { this.plume(g, R * 1.2, 2.2 + R * 0.1); this.ejecta(g, R, 60 + R * 10); }
+      this.billow(ctr, R * 0.7, 2 + R * 0.3, 0x8a8076, 1.8 + R * 0.12);
+    } else {
+      this.flash(ctr, c, R * 2, 0.3, 'star');
+      for (let i = 0, n = Math.max(1, this.n(2 + R * 0.25)); i < n; i++) {
+        const d = randDir(); if (grounded) d.y = Math.abs(d.y);
+        this.emit({ p: ctr.clone().addScaledVector(d, R * 0.35 * Math.random()), v: d.multiplyScalar(R * 1.5), color: c.glow, color2: c.glow2, size: R * 0.6, size2: R * rand(0.9, 1.3), life: rand(0.45, 0.8), shape: 'blast', drag: 3, alpha: 0.6, delay: rand(0, 0.08) });
+      }
+      const hot = c.glow.clone().multiplyScalar(1.6);
+      this.billow(ctr, R * 0.8, 2 + R * 0.3, 0x5a5550, 1.8 + R * 0.12, hot);
+      this.burst(ctr, c, { n: 40 + R * 8, speed: 12 + R * 4, size: 0.08 + R * 0.012, life: 1.1, grav: 14, up: grounded ? R * 1.2 : 0, drag: 1.2 });
+      this.burst(ctr, c, { n: 14 + R * 2, speed: R * 2.2, size: 0.14 + R * 0.02, life: 2, shape: 'ember', grav: -1, drag: 2 });
+      this.light(V(ctr.x, ctr.y + R * 0.4 + 1, ctr.z), c.a, 80 + R * 30, R * 6 + 10, 0.6);
     }
-    this.billow(ctr, R * 0.8, 2 + R * 0.35, o.fire ? 0x4a4540 : 0x857c72, 1.8 + R * 0.12, o.fire ? c.glow : undefined);
-    this.burst(ctr, c, { n: 40 + R * 8, speed: 12 + R * 4, size: 0.08 + R * 0.012, life: 1.1, grav: 14, up: grounded ? R * 1.2 : 0, drag: 1.2 });
-    this.burst(ctr, c, { n: 14 + R * 2, speed: R * 2.2, size: 0.14 + R * 0.02, life: 2, shape: 'ember', grav: -1, drag: 2 });
     if (grounded) {
       this.ring(g, c, R * 2, 0.6);
-      this.shockwall(g, c, R * 1.5, R * 0.5, 0.6);
+      if (R > 3) this.shockwall(g, c, R * 1.5, R * 0.4, 0.6);
       this.scorch(g, c, R * 1.15, 6 + R * 0.4);
-      this.dust(g, R * 1.2, 10 + R * 1.5);
+      this.dust(g, R * 1.2, 8 + R);
       if (o.debris !== false) this.debris(g, 10 + R * 3, 7 + R * 1.3, 0.12 + R * 0.04, { radius: R * 0.5, floor: fl });
     }
-    this.light(V(ctr.x, ctr.y + R * 0.4 + 1, ctr.z), c.a, 80 + R * 30, R * 6 + 10, 0.6);
     if (!o.quiet) {
       const s = clamp(R / 14);
       this.shake(0.15 + s * 0.85, 0.3 + s);
       this.screen?.shockwave(ctr, 0.3 + s * 0.6, 0.5 + s * 0.5, R * 2.5);
-      if (R > 5) { this.screen?.chromatic(0.2 + s * 0.5, 0.4 + s * 0.4); this.screen?.flash(c.a, 0.06 + s * 0.14, 0.25); }
+      if (R > 5) { this.screen?.chromatic(0.2 + s * 0.5, 0.4 + s * 0.4); if (!c.kinetic) this.screen?.flash(c.a, 0.06 + s * 0.14, 0.25); }
       if (R > 8) this.screen?.hitStop(0.05 + s * 0.07);
-      this.sound(R > 9 ? 'explosion.large' : R > 4 ? 'explosion.medium' : 'explosion.small', ctr, 0.6 + s * 0.4);
+      this.sound(c.kinetic && R <= 9 ? 'impact.heavy' : R > 9 ? 'explosion.large' : R > 4 ? 'explosion.medium' : 'explosion.small', ctr, 0.6 + s * 0.4);
     }
   }
-  /** Spikes erupting from the ground. */
-  spikes(p: THREE.Vector3, c: Pal, n: number, radius: number, height: number, dur = 1.2, kind: ShaderName | 'rock' = 'crystal') {
+  /** Ice spikes erupting from the ground. */
+  spikes(p: THREE.Vector3, n: number, radius: number, height: number, dur = 1.2) {
     for (let i = 0; i < n; i++) {
       const a = rand(0, 6.283), r = i ? radius * Math.sqrt(Math.random()) : 0;
       const h = height * rand(0.5, 1.2) * (1 - (r / (radius + 0.01)) * 0.5);
-      const at = V(p.x + Math.cos(a) * r, p.y - 0.2, p.z + Math.sin(a) * r);
-      const tilt = _e.set(Math.sin(a) * (r / radius) * 0.6, rand(0, 0.1), -Math.cos(a) * (r / radius) * 0.6);
-      const q = new THREE.Quaternion().setFromEuler(tilt);
+      const obj = new THREE.Mesh(geo(i ? 'spike' : 'cluster'), assets.ice); obj.castShadow = true; this.root.add(obj);
+      obj.position.set(p.x + Math.cos(a) * r, p.y - 0.2, p.z + Math.sin(a) * r);
+      obj.rotation.set(Math.sin(a) * (r / radius) * 0.6, rand(0, 6), -Math.cos(a) * (r / radius) * 0.6); obj.scale.setScalar(0.001);
       const w = h * rand(0.8, 1.3), d = (r / (radius + 0.01)) * 0.2;
-      let obj: THREE.Object3D, done: () => void;
-      const g: GeoName = kind === 'umbra' ? 'fang' : 'spike';
-      if (kind === 'rock' || kind === 'crystal') {
-        const grp = new THREE.Group(), m = new THREE.Mesh(kind === 'rock' ? assets.boulder : geo(g), kind === 'rock' ? assets.boulderMat : assets.ice);
-        if (kind === 'rock') { m.scale.set(0.3, 0.6, 0.3); m.position.y = 0.4; }
-        m.castShadow = true; grp.add(m); this.root.add(grp); obj = grp; done = () => grp.removeFromParent();
-      } else { const m = this.mesh(kind, { a: c.a, b: c.b, geo: g, power: 1.8 }); obj = m.obj; done = () => m.remove(); }
-      obj.position.copy(at); obj.quaternion.copy(q); obj.rotateY(rand(0, 6)); obj.scale.setScalar(0.001);
-      this.anim(dur + d, (_k, _dt, t) => { const s = easeBack((t - d) / 0.18) * (1 - easeIn((t - d - dur + 0.35) / 0.35)); obj.scale.set(w * Math.max(s, 0.001), h * Math.max(s, 0.001), w * Math.max(s, 0.001)); }, done);
+      this.anim(dur + d, (_k, _dt, t) => { const s = Math.max(0.001, easeOut((t - d) / 0.15) * (1 - easeIn((t - d - dur + 0.35) / 0.35))); obj.scale.set(w * s, h * s, w * s); }, () => obj.removeFromParent());
     }
   }
 
   get stats() { return { tasks: this.tasks.length, meshes: this.live.size, trails: this.trails.length, debris: this.chunks.length, lights: this.lights }; }
   clear() {
     const old = this.tasks; this.tasks = []; this.clearing = true;
-    for (const t of old) if (!t.dead) { t.dead = true; t.end?.(); } for (const m of [...this.live]) m.remove();
+    for (const t of old) if (!t.dead) { t.dead = true; t.end?.(); } this.clearing = false; for (const m of [...this.live]) m.remove();
     this.trails = []; this.chunks = []; this.add.clear(); this.smoke.clear(); this.lights = 0;
   }
   dispose() {
@@ -607,5 +610,4 @@ export class Fx {
   }
 }
 const _n = V();
-const GRIT = new THREE.Color(0.25, 0.23, 0.21), SMOKE = new THREE.Color(0.5, 0.5, 0.52);
-export const DARK = new THREE.Color(0.01, 0.005, 0.015);
+const GRIT = new THREE.Color(0.16, 0.145, 0.13), SMOKE = new THREE.Color(0.5, 0.5, 0.52), DUSTC = new THREE.Color(0.45, 0.4, 0.35);

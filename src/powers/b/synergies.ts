@@ -7,15 +7,15 @@ import { assets, rubbleMesh } from './fx/assets';
 import { blackHole, floatRocks, nova, orb, tremor, vortex } from './fx/effects';
 import { easeOut, lerp, pal, rand, randDir, ringDir, UP, V, type Pal, type Trail } from './fx/fx';
 import { geo } from './fx/geometry';
-import { GRAV } from './gravity';
+import { WARP } from './gravity';
 import { TK } from './telekinesis';
 
 const ION = pal('#9fd4ff', '#3f6fd8', 2.6);
 const ICE = pal('#cfeeff', '#5d9cc8', 1.8);
 const VOLT = pal('#d6e4ff', '#6d86e0', 3);
-const STONE = pal('#d8c3a5', '#7a6650', 1.4);
+const STONE = pal('#d8c3a5', '#7a6650', 1.4, true);
 const GAMMA = pal('#b6f27a', '#3f8a2a', 2.4);
-const GALE = pal('#e4ecf2', '#8496a8', 1.6);
+const GALE = pal('#e4ecf2', '#8496a8', 1.6, true);
 const COSMIC = pal('#ffd9a8', '#7a5cc8', 2.8);
 
 /** A physical projectile mesh with optional trail. */
@@ -28,12 +28,12 @@ function missile(k: Kit, obj: THREE.Object3D, from: THREE.Vector3, to: THREE.Vec
     draw: (p, v, _t, dt) => {
       obj.visible = true; obj.position.copy(p);
       if (o.align) obj.quaternion.setFromUnitVectors(UP, v.clone().normalize()); else { obj.rotation.x += dt * 8; obj.rotation.z += dt * 5; }
-      if (o.trail) { tr ??= k.fx.trail((o.c ?? k.pal).glow, o.trail, 14, 'energy'); tr.set(p); }
+      if (o.trail) { tr ??= k.fx.trail(new THREE.Color(0.8, 0.88, 0.95), o.trail, 14, 'smoke', true); tr.set(p); }
     },
     hit: (p, e) => { guard(); end(); o.hit(p, e); } });
 }
 const targets = (k: Kit, n: number, r = 60) => { const at = k.aimAt(r); let fs = k.nearest(at, 30); if (!fs.length) fs = k.nearest(k.pos, r); return Array.from({ length: n }, (_, i) => ({ e: fs[i % Math.max(1, fs.length)] as Entity | undefined, p: fs.length ? k.center(fs[i % fs.length]) : at.clone().add(V(rand(-6, 6), 0, rand(-6, 6))) })); };
-const lance = (len: number) => { const m = new THREE.Mesh(geo('shard'), assets.ice); m.scale.set(len * 0.35, len * 0.5, len * 0.35); const g = new THREE.Group(); g.add(m); return g; };
+const lance = (len: number) => { const m = new THREE.Mesh(geo('shard'), assets.ice); m.scale.set(len * 0.3, len * 0.5, len * 0.3); m.castShadow = true; const g = new THREE.Group(); g.add(m); return g; };
 
 export const synergies: SynergyDef[] = [
   synergy('orbitalBarrage', 'Orbital Barrage', ['telekinesis', 'energy'], 'orbit', 'Gather a dozen spheres of energy into orbit around you, then send them down on every enemy near your aim.', ION, 'energy', { act: { cd: 18, cost: 35, anim: 'castUp', cast(k) {
@@ -59,15 +59,15 @@ export const synergies: SynergyDef[] = [
       const wait = 0.5 + i * 0.07;
       k.during(wait, (s) => { m.scale.setScalar(easeOut(s * 2) + 0.01); }, () => {
         m.removeFromParent(); if (k.disposed) return;
-        missile(k, m, from, ts[i].p, { home: ts[i].e, speed: 70, align: true, trail: 0.15, c: ICE, hit: (p, e) => {
+        missile(k, m, from, ts[i].p, { home: ts[i].e, speed: 70, align: true, trail: 0.25, hit: (p, e) => {
           if (e) k.hit(e, 18, { status: ['freeze', 2.5] });
           k.aoe(p, 3.5, 6, { status: ['chill', 3, 0.4], destr: 10 });
-          k.fx.burst(p, ICE, { n: 24, shape: 'shard', speed: 12, size: 0.4, grav: 15, life: 0.7 }); k.fx.smokePuff(p, 1.5, 3, 0xc8dcea, { alpha: 0.35, speed: 3 });
-          if (i % 3 === 0) { const g = k.ground(p); k.fx.spikes(g, ICE, 5, 2, 2.2, 2.5); k.fx.decal('frost', g, ICE, 4, 5); }
+          k.fx.burst(p, ICE, { n: 24, shape: 'shard', speed: 12, size: 0.25, grav: 15, life: 0.7, alpha: 0.5 }); k.fx.smokePuff(p, 1.5, 3, 0xc8dcea, { alpha: 0.35, speed: 3 });
+          if (i % 3 === 0) { const g = k.ground(p); k.fx.spikes(g, 5, 2, 2.2, 2.5); k.fx.decal('frost', g, ICE, 4, 5); }
         } });
       });
     }
-    k.fx.sound('ice.shatter', k.pos);
+    k.fx.sound('ice.spike', k.pos);
   } } }),
 
   synergy('teslaPuppets', 'Tesla Puppets', ['telekinesis', 'lightning'], 'bolt', 'Hoist a group of enemies into the air and run a current through them. Lightning jumps between the bodies and out to anyone nearby.', VOLT, 'electric', { act: { cd: 18, cost: 35, anim: 'lift', cast(k) {
@@ -77,7 +77,7 @@ export const synergies: SynergyDef[] = [
     const L = k.fx.light(k.center(fs[0]), VOLT.a, 150, 30, 4);
     k.zone(4, 0.3, () => {
       const live = fs.filter((e) => e.alive); if (!live.length) return;
-      k.fx.bolt(k.sock('handR'), k.center(live[0]), VOLT, 0.18, 0.2);
+      k.fx.bolt(k.sock('handR'), k.center(live[0]), VOLT, 0.18, 0.2); k.fx.sound('lightning.chain', k.center(live[0]), 0.6);
       live.forEach((e, i) => { const o = live[(i + 1) % live.length]; if (o !== e) k.fx.bolt(k.center(e), k.center(o), VOLT, 0.14, 0.2); k.zap(e, 5, { type: 'electric' }); });
       const out = k.nearest(live[0].position, 20, fs)[0], src = live[Math.floor(rand(0, live.length))];
       if (out) { k.fx.bolt(k.center(src), k.center(out), VOLT, 0.2, 0.25, 0.12, 2); k.zap(out, 10, { status: ['stun', 0.6] }); }
@@ -106,7 +106,7 @@ export const synergies: SynergyDef[] = [
       bh.r = 1.2 + t * 0.25;
       for (const e of k.nearest(c, 30).sort(() => Math.random() - 0.5).slice(0, 2)) { k.fx.beam(c, k.center(e), ION, 0.25, 0.25); k.zap(e, 6); }
       const w = k.ground(g.clone().add(ringDir(rand(0, 6.28)).multiplyScalar(rand(6, 18)))); k.fx.beam(c, w, ION, 0.2, 0.2); k.fx.impact(w, ION, 1.5); k.smash(w, 3, 15);
-    }, () => k.fx.tether(k.sock('handR'), c, ION, 0.25, 1), () => {
+    }, () => k.fx.tether(k.sock('handR'), c, ION, 0.2, 1), () => {
       if (k.disposed) return;
       k.fx.pillar(g, ION, 5, 80, 1); nova(k.fx, g, ION, 24); k.blast(c, 24, 90, { c: ION, kb: 25, up: 12, destr: 70, tags: ['ultimate'] });
     });
@@ -133,14 +133,14 @@ export const synergies: SynergyDef[] = [
     const apex = start.clone().lerp(to, 0.5).add(V(0, 45, 0));
     k.fx.dust(start, 8, 16); k.fx.ring(start, GALE, 12, 0.5); k.play('fly', 1);
     const carry = (t: number) => gs.forEach((g, i) => { g.stiff = 10; g.target.copy(k.pos).add(ringDir(i * 2.4 + t * 3).multiplyScalar(4 + g.radius)).add(V(0, -1 - (i % 3), 0)); });
-    const tr = k.fx.trail(GALE.glow, 0.8, 24, 'energy');
+    const tr = k.fx.wake(GALE, 1, 24);
     k.ctx.render?.fx.speedLines(0.6);
     k.dash(apex, 0.9, { each: (p, s) => { carry(s); tr.set(p); }, end: () => {
       k.play('slam', 0.5);
       k.dash(to, 0.4, { ease: false, each: (p, s) => { carry(1 + s); tr.set(p); }, end: () => {
         tr.alive = false; k.ctx.render?.fx.speedLines(0);
         for (const g of gs) { g.release(V(rand(-8, 8), 8, rand(-8, 8))); if (!isProp(g.body)) k.hit(g.body, 60, { status: ['stun', 2] }); }
-        nova(k.fx, to, GRAV, 26); k.blast(to, 20, 80, { c: GRAV, kb: 20, up: 14, destr: 75, tags: ['ultimate'] });
+        nova(k.fx, to, WARP, 26); k.blast(to, 20, 80, { c: WARP, kb: 20, up: 14, destr: 75, tags: ['ultimate'] });
       } });
     } });
     k.rt.onDispose(() => { tr.alive = false; k.ctx.render?.fx.speedLines(0); });
@@ -148,7 +148,7 @@ export const synergies: SynergyDef[] = [
 
   synergy('cosmicCollapse', 'Cosmic Collapse', ['telekinesis', 'gravity', 'energy'], 'star', 'Tear up everything around the target, crush it inside a black hole, overcharge the core with energy and let the whole mass go supernova.', COSMIC, 'energy', { pts: 10, act: { cd: 90, cost: 80, anim: 'powerUp', cast(k) {
     const fx = k.fx, g = k.aimGround(90, 25), c = g.clone().add(V(0, 24, 0)), dur = 7, R = 55;
-    k.play('powerUp', 2); fx.screen?.slowMo(0.3, 0.8); fx.screen?.desaturate(0.4, 2); fx.sound('charge', c, 1, 0.3);
+    k.play('powerUp', 2); fx.screen?.slowMo(0.3, 0.8); k.dim(dur + 0.5); fx.sound('charge', c, 1, 0.3);
     const bh = own(k, blackHole(fx, c, COSMIC, 3, dur, { inflow: 40 }));
     own(k, floatRocks(fx, g, R * 0.6, 80, 20, dur, 0.5)); own(k, vortex(fx, g, COSMIC, 14, 16, dur));
     fx.decal('grid', g, COSMIC, R, dur, 2.5);
@@ -168,7 +168,7 @@ export const synergies: SynergyDef[] = [
       fx.implode(c, COSMIC, 30, 200, 0.4, 0.4);
       k.later(0.4, () => {
         fx.screen?.flash('#fff1dc', 0.6, 1.2); fx.screen?.hitStop(0.15); fx.screen?.chromatic(1, 1.5); k.ctx.cam?.fovKick(14, 1.2);
-        fx.explode(c, COSMIC, 28, { ground: false, fire: true }); fx.explode(g, COSMIC, 30); nova(fx, g, COSMIC, R * 1.4);
+        fx.explode(c, COSMIC, 28, { ground: false }); fx.explode(g, COSMIC, 30); nova(fx, g, COSMIC, R * 1.4);
         fx.pillar(g, COSMIC, 12, 200, 2); fx.shellPop(c, ION, 5, R * 1.3, 1.2); fx.warp(c, R * 2, 1.5);
         k.repeat(10, 0.08, (i) => drop(k, k.ground(g.clone().add(ringDir(i * 2.4).multiplyScalar(rand(15, R)))), 24, 0.5, (p) => fx.sprite(p, 4, COSMIC.glow, 1, 'core', i), (p) => fx.explode(p, COSMIC, 6, { quiet: true })));
         k.aoe(g, R * 1.2, 300, { kb: 45, up: 25, destr: 100, tags: ['ultimate'] }); k.aoe(c, R, 150, { kb: 40, up: 10, destr: 100, tags: ['ultimate'] });
@@ -180,6 +180,6 @@ export const synergies: SynergyDef[] = [
   synergy('tidalGrip', 'Tidal Grip', ['telekinesis', 'gravity'], 'spiral', 'Passive: anything you throw with telekinesis carries its own gravity, sweeping up enemies along its flight and crushing them together on impact.', TK, 'force', { install(k) {
     const t = trig(k, 1);
     k.onThrow((b) => { if (!t()) return; k.zone(1.2, 0.15, () => { for (const e of k.foes(b.position, 10)) if (e !== b) k.pull(e, b.position, 14); }); });
-    k.onLand((p) => { k.fx.implode(p, GRAV, 8, 50, 0.3); for (const e of k.foes(p, 14)) k.pull(e, p, 20); k.later(0.3, () => { k.fx.warp(p, 10, 0.5); k.blast(p, 9, 25, { c: GRAV, kb: 2, up: 2, status: ['stun', 1.5], tags: ['proc'] }); }); });
+    k.onLand((p) => { k.fx.implode(p, WARP, 8, 50, 0.3); for (const e of k.foes(p, 14)) k.pull(e, p, 20); k.later(0.3, () => { k.fx.warp(p, 10, 0.5); k.blast(p, 9, 25, { c: WARP, kb: 2, up: 2, status: ['stun', 1.5], tags: ['proc'] }); }); });
   } }),
 ];

@@ -27,6 +27,9 @@ export function installTests(sim: Sim, g: any) {
     while (moved) { moved = false; for (const t of d.talents) if (!got.has(t.id) && (t.requires ?? []).every((r) => got.has(r)) && got.size >= (t.requiresPoints ?? 0)) { got.add(t.id); moved = true; } }
     if (got.size !== ids.size) err.push('unreachable nodes');
     for (const t of d.talents) if (t.grants && !d.abilities.some((a) => a.id === t.grants)) err.push('bad grant ' + t.id);
+    if (!d.baseAbility && !d.perk) err.push('no perk');
+    const kinds = ['melee', 'throw', 'jump', 'dodge', 'sprint', 'defense', 'passive', ...d.abilities.map((a) => a.id)];
+    for (const t of d.talents) if (!t.grants && !kinds.includes(t.enhances ?? '')) err.push('bad enhances ' + t.id);
     return err;
   }
 

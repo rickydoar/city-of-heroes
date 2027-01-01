@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Entity } from '@/contracts';
-import { clamp, easeIn, easeOut, lerp, rand, V, type Pal } from '../fx/fx';
+import { clamp, easeIn, easeOut, lerp, rand, V } from '../fx/fx';
 import { isProp, type Grip, type Kit } from './kit';
 
 /** Gate + proc marker for the talent currently being installed. */
@@ -18,7 +18,7 @@ export function maelstrom(k: Kit, c: THREE.Vector3, o: { r: number; dur: number;
   const take = (g: Grip) => {
     const d = V().subVectors(g.pos, c);
     g.stiff = 0; g.spin = 4;
-    items.push({ g, a: Math.atan2(d.z, d.x), d: Math.hypot(d.x, d.z), y: d.y, s0: g.body.object.scale.clone(), w: rand(0.8, 1.3) });
+    items.push({ g, a: Math.atan2(d.z, d.x), d: Math.hypot(d.x, d.z), y: d.y, s0: g.body.object.scale.clone(), w: rand(0.8, o.orbit ? 1.8 : 1.3) });
   };
   const restore = (it: (typeof items)[0]) => it.g.body.object.scale.copy(it.s0);
   if (o.fill) k.gather(k.ground(c), o.r, o.fill, { props: false, fill: 'slab', size: 1.6 }).forEach(take);
@@ -48,9 +48,9 @@ export function maelstrom(k: Kit, c: THREE.Vector3, o: { r: number; dur: number;
     for (const it of items) {
       const g = it.g; if (!g.held) continue;
       const min = o.orbit ?? 0;
-      it.d = Math.max(min * it.w, it.d - dt * (o.speed ?? 7) * (0.6 + 6 / (it.d + 4)));
+      it.d = Math.max(min * it.w, it.d - dt * (o.speed ?? 7) * (o.swallow ? 0.35 + it.w * 0.5 : 0.6 + 6 / (it.d + 4)));
       it.a += dt * clamp(14 / (it.d + 3), 0.8, 5) * it.w;
-      it.y = lerp(it.y, Math.sin(it.a * 0.7 + it.w * 9) * (o.flat ?? 0.25) * it.d, 1 - Math.exp(-2.5 * dt));
+      it.y = lerp(it.y, Math.sin(it.a * 0.7 + it.w * 9) * (o.flat ?? (o.orbit ? 0.5 : 0.25)) * it.d, 1 - Math.exp(-2.5 * dt));
       g.pos.set(c.x + Math.cos(it.a) * it.d, c.y + it.y, c.z + Math.sin(it.a) * it.d);
       if (o.swallow && isProp(g.body)) {
         const s = clamp((it.d - (o.keep ?? 0) * 0.3) / (g.radius * 2 + 2 + (o.keep ?? 0) * 0.5), 0.05, 1);
@@ -67,9 +67,9 @@ export function halo(k: Kit, grips: Grip[], r: number, dur: number, o: { h?: num
   const live = k.during(dur, (_k, _dt, t) => {
     grips.forEach((g, i) => {
       if (!g.held) return;
-      const a = (i / grips.length) * 6.283 + t * (o.speed ?? 2.2), rr = r + g.radius * 0.5;
+      const a = (i / grips.length) * 6.283 + t * (o.speed ?? 2.2), rr = r + g.radius * 0.5 + (i % 2) * 1.5;
       g.stiff = 7;
-      g.target.set(k.pos.x + Math.cos(a) * rr, k.pos.y + (o.h ?? 2) + Math.sin(t * 2 + i) * 0.5 + (i % 2) * 1.2, k.pos.z + Math.sin(a) * rr);
+      g.target.set(k.pos.x + Math.cos(a) * rr, k.pos.y + (o.h ?? 2) + Math.sin(t * 2 + i) * 0.5 + (i % 3) * 1.3, k.pos.z + Math.sin(a) * rr);
       o.each?.(g, i);
     });
   }, () => { const left = grips.filter((g) => g.held); const free = () => left.forEach((g) => { if (g.held && g.stiff >= 0) g.release(); });
@@ -107,9 +107,4 @@ export function ripple(k: Kit, c: THREE.Vector3, r: number, dur: number, onFoe: 
 export function drop(k: Kit, to: THREE.Vector3, h: number, dur: number, draw: (p: THREE.Vector3, t: number) => void, hit: (p: THREE.Vector3) => void, slant = V()) {
   const a = to.clone().add(V(0, h, 0)).add(slant), b = to.clone(), p = V();
   k.during(dur, (t) => { p.lerpVectors(a, b, easeIn(t) * 0.6 + t * 0.4); draw(p, t); }, () => { if (!k.disposed) hit(b); });
-}
-
-export function tlink(k: Kit, a: () => THREE.Vector3, b: () => THREE.Vector3, dur: number, c: Pal = k.pal, w = 0.15) {
-  const s = rand(0, 9);
-  return k.during(dur, (t) => k.fx.tether(a(), b(), c, w, 0.4, 1 - t * t, s));
 }

@@ -6,43 +6,51 @@ import { tree, type Act } from './core/tree';
 import { dome, floatRocks, satellites, tremor } from './fx/effects';
 import { easeIn, easeOut, lerp, pal, rand, randDir, ringDir, V } from './fx/fx';
 
-// Mostly displaced air: a cool, desaturated violet sheen.
-export const TK = pal('#c9b8ff', '#6f63b8', 1.8);
-const HAZE = new THREE.Color(0.6, 0.57, 0.53);
+// Telekinesis emits no light: it shows as displaced air, dust and grit.
+export const TK = pal('#c9c4d8', '#77748a', 1.8, true);
+const HAZE = new THREE.Color(0.48, 0.44, 0.4), GRIT = new THREE.Color(0.16, 0.145, 0.13);
 
 /** A travelling front of compressed air. */
 function front(k: Kit, from: THREE.Vector3, dir: THREE.Vector3, len: number, w: number, dur = 0.35) {
-  const A = from.clone(), d = dir.clone().normalize();
-  k.fx.temp('shell', { a: TK.a, b: TK.b, power: 2.2, wobble: 0.2 }, dur, (m, t) => {
+  const A = from.clone(), d = dir.clone().normalize(), side = V().crossVectors(d, V(0, 1, 0)).normalize();
+  k.fx.temp('shell', { a: TK.a, b: TK.b, power: 0.3, wobble: 0.25 }, dur, (m, t) => {
     const e = easeOut(t), s = lerp(0.6, w, e);
-    m.pos.copy(A).addScaledVector(d, len * e); m.face(d); m.scale(s, s * 0.35, s); m.alpha = 1 - t;
+    m.pos.copy(A).addScaledVector(d, len * e); m.face(d); m.scale(s, s * 0.4, s); m.alpha = 1 - t * t;
   });
   k.fx.warp(A.clone().addScaledVector(d, len * 0.4), w * 1.6, dur + 0.1);
-  for (let i = 0, n = k.fx.n(10 + w * 4); i < n; i++) {
-    const p = A.clone().addScaledVector(d, rand(1, len)).add(randDir().multiplyScalar(w * 0.5)); p.y = k.floorY(p) + 0.5;
-    k.fx.puff({ p, v: d.clone().multiplyScalar(rand(8, 18)).add(V(0, 1, 0)), color: HAZE, size: 0.6, size2: 1.5 + w * 0.4, life: rand(0.8, 1.5), drag: 3, alpha: 0.3, delay: (p.distanceTo(A) / len) * dur * 0.6 });
+  const big = w > 3;
+  for (let i = 0, n = k.fx.n(big ? 10 + w * 2.5 : 6); i < n; i++) {
+    const f = rand(0.1, 1), p = A.clone().addScaledVector(d, len * f).addScaledVector(side, rand(-1, 1) * w * (0.3 + f));
+    p.y = k.floorY(p) + 0.4 + w * 0.1;
+    k.fx.puff({ p, v: d.clone().multiplyScalar(rand(10, 22)).add(V(0, rand(0.5, 2.5), 0)), color: HAZE, size: 0.5 + w * 0.15, size2: 1.2 + w * 0.5, life: rand(0.9, 1.8), drag: 3, alpha: big ? 0.4 : 0.22, shape: i % 2 ? 'smoke' : 'haze', delay: f * dur * 0.6 });
   }
-  k.fx.burst(A, TK, { n: 16, dir: d, spread: 0.35, speed: len * 2.5, size: 0.06, life: 0.35, alpha: 0.5 });
+  for (let i = 0, n = k.fx.n(big ? 120 : 14); i < n; i++) {
+    const f = rand(0.1, 0.9), p = A.clone().addScaledVector(d, len * f).addScaledVector(side, rand(-1, 1) * w * f);
+    p.y = k.floorY(p) + rand(0.1, big ? 1.5 : 0.8);
+    k.fx.puff({ p, v: d.clone().multiplyScalar(rand(15, 35)).add(V(rand(-3, 3), rand(1, 6), rand(-3, 3))), color: GRIT, size: rand(0.02, 0.05), life: rand(0.5, 1.1), drag: 1.5, grav: 12, shape: 'streak', stretch: 0.025, alpha: 0.8, delay: f * dur * 0.5 });
+  }
 }
 function knock(k: Kit, p: THREE.Vector3, r = 1.5) {
-  k.fx.warp(p, r * 2, 0.3); k.fx.billow(p, r * 0.8, 2, 0x857c72, 1.4); k.fx.debris(p, 4 + r * 3, 5 + r * 2, 0.1 + r * 0.05);
-  k.fx.burst(p, TK, { n: 10, speed: 10, size: 0.07, life: 0.3 });
+  k.fx.warp(p, r * 2, 0.3); k.fx.billow(p, r * 0.8, 2, 0x8a8076, 1.4); k.fx.debris(p, 4 + r * 3, 5 + r * 2, 0.1 + r * 0.05);
+  k.fx.ejecta(p, r, 14 + r * 8);
 }
 function crash(k: Kit, p: THREE.Vector3, r: number) {
   const g = k.ground(p);
-  knock(k, p, r * 0.6); k.fx.dust(g, r, 8); k.fx.scorch(g, TK, r * 0.8, 5); k.fx.ring(g, TK, r * 1.4, 0.45);
+  knock(k, p, r * 0.6); k.fx.plume(g, r, 2.2); k.fx.scorch(g, TK, r * 0.9, 5); k.fx.ring(g, TK, r * 1.4, 0.45);
 }
-/** Faint strain shimmer around a held body. */
-function strain(k: Kit, b: Body, seed = 0, a = 0.5) {
-  const c = k.center(b), r = isProp(b) ? b.radius : Math.max(b.radius, b.height * 0.5);
-  k.fx.sprite(c, r * 1.7, TK.glow2, a, 'halo', seed);
+/** Strain on a held body: grit trickles off it and the air around it shivers. */
+function strain(k: Kit, b: Body, _seed = 0, a = 0.5) {
+  const c = k.center(b), r = isProp(b) ? b.radius : Math.max(b.radius, b.height * 0.5), dt = 1 / 40;
+  if (Math.random() < dt * 30 * a) k.fx.puff({ p: c.clone().add(randDir().multiplyScalar(r * 0.8)), v: V(0, -0.5, 0), color: GRIT, size: rand(0.02, 0.05), life: 0.9, grav: 9, shape: 'grit' });
+  if (Math.random() < dt * 4 * a) k.fx.puff({ p: c.clone().add(randDir().multiplyScalar(r * 0.7)), v: V(0, -1.2, 0), color: HAZE, size: r * 0.4, size2: r * 1.1, life: 1.4, alpha: 0.2, shape: 'haze' });
+  if (Math.random() < dt * 2.5 * a) k.fx.warp(c, r * 2.2, 0.6);
 }
 /** Rip a piece out of whatever is under the crosshair: wall or street. */
 function tear(k: Kit, size: number, at?: THREE.Vector3): Grip | null {
   let p: THREE.Vector3, kind = 'slab';
   const { origin, dir } = k.p.aimRay();
   const w = at ? null : k.ctx.world.raycast(origin, dir, 45);
-  if (w && w.normal.y < 0.6) { p = w.point.clone().addScaledVector(w.normal, size * 0.8); kind = 'rubble'; k.smash(w.point, size * 1.5, 10 + size * 8); k.fx.debris(w.point, 10, 6, 0.25, { dir: w.normal }); k.fx.smokePuff(w.point, size, 5, 0x857c72, { speed: 3 }); }
+  if (w && w.normal.y < 0.6) { p = w.point.clone().addScaledVector(w.normal, size * 0.8); kind = 'rubble'; k.smash(w.point, size * 1.5, 10 + size * 8); k.fx.crackWall(w.point, w.normal, size * 2); k.fx.debris(w.point, 10, 6, 0.25, { dir: w.normal }); k.fx.smokePuff(w.point, size, 5, 0x857c72, { speed: 3 }); }
   else { p = k.ground(at ?? w?.point ?? k.pos.clone().addScaledVector(k.fwd(), 5)); k.smash(p, size * 1.5, 8 + size * 6); crash(k, p, size * 1.5); p.y += size * 0.4; }
   const q = k.spawnProp(kind, p, size);
   return q ? k.grip(q, { stiff: 6, maxTime: 14 }) : null;
@@ -55,7 +63,7 @@ const repulse: Act = {
   desc: 'Shove everything in front of you away with a wall of force. Enemies, cars and debris go flying.',
   cast(k) {
     const d = k.fwd(), len = k.lv(14, 30), w = k.lv(4, 9), o = k.chest();
-    k.castFx(o.clone().addScaledVector(d, 1)); k.fx.sound('whoosh', o, 1, 0.7); k.fx.shake(0.25 + k.m * 0.3);
+    k.castFx(o.clone().addScaledVector(d, 1)); k.fx.sound('telekinesis.push', o, 1, 0.8); k.fx.shake(0.25 + k.m * 0.3);
     const all = k.use('omni');
     const push = (e: Entity) => {
       const away = all ? e.position.clone().sub(k.pos).setY(0).normalize() : d;
@@ -69,7 +77,7 @@ const repulse: Act = {
       k.fx.shellPop(o, TK, 1, len * 0.7, 0.5); k.fx.ring(k.ground(k.pos), TK, len * 0.7, 0.5); k.fx.shockwall(k.ground(k.pos), TK, len * 0.7, 3); k.fx.dust(k.ground(k.pos), len * 0.5, 24);
       ripple(k, k.pos, len * 0.7, 0.4, push); k.shoveProps(k.pos, len * 0.7, 26, 8, k.lv(2000, 20000), 20); k.smash(k.pos, len * 0.6, 10 + k.m * 25);
     } else {
-      front(k, o, d, len, w);
+      front(k, o, d, len, w, 0.5); k.fx.screen?.shockwave(o.clone().addScaledVector(d, len * 0.4), 0.4, 0.4, w * 2);
       for (const e of k.inCone(d, len, 0.6)) k.later(0.02 + e.position.distanceTo(k.pos) / 80, () => push(e));
       for (const q of k.props(k.pos.clone().addScaledVector(d, len / 2), len / 2 + 2, k.lv(2000, 20000)).slice(0, 16)) q.launch(d.clone().multiplyScalar(rand(22, 32)).add(V(rand(-3, 3), rand(5, 10), rand(-3, 3))), k.p, k.info(15, { tags: ['thrown'] }));
       for (let i = 1; i <= 3; i++) k.smash(o.clone().addScaledVector(d, (len * i) / 3), w, 8 + k.m * 25, d);
@@ -94,7 +102,7 @@ const suspend: Act = {
     const at = k.aimGround(50, 4), R = k.lv(7, 16), dur = 3.5;
     const foes = k.nearest(at, R).slice(0, Math.round(k.lv(4, 14)));
     if (!foes.length) { const f = k.nearest(k.pos, 40)[0]; if (!f) return false; foes.push(...k.nearest(f.position, R).slice(0, 6)); at.copy(k.ground(f.position)); }
-    k.castFx(); k.fx.decal('sigil', at, TK, R, dur, 1.6); k.fx.sound('charge', at, 0.8, 1.2);
+    k.castFx(); k.fx.decal('sigil', at, TK, R, dur, 1.6); k.fx.sound('telekinesis.grab', at, 1, 0.8);
     const gs: Grip[] = [];
     for (const e of foes) { if (k.movable(e, k.lv(600, 8000))) { const g = k.grip(e, { stiff: 4 }); gs.push(g); k.fx.dust(e.position, 1.5, 4); } else { k.hit(e, 15, { status: ['stun', 1.5] }); } }
     const base = gs.map((g) => g.pos.clone());
@@ -120,14 +128,14 @@ const storm: Act = {
   id: 'storm', name: 'Debris Storm', icon: 'orbit', cd: 16, cost: 25, anim: 'castUp', slot: 'slot3',
   desc: 'Pull every loose object around you into a whirling ring, tearing up the pavement if there is too little. The ring batters attackers, then you fire it all at your target.',
   cast(k) {
-    const n = Math.round(k.lv(6, 18)), dur = 5, fx = k.fx;
+    const n = Math.round(k.lv(6, 14)), dur = 5, fx = k.fx;
     const gs = k.gather(k.pos, k.lv(18, 35), n, { maxMass: k.lv(1600, 15000), heavy: k.m > 0.4, size: k.lv(0.9, 1.8), fill: 'slab', foes: k.use('abduct'), foeMass: 1500 });
-    k.castFx(k.chest(), 2); fx.ring(k.ground(k.pos), TK, 10, 0.6); fx.dust(k.ground(k.pos), 6, 14); fx.sound('whoosh', k.pos);
+    k.castFx(k.chest(), 2); fx.ring(k.ground(k.pos), TK, 10, 0.6); fx.dust(k.ground(k.pos), 6, 14); fx.sound('telekinesis.throw', k.pos);
     k.st.storm = gs;
-    const big = k.use('abduct'), R = big ? 6 : 4;
+    const big = k.use('abduct'), R = (big ? 6.5 : 4.5) + k.m * 2;
     let tick = 0;
     halo(k, gs, R, dur, {
-      h: 1.5, speed: big ? 3 : 2.4,
+      h: 2.2, speed: big ? 2.4 : 2.2,
       each: (g, i) => { if (i % 2 === 0) strain(k, g.body, i, 0.3); },
       end: (left) => { k.st.storm = null; volley(k, left, 0.07, 55, 20, (p) => crash(k, p, 3.5), 4); },
     });
@@ -160,14 +168,14 @@ const upheaval: Act = {
     for (let i = 0; i < (city ? 14 : 6); i++) k.later(0.3 + i * 0.1, () => {
       const o = g.clone().add(V(0, rand(6, 20), 0)), w = k.ctx.world.raycast(o, ringDir(i * 2.4 + rand(0, 1)), R * 2.2);
       if (!w) return;
-      k.smash(w.point, city ? 12 : 7, city ? 85 : 45); fx.debris(w.point, 14, 8, 0.6, { dir: w.normal, radius: 3 }); fx.billow(w.point, 5, 2);
+      k.smash(w.point, city ? 12 : 7, city ? 85 : 45); fx.crackWall(w.point, w.normal, 6); fx.debris(w.point, 14, 8, 0.6, { dir: w.normal, radius: 3 }); if (i % 2 === 0) fx.billow(w.point, 4, 1);
       const q = k.spawnProp('rubble', w.point.clone().addScaledVector(w.normal, 3), city ? 6 : 3.5); if (q) add(k.grip(q), 6);
     });
     const top = g.clone().add(V(0, 22, 0));
     const clump = city;
     k.during(lift + 0.6, (_t, dt, t) => {
-      tremor(fx, g, R, dt, 80); if (Math.random() < dt * 6) fx.shake(0.3, 0.3);
-      if (Math.random() < dt * 10) fx.dust(g.clone().add(ringDir(rand(0, 6.28)).multiplyScalar(rand(0, R))), 5, 2);
+      tremor(fx, g, R, dt, 50); if (Math.random() < dt * 6) fx.shake(0.3, 0.3);
+      if (Math.random() < dt * 5) fx.dust(g.clone().add(ringDir(rand(0, 6.28)).multiplyScalar(rand(0, R))), 5, 2);
       items.forEach((it, i) => {
         if (!it.g.held) return; it.g.stiff = 3; it.g.spin = 0.6;
         const e = easeOut((t - it.d) / 1.8);
@@ -194,6 +202,15 @@ const upheaval: Act = {
 export const telekinesis = tree({
   id: 'telekinesis', name: 'Telekinesis', tagline: 'Move the world without touching it', color: '#c9b8ff', color2: '#6f63b8', type: 'force', icon: 'hand', pal: TK,
   desc: 'Your grab reaches across the street and can seize enemies, and your strikes land from a distance. Grow from tossing bins to hurling buses and finally tearing a whole intersection out of the ground.',
+  perk: { name: 'Distant Grip', description: 'Grab and throw objects and enemies from across the street. Your strikes land from several meters away.', enhances: 'throw' },
+  view: { distance: 15, height: 3.2 },
+  enhances: {
+    throw: 'cars quarry multi seeker wrecking ricochet buses pileDriver rend colossus',
+    melee: 'yank clap lance ground restrain fling topple',
+    repulse: 'whiplash recoil omni bulldoze cataclysm',
+    jump: 'levitate cushion soar', dodge: 'thrust rampart', defense: 'barrier ward aegis reflex sanctum',
+    suspend: 'constrict', storm: 'trigger abduct', upheaval: 'skyline',
+  },
   free(k) {
     k.stats((s) => {
       s.grabRange = Math.max(s.grabRange, k.lv(25, 60)); s.maxLiftMass = Math.max(s.maxLiftMass, 400);
@@ -212,7 +229,7 @@ export const telekinesis = tree({
     });
     k.whileHeld((b, dt) => {
       strain(k, b, 1, 0.6);
-      if (Math.random() < dt * 8) k.fx.puff({ p: k.center(b).add(randDir().multiplyScalar(b.radius)), v: V(0, -1, 0), color: HAZE, size: 0.05, life: 0.8, grav: 9, shape: 'grit' });
+      if (Math.random() < dt * 8) k.fx.puff({ p: k.center(b).add(randDir().multiplyScalar(b.radius)), v: V(0, -1, 0), color: GRIT, size: 0.05, life: 0.8, grav: 9, shape: 'grit' });
     });
   },
   branches: [
@@ -220,9 +237,10 @@ export const telekinesis = tree({
       ['cars', 'Deadlift', 'car', 'Your grab is strong enough to lift and throw cars and heavy enemies.', (k) => k.stats((s) => { s.maxLiftMass = Math.max(s.maxLiftMass, 3000); s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 2000); })],
       ['quarry', 'Quarry', 'rock', 'Grab at bare ground or a wall and you tear a slab out of it to throw.', (k) => {
         const t = trig(k, 0.8);
-        k.onMove('grab', (e) => {
-          if (e.prop || e.targets.length || k.ctx.kit.held() || k.st.slab?.held || !t()) return;
-          const g = tear(k, k.lv(1.2, 3) * (k.st.rend ? 1.8 : 1)); if (!g) return; k.st.slab = g; k.play('lift', 0.5);
+        // The engine skips `after` hooks for an empty grab, so claim it in `before`.
+        k.pre('grab', (e) => {
+          if (e.cancelled || e.prop || e.targets.length || k.ctx.kit.held() || k.st.slab?.held || !t()) return;
+          const g = tear(k, k.lv(1.2, 3) * (k.st.rend ? 1.8 : 1)); if (!g) return; k.st.slab = g; e.cancelled = true; k.play('lift', 0.5);
           k.run((_dt, tm) => {
             if (!g.held) return false;
             g.target.copy(k.pos).addScaledVector(k.fwd(), 4 + g.radius).addScaledVector(k.right(), 1.5).add(V(0, 2.5 + g.radius * 0.5, 0)); strain(k, g.body);
@@ -316,9 +334,9 @@ export const telekinesis = tree({
       ['lance', 'Pressure Spike', 'beam', 'Kicks focus your push into a narrow spike that pierces every enemy in a long line and punches through walls.', (k) => k.on('kick', (e) => {
         const f = k.target(50, 0.3), a = k.chest(), d = f ? k.center(f).sub(a).normalize() : e.dir.clone().normalize(), b = a.clone().addScaledVector(d, 45);
         for (let i = 1; i < 8; i++) k.later(i * 0.025, () => k.fx.warp(a.clone().addScaledVector(d, i * 5.5), 2.5, 0.3));
-        k.during(0.25, (s) => k.fx.ribbon([a, b], (q) => 0.5 * (1 - q * 0.6), TK.glow, 1 - s, 'energy'));
+        k.fx.burst(a, TK, { n: 40, dir: d, spread: 0.04, speed: 90, life: 0.5, drag: 0.5, grav: 0 });
         for (const x of k.inLine(a, b, 1.2)) k.hit(x, 16, { kb: d.clone().multiplyScalar(10) });
-        const w = k.ctx.world.raycast(a, d, 45); if (w) { k.smash(w.point, 3, 30, d); knock(k, w.point, 2); }
+        const w = k.ctx.world.raycast(a, d, 45); if (w) { k.smash(w.point, 3, 30, d); knock(k, w.point, 2); if (w.normal.y < 0.6) k.fx.crackWall(w.point, w.normal, 3); }
       })],
       ['omni', 'Shock Front', 'burst', 'Repulse now bursts outward in every direction around you.', null],
       ['ground', 'Pluck', 'down', 'Your ranged strikes drag flying enemies out of the air and into the ground.', (k) => {
@@ -367,7 +385,7 @@ export const telekinesis = tree({
         const t = trig(k, 12);
         k.incoming((i) => { if (i.amount < k.p.maxHealth * 0.05 || !t()) return; own(k, dome(k.fx, () => k.chest(), TK, 3, 1.2)); k.fx.warp(k.chest(), 10, 0.5); k.aoe(k.pos, 10, 12, { kb: 22, up: 8, tags: ['proc'], destr: 5 }); k.shield(0.15, 5); return false; });
       }],
-      ['soar', 'Sustained Lift', 'up', 'Carry yourself through the air indefinitely and at speed.', (k) => { k.p.locomotion.canHover = true; k.hover({ speed: 24, rise: 9, prio: 6, draw: (dt, _t, v) => { if (v.length() > 15 && Math.random() < dt * 8) k.fx.emit({ p: k.chest().add(randDir().multiplyScalar(1.5)), v: v.clone().multiplyScalar(-0.5), color: TK.glow, size: 0.02, life: 0.3, shape: 'spark', alpha: 0.4 }); } }); }],
+      ['soar', 'Sustained Lift', 'up', 'Carry yourself through the air indefinitely and at speed.', (k) => { k.p.locomotion.canHover = true; k.hover({ speed: 24, rise: 9, prio: 6, draw: (dt, _t, v) => { if (v.length() > 15 && Math.random() < dt * 8) k.fx.puff({ p: k.chest().add(randDir().multiplyScalar(1.5)), v: v.clone().multiplyScalar(-0.5), color: HAZE, size: 0.02, life: 0.3, shape: 'streak', stretch: 0.05, alpha: 0.3 }); } }); }],
       ['rampart', 'Rampart', 'wall', 'Dodging tears a row of pavement up in front of where you stood, launching enemies and leaving cover.', (k) => {
         const t = trig(k, 5);
         k.onMove('dodge', () => { if (!k.foes(k.pos, 20).length || !t()) return; const c = k.pos.clone().addScaledVector(k.fwd(), 3), r = k.right();
@@ -411,11 +429,11 @@ export const telekinesis = tree({
     ] },
   ],
   preview(fx, _at, s) {
-    s.keep(fx.mesh('sigil', { a: TK.a, b: TK.b, at: s.p(0, 0.1, 0), scale: 7, power: 1.6 }));
+    s.keep(fx.mesh('sigil', { a: TK.a, b: TK.b, at: s.p(0, 0.1, 0), scale: 7, power: 0.2 }));
     const c = s.p(0, 3.5, 0);
     const sat = satellites(fx, () => c, 9, 4.5, Infinity, { size: 0.8, speed: 0.9, tilt: 0.25 }); s.onEnd(sat.stop);
     s.loop((dt, t) => { tremor(fx, s.at, 6, dt, 25); sat.r = 4 + Math.sin(t * 0.8) * 0.8; });
-    s.every(3, (i) => { const p = s.p(Math.cos(i * 2) * 3, 0, Math.sin(i * 2) * 3); fx.shellPop(c, TK, 0.5, 7, 0.6); fx.warp(c, 8, 0.6); fx.dust(p, 5, 10); fx.debris(p, 12, 8, 0.2); fx.ring(s.at, TK, 8, 0.6); }, 1);
+    s.every(3, (i) => { const p = s.p(Math.cos(i * 2) * 3, 0, Math.sin(i * 2) * 3); fx.shellPop(c, TK, 0.5, 7, 0.6); fx.warp(c, 8, 0.6); fx.plume(p, 3); fx.debris(p, 12, 8, 0.2); fx.ring(s.at, TK, 8, 0.6); }, 1);
   },
 });
 

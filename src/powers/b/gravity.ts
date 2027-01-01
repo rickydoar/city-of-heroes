@@ -8,21 +8,22 @@ import { easeIn, easeOut, lerp, pal, rand, randDir, ringDir, UP, V, type Trail }
 
 // Blackbody amber for compressed matter, cold slate blue for warped space.
 export const GRAV = pal('#ffa850', '#b8401a', 2.4);
-const WARP = pal('#b9c8e8', '#5a6a9a', 1.8);
+export const WARP = pal('#b9c8e8', '#5a6a9a', 1.8, true);
+const GRIT = new THREE.Color(0.16, 0.145, 0.13);
 
 /** A column of downward force. */
 function press(k: Kit, at: THREE.Vector3, r: number, h = 8) {
   const fx = k.fx, top = at.clone().add(V(0, h, 0));
-  fx.temp('shell', { a: WARP.a, b: WARP.b, at: top, power: 2 }, 0.28, (m, t) => { m.pos.y = lerp(top.y, at.y, easeIn(t)); m.scale(r, lerp(r * 0.8, 0.3, t), r); m.alpha = 1 - t * 0.5; });
+  fx.temp('shell', { a: WARP.a, b: WARP.b, at: top, power: 0.3 }, 0.28, (m, t) => { m.pos.y = lerp(top.y, at.y, easeIn(t)); m.scale(r, lerp(r * 0.8, 0.3, t), r); m.alpha = 1 - t * 0.5; });
   fx.later(0.2, () => {
-    fx.ring(at, WARP, r * 1.8, 0.45); fx.dust(at, r * 1.2, 6 + r * 1.5); fx.warp(at.clone().add(V(0, 1, 0)), r * 2, 0.4);
+    fx.ring(at, WARP, r * 1.8, 0.45); fx.plume(at, r * 1.1); fx.ejecta(at, r, 30 + r * 8); fx.warp(at.clone().add(V(0, 1, 0)), r * 2, 0.4);
     fx.debris(at, 4 + r * 2, 5 + r, 0.12 + r * 0.03, { radius: r * 0.7 });
   });
-  for (let i = 0, n = fx.n(14 + r * 5); i < n; i++) { const a = rand(0, 6.28), d = Math.sqrt(Math.random()) * r; fx.emit({ p: V(at.x + Math.cos(a) * d, at.y + rand(h * 0.5, h), at.z + Math.sin(a) * d), v: V(0, -h * 4, 0), color: WARP.glow, color2: WARP.glow2, size: 0.025, life: 0.22, shape: 'spark', stretch: 0.05, alpha: 0.6 }); }
+  for (let i = 0, n = fx.n(30 + r * 12); i < n; i++) { const a = rand(0, 6.28), d = Math.sqrt(Math.random()) * r; fx.puff({ p: V(at.x + Math.cos(a) * d, at.y + rand(h * 0.5, h), at.z + Math.sin(a) * d), v: V(0, -h * 4, 0), color: GRIT, size: 0.03 + r * 0.006, life: 0.22, shape: 'streak', stretch: 0.05, alpha: 0.6 }); }
 }
 function implode(k: Kit, at: THREE.Vector3, r: number, c = WARP) {
   k.fx.implode(at, c, r, 30, 0.3, 0.12);
-  k.fx.temp('shell', { a: c.a, b: c.b, at, power: 2.5, wobble: 0.2 }, 0.3, (m, t) => { m.scale(lerp(r, 0.1, easeIn(t))); m.alpha = 0.5 + t * 0.5; });
+  k.fx.temp('shell', { a: c.a, b: c.b, at, power: 0.4, wobble: 0.2 }, 0.3, (m, t) => { m.scale(lerp(r, 0.1, easeIn(t))); m.alpha = 0.5 + t * 0.5; });
   k.fx.later(0.28, () => { k.fx.warp(at, r * 1.6, 0.4); k.fx.flash(at, c, r, 0.2); });
 }
 /** Short-lived local pull. */
@@ -37,7 +38,7 @@ function sink(k: Kit, at: THREE.Vector3, r: number, dur: number, dps: number, bo
     if (Math.random() < dt * 8) k.fx.puff({ p: c.clone().add(randDir().multiplyScalar(r * 0.6)), color: new THREE.Color(0.6, 0.57, 0.53), size: 1.2, size2: 0.2, life: 0.8, swirl: c, swirlSpeed: 3, pull: 1, alpha: 0.35 });
   }, () => { if (boom && !k.disposed) { k.fx.explode(c, WARP, r * 0.45, { quiet: true }); k.aoe(c, r, boom, { kb: 10, up: 6, tags: ['proc'] }); } });
 }
-function thud(k: Kit, p: THREE.Vector3, r = 2.5) { const g = k.ground(p); k.fx.ring(g, WARP, r * 1.5, 0.4); k.fx.dust(g, r, 6); k.fx.scorch(g, WARP, r * 0.8, 4); k.fx.debris(g, 6, 6, 0.15); }
+function thud(k: Kit, p: THREE.Vector3, r = 2.5) { const g = k.ground(p); k.fx.ring(g, WARP, r * 1.5, 0.4); k.fx.plume(g, r); k.fx.scorch(g, WARP, r * 0.8, 4); k.fx.debris(g, 6, 6, 0.15); }
 const weightless = (k: Kit, e: Entity, h: number, dur: number, slam: number) => k.lift(e, h, dur, slam, slam ? (p) => thud(k, p) : undefined);
 
 // ---------------- actives ----------------
@@ -52,14 +53,14 @@ const well: Act = {
 };
 function openWell(k: Kit, g: THREE.Vector3, scale: number) {
   const fx = k.fx, R = k.lv(9, 20) * scale, dur = 4, c = g.clone().add(V(0, (3 + 1.5 * k.s) * (0.5 + scale * 0.5), 0));
-  fx.sound('charge', c, 1, 0.5); fx.screen?.shockwave(c, 0.5, 0.6, R);
+  fx.sound('gravity.well', c, 1, 1, dur); fx.screen?.shockwave(c, 0.5, 0.6, R);
   const dec = fx.decal('grid', g, WARP, R, dur, 2); dec.param = 1.4;
-  const core = k.m > 0.45 ? own(k, blackHole(fx, c, GRAV, (0.35 + 0.35 * k.s) * scale, dur, { inflow: R * 0.6, tilt: -0.25 })) : own(k, lens(fx, c, WARP, 1.3 * scale + 0.4, dur));
+  const core = k.m > 0.45 ? own(k, blackHole(fx, c, GRAV, (0.35 + 0.35 * k.s) * scale, dur, { inflow: R * 0.6, tilt: -0.25 })) : own(k, lens(fx, c, WARP, 2 * scale + 0.6, dur));
   const vx = own(k, vortex(fx, g, WARP, R * 0.35, c.y - g.y, dur));
   own(k, floatRocks(fx, g, R * 0.7, 22 * scale, 4, dur, 0.14));
   const shear = k.has('shear'), drift = k.use('drift');
   if (scale === 1 && k.use('binary')) openWell(k, k.ground(g.clone().add(k.right().multiplyScalar(R))), 0.7);
-  const storm = maelstrom(k, c, { r: R, dur, max: Math.round(k.lv(6, 18) * scale), maxMass: k.lv(800, 6000), foeMass: k.lv(400, 3000), orbit: 2.2 * k.s, dps: 8, speed: 9 });
+  const storm = maelstrom(k, c, { r: R, dur, max: Math.round(k.lv(6, 18) * scale), maxMass: k.lv(800, 6000), foeMass: k.lv(400, 3000), orbit: 3.2 * k.s, dps: 8, speed: 9 });
   const w = { c, R }; (k.st.wells ??= []).push(w);
   let tick = 0;
   k.zone(dur, 0.5, () => {
@@ -109,7 +110,7 @@ function crushAt(k: Kit, g: THREE.Vector3, R: number, dmg: number) {
     for (const e of k.foes(g.clone().add(V(0, 20, 0)), 25)) if (e.tags.has('flying') && Math.hypot(e.position.x - g.x, e.position.z - g.z) < R * 1.5 && !foes.includes(e)) { k.hit(e, dmg, { kb: V(0, -40, 0), tags: ['antiAir'], status: ['stun', 2] }); press(k, k.ground(e.position), 2, e.position.y - g.y + 2); }
     for (const q of k.props(g, R, 20000)) { q.damage(k.info(dmg * 3)); fx.debris(q.position, 5, 6, 0.2); fx.dust(k.ground(q.position), q.radius + 1, 4); }
     fx.scorch(g, WARP, R, 7); fx.shockwall(g, WARP, R * 1.3, 2.5); fx.billow(g.clone().add(V(0, 1, 0)), R * 0.45, 4);
-    fx.shake(0.3 + k.m * 0.4, 0.4); fx.screen?.shockwave(g, 0.6, 0.5, R * 2); fx.sound('impact.heavy', g, 1, 0.7);
+    fx.shake(0.3 + k.m * 0.4, 0.4); fx.screen?.shockwave(g, 0.6, 0.5, R * 2); fx.sound('gravity.crush', g);
     if (k.m > 0.5) fx.screen?.hitStop(0.06);
     for (const e of foes) {
       if (k.use('compress')) { k.status(e, 'vulnerable', 6, 0.3); k.status(e, 'slow', 6, 0.3); }
@@ -132,7 +133,7 @@ const inversion: Act = {
     const fx = k.fx, g = k.ground(k.pos), R = k.lv(10, 24), H = k.lv(6, 14), dur = 3;
     fx.decal('grid', g, WARP, R, dur, 2); fx.ring(g, WARP, R, 0.7); fx.warp(k.chest(), R, 0.8);
     own(k, floatRocks(fx, g, R, 50, H, dur, 0.18));
-    fx.sound('whoosh', g, 1, 0.5); fx.screen?.shockwave(g, 0.6, 0.8, R);
+    fx.sound('gravity.lift', g); fx.screen?.shockwave(g, 0.6, 0.8, R);
     const gs = k.gather(g, R, Math.round(k.lv(8, 26)), { foes: true, maxMass: k.lv(2000, 20000), foeMass: k.lv(1000, 5000), fill: false });
     const caught = new Set(gs.map((x) => x.body));
     for (const e of k.foes(g, R)) if (!caught.has(e)) k.hit(e, 15, { up: 14, status: ['slow', dur, 0.6] });
@@ -145,7 +146,7 @@ const inversion: Act = {
         x.target.copy(g).add(b); x.target.y = base[i].y + hs[i] * easeOut(t / 1.4) + Math.sin(t * 2 + i) * 0.3;
       });
       for (let i = 0, n = fx.n(dt * 25); i < n; i++) fx.puff({ p: g.clone().add(ringDir(rand(0, 6.28)).multiplyScalar(R * Math.sqrt(Math.random()))).setY(g.y + 0.5), v: V(0, rand(3, 7), 0), color: new THREE.Color(0.6, 0.57, 0.52), size: 0.8, size2: 2.5, life: 2, alpha: 0.25, shape: 'haze' });
-      for (let i = 0, n = fx.n(dt * 50); i < n; i++) fx.emit({ p: g.clone().add(ringDir(rand(0, 6.28)).multiplyScalar(R * Math.sqrt(Math.random()))), v: V(0, rand(10, 20), 0), color: WARP.glow, size: 0.025, life: 0.8, shape: 'spark', stretch: 0.06, alpha: 0.5 });
+      for (let i = 0, n = fx.n(dt * 120); i < n; i++) fx.puff({ p: g.clone().add(ringDir(rand(0, 6.28)).multiplyScalar(R * Math.sqrt(Math.random()))), v: V(0, rand(6, 14), 0), color: GRIT, size: rand(0.03, 0.08), life: 1.2, grav: -6, shape: 'grit' });
     }, () => {
       if (k.disposed) return;
       if (k.use('skyfall')) {
@@ -169,8 +170,8 @@ const singularity: Act = {
     const fx = k.fx, g = k.aimGround(80, 22), R = k.lv(26, 45), dur = 7, size = k.lv(2.4, 3.6);
     const c = g.clone().add(V(0, 9 + size * 2, 0));
     k.play('powerUp', 1.2);
-    implode(k, c, 14); fx.sound('charge', c, 1, 0.4);
-    fx.screen?.slowMo(0.4, 0.5); fx.screen?.desaturate(0.35, 1.5);
+    implode(k, c, 14); fx.sound('gravity.well', c, 1, 0.6, dur);
+    fx.screen?.slowMo(0.4, 0.5); k.dim(dur + 1);
     k.later(0.5, () => {
       let mass = 0;
       const grow = k.has('accretion'), super_ = k.use('supermassive');
@@ -178,7 +179,7 @@ const singularity: Act = {
       const bh = own(k, blackHole(fx, c, GRAV, size * (super_ ? 1.4 : 1), dur, { inflow: R * 0.7 }));
       fx.screen?.shockwave(c, 1, 1, R); fx.shake(0.6, 1); fx.warp(c, R, 1);
       fx.decal('grid', g, GRAV, R, dur, 2).param = 1.5;
-      own(k, vortex(fx, g, GRAV, R * 0.2, (c.y - g.y) * 0.5, dur));
+      own(k, vortex(fx, g, WARP, R * 0.2, (c.y - g.y) * 0.5, dur));
       const storm = maelstrom(k, bh.pos, { r: reach, dur, max: super_ ? 45 : 30, maxMass: 1e6, foeMass: super_ ? 1e5 : 8000, swallow: true, dps: 14, speed: super_ ? 11 : 9, fill: 6, keep: size * 1.6,
         onSwallow: (x) => { mass += x.body.mass; fx.burst(bh.pos, GRAV, { n: 16, speed: 16, size: 0.15 }); if (grow && k.use('accretion')) bh.r = Math.min(size * 2.2, bh.r + 0.15); } });
       k.zone(dur, 0.4, (t) => {
@@ -197,7 +198,7 @@ const singularity: Act = {
         for (const it of storm.items) if (it.g.held) { if (isProp(it.g.body)) it.g.consume(); else it.g.release(randDir().multiplyScalar(25)); }
         fx.implode(c, GRAV, 20, 140, 0.3, 0.3);
         k.later(0.3, () => {
-          fx.explode(c, GRAV, 16, { ground: false, fire: true }); fx.explode(g, GRAV, 20); nova(fx, g, GRAV, R * 1.2); fx.warp(c, R * 1.5, 1.2);
+          fx.explode(c, GRAV, 16, { ground: false }); fx.explode(g, WARP, 20); nova(fx, g, WARP, R * 1.2); fx.warp(c, R * 1.5, 1.2);
           fx.screen?.flash('#ffe2c0', 0.35, 0.7); fx.screen?.hitStop(0.12); k.ctx.cam?.fovKick(10, 0.8);
           k.aoe(g, reach, 130 + bonus, { kb: 35, up: 20, destr: 100, tags: ['ultimate'] }); k.aoe(c, reach, 60, { kb: 30, up: 10, destr: 90, tags: ['ultimate'] });
         });
@@ -210,6 +211,16 @@ const singularity: Act = {
 export const gravity = tree({
   id: 'gravity', name: 'Gravity Control', tagline: 'Decide how heavy the world is', color: '#aab8dc', color2: '#ffb36b', type: 'force', icon: 'hole', pal: WARP,
   desc: 'You control weight. Your blows land with crushing force and your own body is light on its feet. With mastery you pull crowds into gravity wells, flatten streets and collapse a point in space into a black hole.',
+  perk: { name: 'Heavy Hands', description: 'Your blows and throws land with multiplied weight and slow what they hit. Your own body falls gently and takes no fall damage.', enhances: 'melee' },
+  view: { distance: 20, height: 5 },
+  enhances: {
+    well: 'shear drift slingshot lensing binary',
+    melee: 'tether grapple greatAttractor hammer uppercut seed massdriver burden',
+    throw: 'lodestone ballast seize haul',
+    crush: 'compress aftershock anvil faultline pancake hypergravity',
+    defense: 'density repulsor', jump: 'moonjump float meteorfall sovereign', dodge: 'sidestep lag', sprint: 'wake',
+    inversion: 'gyre skyfall', singularity: 'accretion supermassive',
+  },
   free(k) {
     k.stats((s) => { s.meleeType = 'force'; s.meleeDamage *= 1.25; s.meleeDestruction = Math.max(s.meleeDestruction, 4 + k.m * 14); s.throwDamage *= 1.4; s.maxLiftMass = Math.max(s.maxLiftMass, 300); s.grabRange = Math.max(s.grabRange, 8); });
     k.p.locomotion.gravity *= 0.7; k.p.locomotion.noFallDamage = true;
@@ -336,7 +347,7 @@ export const gravity = tree({
       ['horizon', 'Singularity', 'hole', 'New ultimate: Singularity. Collapse a point into a black hole.', singularity],
       ['wake', 'Wake', 'dash', 'While sprinting you tilt gravity behind you, dragging enemies along in your wake.', (k) => {
         const t = trig(k); let tr: Trail | null = null;
-        k.run(() => { if (k.sprinting) { tr ??= k.fx.trail(WARP.glow2, 0.5, 20, 'energy'); tr.set(k.pos.clone().add(V(0, 0.3, 0))); } else if (tr) { tr.alive = false; tr = null; } }, () => { if (tr) tr.alive = false; });
+        k.run(() => { if (k.sprinting) { tr ??= k.fx.wake(WARP, 0.8, 20); tr.set(k.pos.clone().add(V(0, 0.3, 0))); } else if (tr) { tr.alive = false; tr = null; } }, () => { if (tr) tr.alive = false; });
         k.every(0.4, () => { if (!k.sprinting || !t()) return; k.dot(k.pos, 7, 3, { pull: 10, status: ['slow', 1, 0.4] }); });
       }],
       ['accretion', 'Accretion', 'spiral', 'Your Singularity grows with every object it swallows and hits harder when released.', null],
