@@ -107,6 +107,7 @@ export class K {
     }
     this.listen('entity:damaged', ({ target, info, dealt }) => {
       if (target === this.pl) {
+        if (dealt <= 0 && (this.evading(info) || info.amount <= 0)) return;
         this.combatT = this.now;
         this.fire('hurt', { info, src: info.source, dealt });
         const low = this.pl.health < this.pl.maxHealth * 0.35;
@@ -165,7 +166,7 @@ export class K {
   peak = 0; private groundT = 0;
   /** Shorten a running cooldown through the game module. */
   refund(ab: string, seconds?: number) { this.ctx.events.emitAny('ability:cooldown', { abilityId: ab === '*' || ab.includes('.') ? ab : `${this.prefix}.${ab}`, seconds }); }
-  get sprinting() { if ((this.pl as { sprinting?: boolean }).sprinting) return true; const sp = Math.hypot(this.pl.velocity.x, this.pl.velocity.z); return (this.ctx.input?.down('sprint') && sp > 3) || sp > (this.pl.locomotion?.runSpeed ?? 7) * 1.25; }
+  get sprinting() { const sp = Math.hypot(this.pl.velocity.x, this.pl.velocity.z), eng = (this.pl as { sprinting?: boolean }).sprinting; if (eng !== undefined) return eng || sp > (this.pl.locomotion?.runSpeed ?? 7) * 1.25; return (this.ctx.input?.down('sprint') && sp > 3) || sp > (this.pl.locomotion?.runSpeed ?? 7) * 1.25; }
   get inCombat() { return this.now - this.combatT < 6; }
 
   private fallback(move: BaseMove, mag = 0) {
@@ -208,11 +209,13 @@ export class K {
   pre(moves: BaseMove | 'melee' | (BaseMove | 'melee')[], fn: (e: BaseMoveEvent) => void) { this.before.push({ fn, node: this.cur, moves: Array.isArray(moves) ? moves : [moves] }); }
   stats(fn: (s: BaseKitStats) => void) { this.statFns.push(fn); this.proc(); }
   anim(fn: (m: BaseMove, step: number) => HeroAnim | null) { this.animFns.push(fn); }
+  /** Modifiers run before the engine checks invulnerability and dodge frames. */
+  private evading(info: DamageInfo) { return this.pl.invulnerable || this.pl.statuses.has('invulnerable') || (((this.pl as { iframes?: number }).iframes ?? 0) > 0 && !info.tags?.includes('dot')); }
   /** Modify incoming damage to the player. Return a multiplier, or null to negate. */
   guardIn(fn: (info: DamageInfo) => number | null | void) {
     const node = this.cur;
     this.onDispose(this.ctx.combat.addModifier((t, info) => {
-      if (t !== this.pl || this.disposed) return info;
+      if (t !== this.pl || this.disposed || this.evading(info)) return info;
       let r: number | null | void = undefined;
       this.guard(node, () => { r = fn(info); }, true);
       if (r === undefined) return info;
@@ -299,6 +302,13 @@ export class K {
     if (d.length() > range) p.copy(this.pos).addScaledVector(d.normalize(), range);
     return this.ground(p);
   }
+  /** Ground target kept at least `min` meters away, for large blasts. */
+  aimFar(range: number, min: number) {
+    const g = this.aimGround(range), d = g.clone().sub(this.pos).setY(0);
+    if (d.length() >= min) return g;
+    const q = this.pos.clone().addScaledVector(d.lengthSq() > 0.5 ? d.normalize() : this.fwd(), min);
+    return this.ground(q.setY(this.pos.y + 2));
+  }
   ground(p: Vec3) { return this.hub.ground(p); }
   foes(p: Vec3, r: number) { return this.ctx.entities.hostiles('player', p, r).filter((e) => e.alive); }
   nearest(p: Vec3, r: number, not?: Entity | Set<Entity> | Entity[]) {
@@ -363,7 +373,10 @@ export class K {
   push(e: Entity, v: Vec3) { if (!this.big(e)) e.applyImpulse(v); }
   pull(e: Entity, to: Vec3, f: number) { const d = to.clone().sub(e.position); d.y = Math.max(0, d.y) * 0.5; const l = d.length(); if (l > 0.5) this.push(e, d.multiplyScalar(Math.min(f, l * 2) / l)); }
 
+  private hitBudget = 12; private hitT = 0;
   impact(p: Vec3, r: number, power: number, type = this.type, dir?: Vec3) {
+    // Each impact can spawn debris in the world, so thin out bursts of small ones.
+    if (power < 25) { this.hitBudget = Math.min(12, this.hitBudget + (this.now - this.hitT) * 15); this.hitT = this.now; if (this.hitBudget < 1) return; this.hitBudget--; }
     this.ctx.destruction?.impact({ point: p.clone(), radius: r, power: Math.min(100, power), type, dir, byPlayer: true });
   }
   /** Apply this element to the world surface. */
@@ -427,7 +440,7 @@ export class K {
     if (o.world) this.touch(c, Math.min(r, 12), el);
     this.run((dt, t) => {
       const rr = r * easeOut(t / dur);
-      if (o.fx !== false && t < dur) for (let i = this.fx.n(6 + r * 0.5); i > 0; i--) { const a = rnd(0, 6.283), h = (o.h ?? Math.max(1.2, r * 0.2)) * rnd(0.4, 0.7); const x = c.x + Math.cos(a) * rr, z = c.z + Math.sin(a) * rr; if (el === 'fire') this.fx.emit(P.flame, x, c.y + h * 0.8, z, { vx: Math.cos(a) * 4, vy: 2, vz: Math.sin(a) * 4, s0: h, s1: h * 0.8, life: 0.6 }); else if (el === 'ice') { if (i % 3 === 0) this.fx.spike('crystal', V(x, c.y - 0.1, z), h * 1.6, h * 0.4, { dir: V(Math.cos(a), 1.2, Math.sin(a)), life: 1.6 }); } else trailFx(this.fx, V(x, c.y + 0.6, z), el, 1.5, 1 / 30); }
+      if (o.fx !== false && t < dur) for (let i = this.fx.n(6 + r * 0.5); i > 0; i--) { const a = rnd(0, 6.283), h = (o.h ?? Math.max(1.2, r * 0.2)) * rnd(0.4, 0.7); const x = c.x + Math.cos(a) * rr, z = c.z + Math.sin(a) * rr; if (el === 'fire') { if (i % 2) this.fx.emit(P.flame, x, c.y + h * 0.9, z, { vx: Math.cos(a) * 4, vy: 2, vz: Math.sin(a) * 4, s0: h * rnd(0.6, 1.1), s1: h * 0.8, life: rnd(0.45, 0.75), a: 0.8 }); } else if (el === 'ice') { if (i % 3 === 0) this.fx.spike('crystal', V(x, c.y - 0.1, z), h * 1.6, h * 0.4, { dir: V(Math.cos(a), 1.2, Math.sin(a)), life: 1.6 }); } else trailFx(this.fx, V(x, c.y + 0.6, z), el, 1.5, 1 / 30); }
       for (const e of this.foes(c, rr + 0.5)) {
         if (done.has(e)) continue; done.add(e);
         if (base > 0) this.dmg(e, base, { kb: 6, ...o, type: o.type ?? PAL[el].type, at: c, tags: ['aoe', ...(o.tags ?? [])] });
@@ -645,7 +658,7 @@ export class K {
   dash(vel: Vec3 | ((t: number) => Vec3), dur: number, o: { frame?: (t: number, dt: number) => void; end?: () => void; prio?: number } = {}) {
     let t = 0, over = false;
     const node = this.cur;
-    const off = this.pl.addOverride({ id: `powersC.dash.${this.prefix}`, priority: o.prio ?? 50, update: (dt, pl) => {
+    const off = this.pl.addOverride({ id: `powersC.dash.${this.prefix}.${++dashN}`, priority: o.prio ?? 50, update: (dt, pl) => {
       if (over) return false;
       t += dt; pl.velocity.copy(typeof vel === 'function' ? vel(t) : vel); pl.moveAndCollide(dt);
       this.guard(node, () => o.frame?.(t, dt), true);
@@ -666,8 +679,10 @@ export class K {
 
   /** Follow a thrown prop/entity until it lands or hits. */
   follow(obj: Prop | Entity, frame: (p: Vec3, dt: number) => void, end: (p: Vec3) => void, max = 4) {
-    let last = obj.position.clone(), still = 0; const p0 = last.clone(); let sp0 = 0;
+    let last = obj.position.clone(), still = 0; const p0 = last.clone(); let sp0 = 0, struck: Vec3 | null = null;
+    const off = isProp(obj) ? null : this.ctx.events.onAny('kit:throwImpact', (e) => { if (e?.entity === obj) struck = (e.point ?? obj.position).clone(); });
     this.run((dt, t) => {
+      if (struck) { off?.(); end(struck); return false; }
       const p = obj.position, sp = p.distanceTo(last) / Math.max(dt, 1e-3); last = p.clone();
       sp0 = Math.max(sp0, sp);
       frame(p, dt);
@@ -675,7 +690,7 @@ export class K {
       const landed = t > 0.15 && p.y - this.hub.floor(p.x, p.z, p.y + 1) < (isProp(obj) ? r + 0.3 : 0.3);
       const hit = t > 0.05 && this.foes(p, r + 0.8).some((e) => e !== obj);
       if (sp < 2) still += dt; else still = 0;
-      if (landed || hit || (t > 0.2 && (still > 0.1 || sp < sp0 * 0.35)) || t > max || ('alive' in obj && !obj.alive)) { if (p.distanceTo(p0) > 0.5 || t > 0.3) end(p.clone()); return false; }
+      if (landed || hit || (t > 0.2 && (still > 0.1 || sp < sp0 * 0.35)) || t > max || ('alive' in obj && !obj.alive)) { off?.(); if (p.distanceTo(p0) > 0.5 || t > 0.3) end(p.clone()); return false; }
     });
   }
   /** The thing a throw event launched. */
@@ -683,11 +698,7 @@ export class K {
 
   /** Temporarily change weather and restore. */
   weather(w: { fog?: number; overcast?: number; storm?: number; tint?: number }, dur: number) {
-    const r = this.ctx.render; if (!r?.setWeather) return;
-    const prev = (this.st.wxPrev ??= r.weather ? { ...r.weather } : {});
-    r.setWeather(w, 1.5);
-    const reset = () => { if (this.st.wx === id) { this.st.wx = 0; this.st.wxPrev = null; r.setWeather(prev, 3); } };
-    const id = (this.st.wx = Math.random());
+    const reset = this.hub.weather(w);
     this.after(dur, reset); this.onDispose(reset);
   }
   /** Hold an entity aloft and drive it. */
@@ -700,6 +711,7 @@ export class K {
   }
 }
 
+let dashN = 0;
 function skyBoltFx(k: K, p: Vec3, r: number) { skyBolt(k.fx, p, 0.4 + r * 0.12); k.sound('thunder', p, 1); }
 
 const kitMap = new WeakMap<GameContext, Set<K>>();

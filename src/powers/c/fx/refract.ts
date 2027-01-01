@@ -89,10 +89,12 @@ void main(){
 
   float dif = max(dot(N,uSun),0.);
   float back = pow(clamp(dot(V,-uSun)*0.5+0.5,0.,1.),4.);
-  vec3 amb = envAt(N,1.0);
-  vec3 scatterL = amb*0.9 + uSunCol*(0.25+dif*0.6+back*1.4);
-  vec3 body = bg*absorb;
-  vec3 milk = vec3(0.42,0.68,0.88)*vC*scatterL;
+  vec3 amb = mix(envAt(N,1.0), uAmb, 0.5);
+  // Keep the body of the ice cool even under a warm sun.
+  vec3 sunN = mix(uSunCol, vec3(dot(uSunCol,vec3(0.33))), 0.6);
+  vec3 scatterL = amb*0.9 + sunN*(0.2+dif*0.5+back*0.9);
+  vec3 body = mix(bg, vec3(dot(bg,vec3(0.33))), 0.4)*absorb;
+  vec3 milk = vec3(0.36,0.64,0.9)*vC*scatterL;
   body = mix(body, milk, clamp(0.18+inner*0.9 + thick*0.12, 0., 0.92));
   body += vec3(0.25,0.6,1.0)*uGlow*(inner+0.2)*uExposure;
 
