@@ -5,7 +5,7 @@ import * as THREE from 'three';
  * (a broken polytope), sampled on a dense sphere, then chipped, grooved and fused with
  * sibling pieces into one irregular mass. `aIce` stores (edge, thickness, ao).
  */
-export type ShapeKind = 'spire' | 'blade' | 'block' | 'chunk' | 'shard' | 'floe' | 'icicle' | 'shell' | 'lance' | 'crag' | 'slab' | 'splinter';
+export type ShapeKind = 'spire' | 'blade' | 'block' | 'chunk' | 'shard' | 'floe' | 'icicle' | 'shell' | 'lance' | 'crag' | 'slab' | 'splinter' | 'plank';
 
 function rng(seed: number) { let s = (seed * 2654435761) >>> 0 || 1; return (a = 0, b = 1) => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return a + (s / 4294967296) * (b - a); }; }
 
@@ -241,6 +241,9 @@ export function makeShape(kind: ShapeKind, seed: number, lod = 0): THREE.BufferG
       break;
     case 'floe':
       B.add({ ext: [1, 0.14, 0.85], sides: 7, taper: 0.02, point: 0, chips: 6, level: L(3), rough: 0.25, groove: 0 });
+      break;
+    case 'plank':
+      B.add({ ext: [0.5, 0.06, 1], sides: 8, taper: 0.0, point: 0, chips: 3, level: 2, rough: 0.15, groove: 0, topCut: 3 });
       break;
     case 'icicle':
       B.add({ ext: [0.14, 1, 0.14], sides: 7, taper: 0.8, point: 1, chips: 3, level: L(3), rough: 0.15, groove: 0.02 });

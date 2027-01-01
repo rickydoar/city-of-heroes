@@ -65,7 +65,7 @@ export class Particles {
           vH = iP.y + dot(up.xy, o) - iV.w;
         }
         vZ = -mv.z;
-        if (k < 1.5 || k > 5.5) vC.a *= smoothstep(size * 0.2, size * 1.4 + 0.5, -mv.z);
+        if (k < 1.5 || k > 5.5) vC.a *= smoothstep(size * 0.5 + 0.5, size * 2.5 + 2.0, -mv.z);
         gl_Position = projectionMatrix * mv;
       }`,
       fragmentShader: /* glsl */`
@@ -82,7 +82,7 @@ export class Particles {
           float env = vC.a;
           // erode through density as it thins
           float ero = (1.0 - clamp(env * 1.6, 0.0, 1.0)) * 0.6;
-          float a = clamp((s.g - ero) / (1.0 - ero), 0.0, 1.0) * min(1.0, env * 1.3);
+          float a = clamp((s.g - ero) / (1.0 - ero), 0.0, 1.0); a = a * a * (1.6 - 0.6 * a) * min(1.0, env * 1.2);
           if (uHasDepth > 0.5) { float sd = textureLod(tScene, gl_FragCoord.xy / uSceneRes, 0.0).a; a *= clamp((sd - vZ) / (vS * 0.8 + 0.2), 0.0, 1.0); }
           else a *= clamp(vH / (vS * 0.6 + 0.1), 0.0, 1.0);
           if (a < 0.003) discard;

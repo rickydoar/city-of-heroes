@@ -90,11 +90,11 @@ float base = 1.0 - vIce.z; // 0.55 at the foot
 float frostF = vA.y + (nzA.r - 0.5) * 1.0 + (pk.b - 0.5) * 0.4 + (pk2.b - 0.5) * 0.25 + smoothstep(0.5, 0.95, up) * 0.3 + vIce.x * 0.35 * smoothstep(0.35, 0.7, nzA.b + nzA.r * 0.3) + base * 0.6 + dissEdge;
 float frost = smoothstep(0.55, 0.95, frostF) * 0.92;
 float rime = smoothstep(0.35, 0.8, frostF) * (0.25 + 0.75 * pk2.b);
-float dirt = vB.z > 0.0 ? smoothstep(0.45, 0.7, vB.z + (nzA.r - 0.5) * 1.2 + (pk.g - 0.5) * 0.5 + sin(vObj.y * 5.0 + nzA.r * 6.0) * 0.15) : 0.0;
+float dirt = vB.z > 0.0 ? smoothstep(0.4, 0.65, vB.z + (nzA.r - 0.5) * 1.2 + (pk.g - 0.5) * 0.5 + sin(vObj.y * 5.0 + nzA.r * 6.0) * 0.15) : 0.0;
 vec3 rock = dirt > 0.0 ? tri(tRock, tp * 0.8, tw) : vec3(0.0);
 vec3 snowCol = vec3(0.74, 0.80, 0.86) * (0.75 + 0.35 * sn.b);
 diffuseColor.rgb = mix(vec3(0.02, 0.03, 0.035), snowCol, max(frost, rime * 0.45));
-diffuseColor.rgb = mix(diffuseColor.rgb, rock * 0.8, dirt * (1.0 - frost * 0.6));
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(rock, vec3(dot(rock, vec3(0.33))), 0.5) * 0.6, dirt * (1.0 - frost * 0.6));
 `;
 
 const FRAG_ROUGH = /* glsl */`
@@ -219,12 +219,15 @@ export function iceMaterial(u: Uniforms, o: { instanced: boolean; layers: number
 
 // ------------------------------------------------------------------ frost decals
 const D_VERT_PARS = /* glsl */`
-attribute vec4 iA; attribute vec4 iB; // iA: seed, grow, fade, glow   iB: kind (0 frost,1 glaze,2 sheet,3 snow), size, opacity, dirt
+uniform highp sampler2D tDrape;
+attribute vec4 iA; attribute vec4 iB; // iA: drape row, grow, fade, glow   iB: kind (0 frost,1 glaze,2 sheet,3 snow), size, opacity, dirt
 varying vec4 vA; varying vec4 vB; varying vec2 vD; varying vec3 vW; varying vec3 vT; varying vec3 vBt; varying vec3 vN;
 `;
 const D_VERT = /* glsl */`
 {
   mat4 im = modelMatrix * instanceMatrix;
+  ivec2 gi = ivec2(floor((position.xz * 0.5 + 0.5) * 6.0 + 0.5));
+  transformed.y += texelFetch(tDrape, ivec2(gi.y * 7 + gi.x, int(iA.x + 0.5)), 0).r;
   vA = iA; vB = iB; vD = uv; vW = (im * vec4(transformed, 1.0)).xyz;
   vT = normalize(im[0].xyz); vN = normalize(im[1].xyz); vBt = normalize(im[2].xyz);
 }`;
@@ -256,11 +259,11 @@ float grain = pk.b * 0.6 + pk2.b * 0.4;
 if (kind < 0.5) { // hoarfrost
   white = 1.0;
   float dens = cover * (0.45 + nzA.r * 0.9);
-  alpha = clamp(smoothstep(0.2, 0.95, dens * 0.75 + grain * 0.6 - 0.25) * 0.8 + dens * 0.12, 0.0, 0.85) * smoothstep(0.0, 0.2, cover);
+  alpha = clamp(smoothstep(0.25, 1.0, dens * 0.7 + grain * 0.6 - 0.28) * 0.7 + dens * 0.1, 0.0, 0.75) * smoothstep(0.0, 0.2, cover);
 } else if (kind < 1.5) { // black ice glaze with frosted rim
   float rim = smoothstep(0.7, 0.2, cover) ;
-  white = clamp(rim * 0.8 + smoothstep(0.45, 0.9, pk.r) * 0.8 + smoothstep(0.5, 0.9, nzA.r + grain * 0.4) * 0.7, 0.0, 1.0);
-  alpha = solidK * mix(0.55, 0.95, white);
+  white = clamp(rim * 0.6 * grain + smoothstep(0.55, 0.95, pk.r) * 0.7 + smoothstep(0.6, 1.0, nzA.r + grain * 0.4) * 0.6, 0.0, 1.0);
+  alpha = solidK * mix(0.4, 0.85, white);
 } else if (kind < 2.5) { // frozen water sheet
   float edge = 1.0 - smoothstep(0.72, 0.98, rr + (nzA.r - 0.5) * 0.3 + (pk.g - 0.5) * 0.08);
   order = rr + (nzA.r - 0.5) * 0.3; front = vA.y * 1.3 - order; grown = smoothstep(0.0, 0.08, front);
@@ -268,9 +271,9 @@ if (kind < 0.5) { // hoarfrost
   alpha = edge * 0.97;
 } else { // settled snow
   white = 1.0;
-  float e = rr + (nzA.r - 0.5) * 0.6;
+  float e = rr + (nzA.r - 0.5) * 0.5 + 0.1;
   order = e; front = vA.y * 1.4 - order; grown = smoothstep(0.0, 0.3, front);
-  alpha = (1.0 - smoothstep(0.55, 0.95, e)) * smoothstep(0.1, 0.6, sn.b * 0.5 + nzA.r * 0.6 + 0.25 - (1.0 - vB.z));
+  alpha = (1.0 - smoothstep(0.35, 0.85, e)) * (1.0 - smoothstep(0.8, 0.98, rr)) * smoothstep(0.3, 0.9, sn.b * 0.5 + nzA.r * 0.7 + pk.b * 0.2) * vB.z * 0.8;
 }
 // bright crystallising front
 float lip = (1.0 - smoothstep(0.0, 0.2, front)) * grown * step(vA.y, 0.99);
@@ -284,9 +287,9 @@ if (kind > 1.5 && kind < 2.5) {
   vec3 deep = texture2D(tIce, wuv * 0.3 * dsc - par * 0.05).rgb;
   clear = vec3(0.05, 0.11, 0.14) * (0.6 + deep.g * 0.9) + vec3(0.25, 0.35, 0.4) * smoothstep(0.4, 1.0, deep.r);
 }
-vec3 snowC = vec3(0.70, 0.76, 0.82) * (0.7 + 0.4 * (kind > 2.5 ? sn.b : grain * 0.6 + dm.b * 0.4));
+vec3 snowC = vec3(0.62, 0.68, 0.74) * (0.7 + 0.4 * (kind > 2.5 ? sn.b : grain * 0.6 + dm.b * 0.4));
 diffuseColor = vec4(mix(clear, snowC, white), alpha);
-if (vB.w > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(tRock, wuv * 0.3).rgb * 0.7, smoothstep(0.5, 0.8, nzA.r + vB.w * 0.4) * vB.w);
+if (vB.w > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(tRock, wuv * 0.3).rgb * 0.7, smoothstep(0.35, 0.7, nzA.r + vB.w * 0.3) * vB.w);
 `;
 const D_ROUGH = `float roughnessFactor = mix(0.05 + sf.b * 0.12, 0.7, white);`;
 const D_NORM = /* glsl */`

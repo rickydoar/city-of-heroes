@@ -61,14 +61,14 @@ export type DecalKind = 'frost' | 'glaze' | 'sheet' | 'snow';
 const DK: Record<DecalKind, number> = { frost: 0, glaze: 1, sheet: 2, snow: 3 };
 export interface DecalOpts { kind?: DecalKind; life?: number; grow?: number; normal?: Vec3; opacity?: number; stretch?: number; along?: Vec3; delay?: number; glow?: number; dirt?: number }
 export class Decal implements Handle {
-  alive = true; t = 0; m = new THREE.Matrix4(); seed = Math.random(); grow = 0.8; life = 10; delay = 0; kind = 0; r = 1; opacity = 1; glow = 0; dirt = 0; dying = -1; fade = 2; pos = V();
+  alive = true; t = 0; m = new THREE.Matrix4(); seed = Math.random(); grow = 0.8; life = 10; delay = 0; kind = 0; r = 1; opacity = 1; glow = 0; dirt = 0; dying = -1; fade = 2; pos = V(); slot = -1;
   stop(fade = 1.5) { if (this.dying < 0) { this.dying = 0; this.fade = Math.max(0.01, fade); } }
 }
 
 interface Arc { pts: Float32Array; n: number; t: number; life: number; w: number; c: THREE.Color; a: Vec3; b: Vec3; jag: number; next: number }
 
 const VARIANTS: Partial<Record<ShapeKind, [number, number, number]>> = { // variants, cap, lod
-  spire: [3, 60, 1], blade: [3, 60, 1], slab: [3, 50, 1], splinter: [2, 60, 0], block: [2, 40, 1], crag: [2, 24, 0], shell: [2, 16, 1], chunk: [2, 60, 1], shard: [2, 500, 0], floe: [3, 50, 1], icicle: [1, 120, 1], lance: [2, 40, 1],
+  spire: [3, 60, 1], blade: [3, 60, 1], slab: [3, 50, 1], splinter: [2, 60, 0], block: [2, 40, 1], crag: [2, 24, 0], shell: [2, 16, 1], chunk: [2, 60, 1], shard: [2, 500, 0], floe: [3, 50, 1], icicle: [1, 160, 1], plank: [2, 120, 0], lance: [2, 40, 1],
 };
 
 export class Fx {
@@ -81,12 +81,16 @@ export class Fx {
   private mat: THREE.Material; private matLo: THREE.Material;
   private ticks: { fn: Tick; t: number }[] = [];
   private decals: Decal[] = []; private dMesh: THREE.InstancedMesh; private dA: THREE.InstancedBufferAttribute; private dB: THREE.InstancedBufferAttribute; private dCap: number;
+  private hTex: THREE.DataTexture; private slots: number[] = [];
   private arcs: Arc[] = [];
   private coats = new Set<Handle>();
   private lastCtx = -1; private lastSync = 0;
   private layers: number;
   /** Objects that keep the scene copy alive. */
   extra = 0;
+  weather: { prev: object; n: number } | null = null;
+  /** Compensates emissive values for the renderer's exposure. */
+  exposure = 1;
 
   constructor(public ctx: GameContext) {
     this.scale = { low: 0.4, medium: 0.7, high: 1, ultra: 1.3 }[ctx.quality] ?? 1;
@@ -106,7 +110,11 @@ export class Fx {
     this.bits = new Particles(this.u, Math.round(6000 * this.scale), false);
     this.rib = new Ribbons(Math.round(8000 * Math.max(0.5, this.scale)));
     this.dCap = Math.round(160 * Math.max(0.5, this.scale));
-    const dg = new THREE.PlaneGeometry(2, 2, 1, 1).rotateX(-Math.PI / 2);
+    const dg = new THREE.PlaneGeometry(2, 2, HG - 1, HG - 1).rotateX(-Math.PI / 2);
+    // per-decal height grid so frost drapes over hills
+    this.hTex = new THREE.DataTexture(new Float32Array(HG * HG * this.dCap), HG * HG, this.dCap, THREE.RedFormat, THREE.FloatType); this.hTex.needsUpdate = true;
+    this.u.tDrape = { value: this.hTex };
+    for (let i = 0; i < this.dCap; i++) this.slots.push(i);
     this.dA = new THREE.InstancedBufferAttribute(new Float32Array(this.dCap * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.dB = new THREE.InstancedBufferAttribute(new Float32Array(this.dCap * 4), 4).setUsage(THREE.DynamicDrawUsage);
     dg.setAttribute('iA', this.dA); dg.setAttribute('iB', this.dB);
@@ -149,6 +157,9 @@ export class Fx {
     if (ru.sunDir?.value?.lengthSq() > 0.1) (this.u.uSunDir.value as Vec3).copy(ru.sunDir.value).normalize();
     const night = ru.night?.value ?? 0;
     if (ru.sunColor?.value) sun.copy(ru.sunColor.value);
+    const ex = (this.ctx.render as any).lighting?.exposure;
+    this.exposure = ex > 0 ? THREE.MathUtils.clamp(1 / ex, 0.6, 1.8) : 1;
+    (this.u.uGlow.value as THREE.Color).setRGB(0.45, 0.8, 2.2).multiplyScalar(this.exposure);
     if (ru.skyFill?.value) {
       // irradiance-like ambient matching the engine's hemisphere fill plus sky
       amb.copy(ru.skyFill.value).multiplyScalar(0.318 * 1.5).lerp(tmpC.copy(ru.fogColor.value).multiplyScalar(0.6), 0.3);
@@ -290,8 +301,8 @@ export class Fx {
       const v = sp * rnd(0.5, 1.3); let vx = cx * v, vy = (o.rise ?? 0.3) * rnd(0.3, 1.5), vz = cz * v;
       if (o.dir) { vx = vx * 0.35 + o.dir.x * v; vy = vy * 0.35 + o.dir.y * v + rnd(-0.2, 0.2) * v; vz = vz * 0.35 + o.dir.z * v; }
       const s = sz * rnd(0.7, 1.3);
-      this.emit({ kind: o.kind ?? (i % 3 === 2 ? 'wisp' : 'vapor'), x: p.x + cx * d, y: Math.max(fl + s * 0.3, p.y + (o.flat ? 0 : rnd(-0.3, 0.5) * radius)), z: p.z + cz * d, vx, vy, vz,
-        life: (o.life ?? 2.2) * rnd(0.7, 1.3), size: s * 0.5, size1: s * 1.5, alpha: (o.alpha ?? 0.4) * rnd(0.7, 1.2), drag: 1.8, grav: o.rise !== undefined && o.rise > 1 ? -0.3 : 0.25, floor: fl, r, g, b, turb: 0.6, delay: o.delay });
+      this.emit({ kind: o.kind ?? (i % 3 ? 'wisp' : 'vapor'), x: p.x + cx * d, y: Math.max(fl + s * 0.3, p.y + (o.flat ? 0 : rnd(-0.3, 0.5) * radius)), z: p.z + cz * d, vx, vy, vz,
+        life: (o.life ?? 2.2) * rnd(0.7, 1.3), size: s * 0.5, size1: s * 1.5, alpha: (o.alpha ?? 0.4) * 0.8 * rnd(0.7, 1.2), drag: 1.8, grav: o.rise !== undefined && o.rise > 1 ? -0.3 : 0.25, floor: fl, r, g, b, turb: 0.6, delay: o.delay });
     }
   }
   /** Low rolling fog that hugs the ground. */
@@ -299,7 +310,7 @@ export class Fx {
     const n = this.n(count), fl = this.floorAt(p);
     for (let i = 0; i < n; i++) {
       const a = rnd(0, 6.283), d = rnd(0.1, 0.6) * radius, s = (o.size ?? Math.min(6, 0.6 + radius * 0.3)) * rnd(0.7, 1.3), v = (o.speed ?? radius * 1.2) * rnd(0.6, 1.2);
-      this.emit({ kind: i % 2 ? 'wisp' : 'vapor', x: p.x + Math.cos(a) * d, y: fl + s * 0.35, z: p.z + Math.sin(a) * d, vx: Math.cos(a) * v, vy: 0.1, vz: Math.sin(a) * v,
+      this.emit({ kind: i % 3 ? 'wisp' : 'vapor', x: p.x + Math.cos(a) * d, y: fl + s * 0.3, z: p.z + Math.sin(a) * d, vx: Math.cos(a) * v, vy: 0.1, vz: Math.sin(a) * v,
         life: (o.life ?? 2.8) * rnd(0.7, 1.3), size: s * 0.6, size1: s * 1.6, alpha: (o.alpha ?? 0.32) * 0.85, drag: 1.6, grav: 0.2, floor: fl, r: 0.92, g: 0.96, b: 1 });
     }
   }
@@ -325,7 +336,11 @@ export class Fx {
 
   // ------------------------------------------------------------ decals
   decal(p: Vec3, r: number, o: DecalOpts = {}): Decal {
-    if (this.decals.length >= this.dCap) { const i = this.decals.findIndex((d) => d.life !== Infinity); const [old] = this.decals.splice(Math.max(0, i), 1); old.alive = false; }
+    // overlapping frost piles up into flat white, so reuse a patch that already covers this spot
+    if (!o.normal && !o.along && !o.glow && !o.dirt) for (let i = this.decals.length - 1, n = 0; i >= 0 && n < 40; i--, n++) {
+      const q = this.decals[i]; if (q.alive && q.dying < 0 && q.r >= r * 0.8 && q.kind === DK[o.kind ?? 'frost'] && q.pos.distanceToSquared(p) < (q.r * 0.45) ** 2) { q.life = Math.max(q.life, q.t + (o.life ?? 10)); return q; }
+    }
+    if (!this.slots.length) { const i = this.decals.findIndex((d) => d.life !== Infinity); const [old] = this.decals.splice(Math.max(0, i), 1); old.alive = false; this.slots.push(old.slot); }
     const d = new Decal(); this.spawned++;
     const nrm = o.normal ? tmp.copy(o.normal).normalize() : tmp.copy(UP);
     let kind = o.kind ?? 'frost';
@@ -337,18 +352,32 @@ export class Fx {
     if (o.along) { const l = tmp2.copy(o.along).applyQuaternion(tq.clone().invert()); spin = Math.atan2(l.x, l.z); }
     const q = tq.clone().multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin));
     d.m.compose(d.pos, q, tmp2.set(r, 1, r * (o.stretch ?? 1)));
+    d.slot = this.slots.pop()!;
+    const H = this.hTex.image.data as Float32Array, base = d.slot * HG * HG; H.fill(0, base, base + HG * HG);
+    const W = this.ctx.world, lim = Math.min(8, 0.6 + r * 0.45);
+    const uneven = () => { for (let i = 0; i < 4; i++) { const a = i * 1.571 + 0.6; if (Math.abs(W.floorHeight(p.x + Math.cos(a) * r * 0.7, p.z + Math.sin(a) * r * 0.7, p.y + lim) - p.y) > 0.04) return true; } return false; };
+    if (!o.normal && kind !== 'sheet' && r > 1.2 && !!W?.floorHeight && uneven()) {
+      for (let j = 0; j < HG; j++) for (let i = 0; i < HG; i++) {
+        tmp2.set((i / (HG - 1)) * 2 - 1, 0, (j / (HG - 1)) * 2 - 1).applyMatrix4(d.m);
+        const w = this.ctx.world; let f = w?.floorHeight ? w.floorHeight(tmp2.x, tmp2.z, p.y + lim) : p.y;
+        if (!Number.isFinite(f) || Math.abs(f - p.y) > lim) f = w?.groundHeight?.(tmp2.x, tmp2.z) ?? p.y;
+        H[base + j * HG + i] = Math.abs(f - p.y) > lim * 1.5 || !Number.isFinite(f) ? 0 : f - p.y;
+      }
+      d.m.elements[13] += Math.min(0.12, r * 0.008);
+    }
+    this.hTex.needsUpdate = true;
     this.decals.push(d); return d;
   }
   private stepDecals(dt: number) {
     let n = 0, k = 0;
     for (const d of this.decals) {
-      if (!d.alive) continue;
+      if (!d.alive) { this.slots.push(d.slot); continue; }
       if (d.delay > 0) { d.delay -= dt; this.decals[n++] = d; continue; }
       d.t += dt;
       if (d.t > d.life) d.stop(2.5);
-      let f = 0; if (d.dying >= 0) { d.dying += dt; f = d.dying / d.fade; if (f >= 1) { d.alive = false; continue; } }
+      let f = 0; if (d.dying >= 0) { d.dying += dt; f = d.dying / d.fade; if (f >= 1) { d.alive = false; this.slots.push(d.slot); continue; } }
       const g = Math.min(1, d.t / d.grow);
-      this.dMesh.setMatrixAt(k, d.m); this.dA.setXYZW(k, d.seed, 1 - (1 - g) * (1 - g), f, d.glow); this.dB.setXYZW(k, d.kind, d.r, d.opacity, d.dirt);
+      this.dMesh.setMatrixAt(k, d.m); this.dA.setXYZW(k, d.slot, 1 - (1 - g) * (1 - g), f, d.glow); this.dB.setXYZW(k, d.kind, d.r, d.opacity, d.dirt);
       this.decals[n++] = d; k++;
     }
     this.decals.length = n; this.dMesh.count = k; this.dMesh.visible = k > 0;
@@ -390,7 +419,7 @@ export class Fx {
   arc(a: Vec3, b: Vec3, o: { life?: number; w?: number; color?: THREE.ColorRepresentation; jag?: number; power?: number } = {}) {
     if (this.arcs.length > 60) this.arcs.shift();
     const n = Math.max(4, Math.min(24, Math.ceil(a.distanceTo(b) / 0.8)));
-    const arc: Arc = { pts: new Float32Array((n + 1) * 3), n, t: 0, life: o.life ?? 0.25, w: o.w ?? 0.25, c: new THREE.Color(o.color ?? 0x9cc4ff).multiplyScalar(o.power ?? 4), a: a.clone(), b: b.clone(), jag: o.jag ?? 0.12, next: 0 };
+    const arc: Arc = { pts: new Float32Array((n + 1) * 3), n, t: 0, life: o.life ?? 0.25, w: o.w ?? 0.25, c: new THREE.Color(o.color ?? 0x6aa0ff).multiplyScalar((o.power ?? 4) * this.exposure), a: a.clone(), b: b.clone(), jag: o.jag ?? 0.12, next: 0 };
     this.arcs.push(arc); this.spawned++;
   }
   private stepArcs(dt: number) {
@@ -410,7 +439,7 @@ export class Fx {
   }
 
   // ------------------------------------------------------------ feedback
-  glow(p: Vec3, c: THREE.ColorRepresentation, i = 1.5, range = 10, life = 0.4) { return this.ctx.render?.light?.(p, c, i, range, life); }
+  glow(p: Vec3, c: THREE.ColorRepresentation, i = 1.5, range = 10, life = 0.4) { const q = p.clone(); q.y = Math.max(q.y, this.floorAt(p) + 1.5); return this.ctx.render?.light?.(q, c, Math.min(4, i), Math.min(40, range), life); }
   get sfx(): ScreenFx | null { return this.quiet ? null : this.ctx.render?.fx ?? null; }
   shake(a: number, d = 0.3) { if (!this.quiet) this.ctx.cam?.shake(Math.min(1, a), d); }
   private sndT: Record<string, number> = {};
@@ -421,13 +450,14 @@ export class Fx {
 
   clear() {
     for (const ps of this.pools.values()) for (const p of ps) { p.list.forEach((c) => (c.alive = false)); p.list.length = 0; }
-    this.decals.forEach((d) => (d.alive = false)); this.decals = [];
+    this.decals.forEach((d) => { d.alive = false; this.slots.push(d.slot); }); this.decals = [];
     this.coats.forEach((c) => (c.alive = false));
     this.update(0); this.ticks = []; this.arcs = []; this.vapor.clear(); this.bits.clear(); this.sndT = {};
     this.update(0);
   }
 }
 const tmpC = new THREE.Color();
+const HG = 7;
 
 const registry = new WeakMap<GameContext, Fx>();
 export function getFx(ctx: GameContext): Fx { let f = registry.get(ctx); if (!f) { f = new Fx(ctx); registry.set(ctx, f); } return f; }

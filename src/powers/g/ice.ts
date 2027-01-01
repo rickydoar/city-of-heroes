@@ -15,6 +15,7 @@ const I = {
   fist: 'M7 11V7a1.5 1.5 0 013 0v3-4a1.5 1.5 0 013 0v4-3a1.5 1.5 0 013 0v4-2a1.5 1.5 0 013 0v5a7 7 0 01-7 7h-1a6 6 0 01-6-6v-2a2 2 0 012-2z',
   slide: 'M3 20c6 0 10-3 13-8l4-7M3 16c4 0 7-2 9-5M14 5h6v6',
 };
+let cutN = 0;
 const flat = (v: Vec3) => { const d = V(v.x, 0, v.z); return d.lengthSq() < 1e-6 ? V(0, 0, -1) : d.normalize(); };
 const rot = (v: Vec3, a: number) => v.clone().applyAxisAngle(UP, a);
 
@@ -23,7 +24,7 @@ function castLance(k: Kit) {
   const f = frostOf(k), a = k.aim(80);
   k.s.hand = !k.s.hand; k.s.shots = (k.s.shots ?? 0) + 1;
   const from = k.sock(k.s.hand ? 'handR' : 'handL');
-  k.p.avatar.play(k.s.hand ? 'castOne' : 'punchAlt', { duration: 0.35 });
+  k.p.avatar.play(k.s.hand ? 'castOne' : 'castOneL', { duration: 0.35 });
   const size = k.L(0.55, 1.3), dir = V().subVectors(a.point, from).normalize();
   const heavy = k.has('icicle') && k.s.shots % 4 === 0 && k.log('icicle');
   const pierce = k.use('splinter');
@@ -57,9 +58,9 @@ function galeTick(k: Kit, dt: number, t: number) {
   // frost races along the ground and up whatever the wind strikes
   const d = flat(dir), reach = Math.min(range, 3 + t * range);
   const g = k.ground(k.pos.clone().addScaledVector(d, reach * rnd(0.5, 1)).addScaledVector(V(-d.z, 0, d.x), rnd(-1, 1) * reach * spread));
-  f.surface(g, 2.5 + reach * 0.2, 8, { quiet: true });
+  if (k.cd('galeS', 0.5)) f.surface(g, 2.5 + reach * 0.2, 8, { quiet: true });
   const w = k.ctx.world.raycast(from, dir, range);
-  if (w) { k.fx.decal(w.point, 2 + k.m * 3, { normal: w.normal, grow: 0.6, life: 8 }); if (k.cd('galeD', 0.75)) k.impact(w.point, 3, 5 + k.m * 12, dir); }
+  if (w) { if (k.cd('galeW', w.normal.y > 0.7 ? 0.75 : 1)) k.fx.decal(w.point, w.normal.y > 0.7 ? 2 + k.m * 3 : 1.5, { normal: w.normal, grow: 0.6, life: 8, opacity: w.normal.y > 0.7 ? 1 : 0.5 }); if (k.cd('galeD', 0.75)) k.impact(w.point, 3, 5 + k.m * 12, dir); }
   if (k.cd('galeP', 1)) f.frostProps(g, 6);
   k.fire('gale', from, dir, range);
 }
@@ -113,8 +114,9 @@ function castWhiteout(k: Kit) {
   k.s.storm?.stop();
   const follow = k.has('eye') ? k.pos : undefined;
   const st = (k.s.storm = k.own(E.blizzard(k.fx, follow ? k.ground(k.pos) : c, r, dur, { follow, power: k.L(0.8, 1.4) })));
-  k.weather({ fog: 0.55, overcast: 0.8, tint: 0xc8d8e8 }, dur);
-  k.fx.sfx?.desaturate(0.25, dur); k.fx.shake(0.5, 1); k.fx.sound('ice.burst', c, 1, 0.5); k.fx.sound('ice.storm.loop', c, 0.8);
+  k.weather({ fog: 0.4, overcast: 0.7, tint: 0xc8d8e8 }, dur);
+  k.fx.sfx?.desaturate(0.25, dur); k.fx.shake(0.5, 1); k.fx.sound('ice.ultimate', c, 1); const snd = k.loop('ice.loop', c, 0.7); k.after(dur, () => snd?.stop(1));
+  k.ctx.events.emitAny('nature:gust', { point: st.center.clone(), radius: r, strength: 0.6 });
   E.nova(k.fx, st.center, r * 0.8, { spikes: 10, h: k.L(2, 5), life: dur });
   f.surface(st.center, r, dur + 6, { walls: true });
   k.fire('storm', st, r, dur);
@@ -122,9 +124,9 @@ function castWhiteout(k: Kit) {
     if (!st.alive) return false;
     const foes = k.dot(st.center, r, 7, { id: 'ice.whiteout', tags: ['dot', 'aoe', 'ultimate'] });
     for (const e of foes) { f.add(e, 1); k.status(e, 'blind', 1, 0.5); }
-    for (let j = 0; j < 2 + Math.round(k.m * 3); j++) {
+    for (let j = 0; j < 3 + Math.round(k.m * 3); j++) {
       const t = foes.length && j % 2 === 0 ? foes[Math.floor(Math.random() * foes.length)].position : st.center.clone().add(V(rnd(-r, r) * 0.7, 0, rnd(-r, r) * 0.7));
-      f.hail(t, k.L(0.7, 1.6), 10, { id: 'ice.whiteout', destr: k.L(8, 25) });
+      f.hail(t, k.L(0.9, 2), 8, { id: 'ice.whiteout', destr: j ? 0 : k.L(8, 25), height: 30, time: 0.8 });
     }
     if (i % 4 === 3) f.surface(st.center.clone().add(V(rnd(-r, r) * 0.6, 0, rnd(-r, r) * 0.6)), r * 0.4, 8, { quiet: true });
     k.fire('stormTick', st, r, i);
@@ -140,7 +142,7 @@ function castWhiteout(k: Kit) {
 const abilities = [
   ability('ice', { id: 'lance', name: 'Frost Lance', desc: 'Hurl a lance of ice that chills what it hits. Repeated chills freeze an enemy solid. Freezes water where it lands.', icon: I.lance, cd: 0.45, cost: 0, range: 80, slot: 'secondary', cast: castLance }),
   ability('ice', { id: 'gale', name: 'Arctic Gale', desc: 'Hold to blow a freezing wind from your hands. It chills and freezes enemies and glazes the ground and walls in its path.', icon: I.gale, cd: 6, cost: 20, range: 20, slot: 'slot1', anim: 'channel', kind: 'hold', maxDur: 3.5,
-    cast: (k) => { k.s.galeAcc = 0.25; k.fx.sound('ice.cast', k.pos, 0.9, 0.7); }, hold: galeTick, end: () => {} }),
+    cast: (k) => { k.s.galeAcc = 0.25; k.fx.sound('ice.cast', k.pos, 0.9, 0.7); k.s.galeSnd = k.loop('ice.loop', k.pos); }, hold: galeTick, end: (k) => { k.s.galeSnd?.stop(0.3); k.s.galeSnd = null; } }),
   ability('ice', { id: 'surge', name: 'Glacial Surge', desc: 'Drive a ridge of erupting ice through the ground ahead, throwing enemies into the air and tearing up the street.', icon: I.surge, cd: 9, cost: 25, range: 50, slot: 'slot2', anim: 'castGround', cast: castSurge }),
   ability('ice', { id: 'rampart', name: 'Ice Rampart', desc: 'Raise a wall of ice that launches enemies standing there, blocks their path and stops attacks coming through it.', icon: I.wall, cd: 12, cost: 20, range: 18, slot: 'slot3', anim: 'castUp', cast: castRampart }),
   ability('ice', { id: 'whiteout', name: 'Whiteout', desc: 'Call down a blizzard that blinds, batters with hail and freezes everything inside. When it ends, every frozen enemy shatters.', icon: I.storm, cd: 60, cost: 70, range: 50, slot: 'slot4', anim: 'castUp', cast: castWhiteout }),
@@ -162,7 +164,7 @@ function movement(k: Kit, f: Frost) {
   k.cleanup(() => { if (mode) k.ctx.render.fx.speedLines(0); });
   k.override({ id: 'ice.move', priority: 5, update: (dt, pl) => {
     const inp = k.ctx.input, w = k.ctx.world;
-    if (pl.flying || !pl.controlEnabled) { setMode(''); return false; }
+    if (pl.flying || !pl.controlEnabled || ((pl as any).drive && mode !== 'ramp') || pl.statuses.has('root') || pl.statuses.has('freeze') || pl.statuses.has('stun')) { setMode(''); return false; }
     pl.wishDir(wish); const moving = wish.lengthSq() > 0.05;
     const pos = pl.position, v = pl.velocity;
     const overWater = w.isWater(pos.x, pos.z) && w.floorHeight(pos.x, pos.z, pos.y + 1) < w.seaLevel - 0.3;
@@ -197,13 +199,14 @@ function movement(k: Kit, f: Frost) {
       v.y = climb * speed * 0.8;
       pl.moveAndCollide(dt); pl.onGround = false;
       if ((trail -= speed * dt) <= 0) {
-        trail = 1.6; const p = pos.clone().addScaledVector(heading, 1.5); p.y -= 0.25;
+        trail = 0.9; const p = pos.clone().addScaledVector(heading, 1.0); p.y += climb * 0.8 - 0.1;
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.atan(climb * 0.8), pl.yaw, 0, 'YXZ'));
-        k.fx.ice('floe', p, 1.7, { quat: q, sx: 0.8, sz: 1.3, life: 3, grow: 0.15, frost: 0.45 });
-        if (Math.random() < 0.5) k.fx.ice('icicle', p.clone().setY(p.y - 0.8), rnd(0.6, 1.2), { dir: V(0, -1, 0), life: 3, grow: 0.3 });
+        q.multiply(new THREE.Quaternion().setFromAxisAngle(UP, rnd(-0.12, 0.12)));
+        k.fx.ice('plank', p, 1.5, { quat: q, life: 2.5, grow: 0.08, frost: 0.3, clarity: 0.85 });
+        if (Math.random() < 0.6) k.fx.ice('icicle', p.clone().add(V(rnd(-0.7, 0.7), -0.6, rnd(-0.7, 0.7))), rnd(0.5, 1.1), { dir: V(0, -1, 0), life: 3, grow: 0.3 });
         k.fx.mist(p, 0.5, 1, { size: 0.8, speed: 1, life: 1 });
       }
-      pl.avatar.setLocomotion('run', 3);
+      pl.avatar.setLocomotion('crouch', 0);
       return true;
     }
     if (inp.pressed('jump') && grounded) { v.y = pl.locomotion.jumpSpeed * (mode === 'skate' ? 1.25 : 1); air = 1; k.s.rampArm = ramp; if (mode === 'walk') { setMode(''); pl.onGround = false; return false; } }
@@ -218,11 +221,11 @@ function movement(k: Kit, f: Frost) {
     if (mode === 'skate') {
       if (dt > 0 && moved < speed * dt * 0.3) speed *= 0.9;
       if (pl.onGround && (trail -= moved) <= 0) {
-        trail = 2.2; k.fx.decal(pos, 1.3, { kind: overWater ? 'sheet' : 'glaze', along: heading, stretch: 2, grow: 0.25, life: 6 });
+        trail = 2.6; k.fx.decal(pos, 1.1, { kind: overWater ? 'sheet' : 'glaze', along: heading, stretch: 2, grow: 0.25, life: 6, opacity: 0.8 });
         if (overWater) f.surface(pos.clone().addScaledVector(heading, 4), 5, 10);
         k.fx.glints(pos, 4, 3, heading.clone().negate());
       }
-      pl.avatar.setLocomotion(pl.onGround ? 'run' : 'jump', pl.onGround ? 2.5 : speed);
+      pl.avatar.setLocomotion(pl.onGround ? 'crouch' : 'jump', pl.onGround ? 0 : speed);
     } else pl.avatar.setLocomotion(moved / Math.max(dt, 1e-3) > 0.5 ? 'run' : 'idle', moved / Math.max(dt, 1e-3));
     return true;
   } });
@@ -253,28 +256,33 @@ const rime: Tal[] = [
     }, 'before');
     k.move('block', 'throw', (e) => {
       const b = e.prop as (Prop & { __iceDrop?: () => void }) | undefined; if (!b?.__iceDrop) return;
-      k.trackProp(b, (p) => { b.__iceDrop!(); E.impact(k.fx, p, 2.5); for (const t of k.aoe(p, 5, 22, { id: 'ice.block', kb: 6, destr: 15 })) f.add(t, 2.5); f.surface(p, 4, 8); k.fx.sound('ice.shatter', p); });
+      let done = false; const burst = (q: Vec3) => { if (done) return; done = true; f.thrown.delete(b); const p = q.clone(); b.__iceDrop!(); E.impact(k.fx, p, 2.5); for (const t of k.aoe(p, 5, 22, { id: 'ice.block', kb: 6, destr: 15 })) f.add(t, 2.5); f.surface(p, 4, 8); k.fx.sound('ice.shatter', p); };
+      f.thrown.set(b, burst); k.trackProp(b, burst);
     });
   }),
   T('hammer', 2, 'Glacier Hammer', 'melee', 'Your combo finisher forms a hammer of ice that smashes the ground and sends a short ridge of spikes forward.', (k, f) => {
     k.move('hammer', 'finisher', (e) => { k.log('hammer'); const d = flat(e.dir); f.ridge(k.ground(k.pos), d, k.L(8, 16), 0.8, k.L(1.8, 3.5), 14, { id: 'ice.hammer', life: 1.8 }); k.fx.shake(0.3); });
   }, { req: ['breaker'] }),
   T('thorns', 3, 'Splinter Guard', 'defense', 'When your frost shield breaks or you take a heavy hit, jagged ice bursts outward from your body and throws attackers back.', (k, f) => {
-    k.onHurt((_, __, dealt) => { if ((dealt > k.p.maxHealth * 0.06 || !k.p.statuses.has('shield')) && k.cd('thorns', 6)) { k.log('thorns'); E.nova(k.fx, k.pos, 6, { spikes: 8, h: 1.6, life: 1.2, end: 'shatter' }); for (const e of k.aoe(k.pos, 6, 16, { kb: 12, up: 4, id: 'ice.thorns' })) f.add(e, 2); k.fx.sound('ice.shatter', k.pos); } });
+    k.onHurt((src, _, dealt) => { if (src && (dealt > k.p.maxHealth * 0.06 || !k.p.statuses.has('shield')) && k.cd('thorns', 6)) { k.log('thorns'); E.nova(k.fx, k.pos, 6, { spikes: 8, h: 1.6, life: 1.2, end: 'shatter' }); for (const e of k.aoe(k.pos, 6, 16, { kb: 12, up: 4, id: 'ice.thorns' })) f.add(e, 2); k.fx.sound('ice.shatter', k.pos); } });
   }, { req: ['skin'] }),
   T('hurl', 3, 'Cold Storage', 'throw', 'You can grab frozen enemies. Throwing one shatters it on impact and freezes the enemies around it.', (k, f) => {
     k.mod('hurl', { stats: (s) => { s.canGrabEnemies = true; s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 600); } });
     k.move('hurl', 'grab', (e) => { const t = e.targets[0]; if (t && !e.prop) { k.log('hurl'); f.freeze(t, 4); } });
+    let flying: Entity | null = null;
+    const land = (t: Entity) => { if (flying !== t) return; flying = null;
+      const p = t.position.clone(); E.nova(k.fx, p, 6, { spikes: 6, h: 1.5, life: 1.5 }); k.hit(t, 30, { id: 'ice.hurl' });
+      for (const o of k.aoe(p, 6, 18, { id: 'ice.hurl', destr: 15 })) if (o !== t) f.freeze(o); k.fx.sound('ice.shatter', p); };
+    k.onAny('kit:throwImpact', (e) => { if (e?.entity) land(e.entity); });
     k.move('hurl', 'throw', (e) => {
-      const t = e.targets[0]; if (e.prop || !t) return; k.log('hurl');
-      k.run((_, s) => { if (s < 0.25) return; if (t.position.y - k.floor(t.position.x, t.position.z, t.position.y + 1) < 0.4 || s > 1.5) {
-        const p = t.position.clone(); E.nova(k.fx, p, 6, { spikes: 6, h: 1.5, life: 1.5 }); k.hit(t, 30, { id: 'ice.hurl' });
-        for (const o of k.aoe(p, 6, 18, { id: 'ice.hurl', destr: 15 })) if (o !== t) f.freeze(o); k.fx.sound('ice.shatter', p); return false; } });
+      const t = e.targets[0]; if (e.prop || !t) return; k.log('hurl'); flying = t;
+      k.run((_, s) => { if (flying !== t) return false; if (s < 0.4) return; if (t.position.y - k.floor(t.position.x, t.position.z, t.position.y + 1) < 0.3 || s > 2.5) { land(t); return false; } });
     });
   }, { req: ['block'] }),
   T('stasis', 4, 'Cryostasis', 'defense', 'A blow that would drop you below a quarter health seals you in a cocoon of ice. You heal inside, untouchable, then burst out. Once a minute.', (k, f) => {
     k.guard((i) => {
       if (k.s.cocoon) return null;
+      if (!(i.amount > 0)) return i;
       if (k.p.health - i.amount > k.p.maxHealth * 0.25 || !k.cd('stasis', 60)) return i;
       k.log('stasis'); const g = (k.s.cocoon = k.own(E.encase(k.fx, k.pos, 0.7, 2, 3)));
       k.status(k.p, 'root', 2.5, 1); k.every(0.25, 2.5, () => k.heal(0.04));
@@ -294,8 +302,8 @@ const rime: Tal[] = [
     const end = () => { if (!arm) return; arm.stop(); arm = null; k.p.avatar.setScale(1); };
     k.cleanup(end); k.hook('frozen', gain); k.hook('shattered', gain);
     k.run(() => { if (arm && k.now > until) end(); });
-    k.guard((i) => (arm ? { ...i, amount: i.amount * 0.5, knockback: undefined } : i));
-    k.melee('colossus', (e) => { if (arm && k.cd('col', 0.4)) f.erupt(e.targets[0]?.position ?? k.pos.clone().addScaledVector(flat(e.dir), 3), 4, 20, { life: 1.5, n: 3 }); });
+    k.guard((i) => (arm ? { ...i, amount: i.amount * 0.5, knockback: i.knockback?.clone().multiplyScalar(0.1) } : i));
+    k.melee('colossus', (e) => { if (arm && k.cd('col', 0.6)) f.erupt(e.targets[0]?.position ?? k.pos.clone().addScaledVector(flat(e.dir), 3), 4, 12, { life: 1.5, n: 3 }); });
   }, { cap: true, req: ['cleaver'] }),
 ];
 
@@ -328,13 +336,17 @@ const lance: Tal[] = [
     const chain = (e: Entity, depth: number) => { if (!f.shatter(e, 24, 5) || depth > 4) return; for (const o of k.foes(e.position, 9)) if (f.frozen(o)) k.after(0.15, () => chain(o, depth + 1)); };
     k.hook('lanceHit', (_: Vec3, e: Entity | null) => { if (e && f.frozen(e)) { k.log('cascade'); chain(e, 0); } });
   }, { req: ['creep'] }),
-  T('crown', 6, 'Winter Crown', '.lance', 'Six great lances of ice grow in the air behind you. Each Frost Lance you throw looses one of them at a different enemy, freezing it on impact.', (k, f) => {
-    const slots: (Ice | null)[] = Array(6).fill(null); let regrow = 0;
-    const at = (i: number, out: Vec3) => { const a = (i / 5 - 0.5) * 2.6; return out.set(Math.sin(a) * 1.8, 1.6 + Math.cos(a) * 1.3, 0.9).applyAxisAngle(UP, k.p.yaw).add(k.pos); };
-    k.run((dt) => { regrow -= dt; slots.forEach((s, i) => { if (!s && regrow <= 0) { slots[i] = s = k.fx.ice('lance', at(i, V()), 1.1, { life: Infinity, grow: 0.5 }); regrow = 0.7; } if (s) { at(i, s.pos); s.quat.setFromUnitVectors(UP, k.fwd().setY(0.5).normalize()); } }); });
+  T('crown', 6, 'Winter Crown', '.lance', 'In combat, six lances of ice grow in an arc above your shoulders. Each Frost Lance you throw looses one of them at a different enemy, freezing it on impact.', (k, f) => {
+    const slots: (Ice | null)[] = Array(6).fill(null); let regrow = 0, awake = -1;
+    const at = (i: number, out: Vec3) => { const a = ((i % 2 ? 1 : -1) * (0.35 + (i >> 1) * 0.5)); return out.set(Math.sin(a) * 1.3, 1.9 + Math.cos(a) * 0.9, 0.5).applyAxisAngle(UP, k.p.yaw).add(k.pos); };
+    k.every(1, Infinity, () => { if (k.foes(k.pos, 40).length) awake = k.now + 6; });
+    k.run((dt) => { regrow -= dt; const on = k.now < awake; slots.forEach((s, i) => {
+      if (!on) { if (s) { s.stop(0.5); slots[i] = null; } return; }
+      if (!s && regrow <= 0) { slots[i] = s = k.fx.ice('lance', at(i, V()), 0.6, { life: Infinity, grow: 0.5 }); regrow = 0.5; }
+      if (s) { at(i, s.pos); s.quat.setFromUnitVectors(UP, k.fwd().setY(0.6).normalize()); } }); });
     k.cleanup(() => slots.forEach((s) => s?.stop(0.2)));
     const loose = () => { const i = slots.findIndex((s) => s); if (i < 0) return; const t = k.near(k.aim(80).point, 25, 6).filter((e) => !f.frozen(e)); const e = t[i % Math.max(1, t.length)]; if (!e) return;
-      const s = slots[i]!; slots[i] = null; s.alive = false; regrow = Math.max(regrow, 1.2); k.log('crown'); f.lance(s.pos, k.chest(e), 18, { size: 1.1, target: e, freeze: true, proc: true, splash: 3 }); };
+      const s = slots[i]!; slots[i] = null; s.alive = false; regrow = Math.max(regrow, 1.2); k.log('crown'); f.lance(s.pos, k.chest(e), 18, { size: 0.9, target: e, freeze: true, proc: true, splash: 3 }); };
     k.hook('lanceHit', loose);
   }, { cap: true, req: ['rebound'] }),
 ];
@@ -359,7 +371,7 @@ const glacier: Tal[] = [
   }, { req: ['rampart'] }),
   T('heave', 3, 'Frost Heave', '.surge', 'Water in walls and pavement freezes and expands. Glacial Surge and your eruptions crack structures apart, and frozen props burst.', (k, f) => {
     k.hook('surgeEnd', (p: Vec3) => { k.log('heave'); for (let i = 0; i < 4; i++) k.after(0.3 + i * 0.25, () => { const q = p.clone().add(V(rnd(-6, 6), 0, rnd(-6, 6))); f.erupt(q, k.L(2.5, 6), 12, { destr: k.L(25, 60), life: 2.5 }); });
-      for (const pr of k.ctx.props.query(p, 12)) if (pr.kind !== 'ice' && !pr.held) { pr.damage(k.info(60)); E.impact(k.fx, pr.position, 2); } });
+      for (const pr of k.ctx.props.query(p, 12).slice(0, 8)) if (pr.kind !== 'ice' && !pr.held) { pr.damage(k.info(60)); E.impact(k.fx, pr.position, 2); } });
   }, { req: ['fork'] }),
   T('impale', 3, 'Impaler', '.surge', 'Enemies thrown up by Glacial Surge come down on a bed of fresh spikes.', (k, f) => {
     let n = 0; k.hook('surge', () => (n = 0));
@@ -380,7 +392,7 @@ const glacier: Tal[] = [
       for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.28, d = V(Math.cos(a), 0, Math.sin(a)); g.pieces.push(k.fx.ice(i % 2 ? 'crag' : 'slab', k.ground(c.clone().addScaledVector(d, rnd(9, 15))), rnd(10, 20), { grow: 1, delay: 0.2 + i * 0.08, life: 9, dir: d.multiplyScalar(0.4).setY(1) })); }
       k.fx.shake(0.9, 1.5); k.fx.sound('collapse', c, 1, 0.6); k.fx.groundFog(c, 30, 40, { size: 8, life: 4 });
       for (const e of k.aoe(c, 22, 60, { up: 18, kb: 12, destr: 90, id: 'ice.iceage', tags: ['ultimate', 'aoe'] })) f.freeze(e, 4);
-      f.surface(c, 35, 16, { walls: true }); k.own(E.linger(k.fx, c, 25, 7, 14));
+      f.surface(c, 35, 16, { walls: true }); k.ctx.events.emitAny('ground:cut', { id: 'ice.iceage', x: c.x, z: c.z, r: 14, duration: 30 }); k.own(E.linger(k.fx, c, 25, 7, 14));
       k.every(1, 6, () => { for (const e of k.dot(c, 35, 6)) f.add(e, 1.5); }, false);
       k.after(7, () => { g.shatter(1.5); k.fx.shards(c.clone().setY(c.y + 12), 40, 22, 1.6, { kind: 'chunk', spread: 8, floor: c.y, life: 3 }); E.nova(k.fx, c, 30, {}); k.aoe(c, 32, 50, { kb: 16, up: 6, destr: 70, id: 'ice.iceage' }); k.fx.shake(0.8, 0.8); k.fx.sound('ice.shatter', c, 1, 0.5); });
     });
@@ -413,11 +425,11 @@ const drift: Tal[] = [
   T('comet', 3, 'Hailfall Landing', 'jump', 'Attacking in midair or landing from a height drives you down inside a mass of ice that blasts the ground into a frozen crater. You take no fall damage.', (k, f) => {
     k.p.locomotion.noFallDamage = true;
     const slam = (pw: number) => { if (!k.cd('comet', 1)) return; k.log('comet'); const r = 5 + pw * 7; E.nova(k.fx, k.pos, r, { spikes: 8 + Math.round(pw * 6), h: 1.5 + pw * 2.5, life: 2.5 });
-      for (const e of k.aoe(k.pos, r, 15 + pw * 25, { kb: 10, up: 6, destr: 10 + pw * 35, id: 'ice.comet' })) f.add(e, 2.5); f.surface(k.pos, r, 8); k.fx.shake(0.3 + pw * 0.4); k.fx.sound('ice.burst', k.pos); };
-    k.move('comet', 'land', (e) => { const sp = (e as any).speed ?? (e.step ? 30 : 0); if (sp > 16 || k.s.diving) { slam(Math.min(1, sp / 40 + (k.s.diving ? 0.5 : 0))); k.s.diving = false; } });
-    k.move('comet', 'airAttack', (e) => { const g = k.ground(k.pos), h = k.pos.y - g.y; if (e.step === 1 || h < 1) { slam(0.4); return; } if (h < 2.5) return;
-      k.s.diving = true; const to = k.ground(k.pos.clone().addScaledVector(k.fwd(), Math.min(10, h)));
-      k.dash(to, Math.max(0.15, h / 50), () => { k.s.diving = false; slam(Math.min(1, 0.3 + h / 30)); }, (p) => k.fx.mist(p, 0.5, 2, { size: 1, life: 0.8 })); });
+      for (const e of k.aoe(k.pos, r, 15 + pw * 25, { kb: 10, up: 6, destr: 10 + pw * 35, id: 'ice.comet' })) f.add(e, 2.5); f.surface(k.pos, r, 8); k.fx.shake(0.3 + pw * 0.4); if (pw > 0.5) k.ctx.events.emitAny('ground:cut', { id: 'ice.comet' + (cutN++ % 4), x: k.pos.x, z: k.pos.z, r: r * 0.4, duration: 20 }); k.fx.sound('ice.burst', k.pos); };
+    k.move('comet', 'land', (e) => { const sp = (e as any).speed ?? (e.step ? 30 : 0); if (sp > 18) slam(Math.min(1, (sp - 14) / 30)); });
+    k.move('comet', 'airAttack', (e) => { const g = k.ground(k.pos), h = k.pos.y - g.y; if (e.step === 1 && h < 1.5) { slam(0.6); return; } if (h < 3) return;
+      const to = k.ground(k.pos.clone().addScaledVector(k.fwd(), Math.min(10, h)));
+      k.dash(to, Math.max(0.15, h / 50), () => slam(Math.min(1, 0.3 + h / 30)), (p) => k.fx.mist(p, 0.5, 2, { size: 1, life: 0.8 })); });
   }, { req: ['pillar'] }),
   T('skyway', 4, 'Skyway', 'jump', 'Hold jump while skating off the ground to grow a bridge of ice through the air. Look up or down to climb or descend.', undefined, { req: ['floe'] }),
   T('whiteout', 4, 'Whiteout', '', 'Unlocks Whiteout: a blizzard that freezes everything inside and then shatters it.', undefined, { grants: 'whiteout', icon: I.storm, req: ['crosswind'] }),
@@ -437,9 +449,7 @@ const tree = buildTree('ice', [
 
 function install(k: Kit) {
   const f = new Frost(k);
-  k.p.avatar.setAura('ice', 0xbcd4e0, 0.2 + k.m * 0.6);
-  k.cleanup(() => k.p.avatar.setAura(null, 0, 0));
-  // walls stop attacks crossing them
+    // walls stop attacks crossing them
   k.guard((i) => {
     const src = i.source; if (!src || !k.s.walls?.length) return i;
     for (const W of k.s.walls as Wall[]) {

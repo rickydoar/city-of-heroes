@@ -7,7 +7,7 @@ import { V, UP, rnd, type Ice } from './vfx/fx';
 /** Synergies share the ice power's freezing state when it is installed. */
 function kitFor(rt: PowerRuntime): Kit {
   if (rt.state.synKit) return rt.state.synKit;
-  const k = new Kit(rt, 'ice'); rt.state.synKit = k; k.m = Math.max(0.5, rt.mastery);
+  const k = new Kit(rt, 'ice'); rt.state.synKit = k; k.m = Math.min(1, 0.4 + rt.mastery * 0.8);
   const host = rt.ctx.powers?.runtime?.('ice')?.state.kit as Kit | undefined;
   if (host?.s.frost) k.s.frost = host.s.frost; else frostOf(k);
   return k;
@@ -18,7 +18,7 @@ const flat = (v: Vec3) => { const d = V(v.x, 0, v.z); return d.lengthSq() < 1e-6
 function syn(id: string, name: string, other: PowerId, desc: string, ic: string, a: Omit<Ab, 'id' | 'name' | 'desc' | 'icon'>, passive?: (k: Kit) => void): SynergyDef {
   return { id: `syn.${id}`, name, description: desc, powers: ['ice', other], icon: icon(ic), ability: ability('synergy', { id, name, desc, icon: ic, slot: 'synergy1', ...a, ensure: kitFor }), install: (rt) => { const k = kitFor(rt); passive?.(k); } };
 }
-const VOLT = 0xa8c8ff;
+const VOLT = 0x5c9cff;
 function zap(k: Kit, a: Vec3, b: Vec3, w = 0.3) { k.fx.arc(a, b, { w, color: VOLT, life: 0.3 }); k.fx.arc(a, b, { w: w * 0.5, color: VOLT, life: 0.2, jag: 0.2 }); }
 
 const superconductor = syn('superconductor', 'Superconductor', 'lightning',
@@ -38,9 +38,9 @@ const superconductor = syn('superconductor', 'Superconductor', 'lightning',
       pylons.forEach((p, j) => (p.glow = 0.8 + ((i + j) % 3) * 0.6));
       if (L) L.intensity = 2 + Math.random() * 2;
       if (i % 2) return;
-      k.fx.sound('electric.zap', c, 0.6);
+      k.fx.sound('lightning.zap', c, 0.6);
       for (const e of k.near(c, r + 2, 10)) { const top = tops[Math.floor(Math.random() * n)]; zap(k, top, k.chest(e), 0.25);
-        k.hit(e, 6, { type: 'electric', id: 'syn.superconductor', tags: ['aoe'] }); k.status(e, 'shock', 0.6, 1); f.add(e, 0.8);
+        k.hit(e, 6, { type: 'electric', id: 'syn.superconductor', tags: ['aoe'] }); k.status(e, 'shock', 0.6, 1); if (!k.heavy(e)) k.status(e, 'stun', 0.3, 1); f.add(e, 0.8);
         if (!k.heavy(e) && e.position.distanceTo(c) > r * 0.7) e.applyImpulse(flat(V().subVectors(c, e.position)).multiplyScalar(8)); }
     });
     k.after(dur, () => { g.shatter(1.5); for (const t of tops) { zap(k, t, c.clone().setY(c.y + 2), 0.6); k.fx.glow(t, VOLT, 3, 14, 0.4); }
@@ -56,14 +56,14 @@ const permafrost = syn('permafrost', 'Permafrost', 'earth',
   'M2 18h20M4 18l3-8 4 3 3-9 3 8 3 6M6 21h12M12 13v5',
   { cd: 35, cost: 55, range: 50, anim: 'slam', cast: (k) => {
     const f = F(k), c = k.aimGround(45), R = k.L(16, 26), g = k.own(E.group());
-    k.fx.shake(0.8, 2); k.fx.sound('collapse', c, 1, 0.7); k.fx.sound('ice.burst', c, 1, 0.5);
+    k.fx.shake(0.8, 2); k.fx.sound('earth.quake', c, 1, 0.7); k.fx.sound('ice.burst', c, 1, 0.5);
     g.decals.push(k.fx.decal(c, R * 1.2, { kind: 'glaze', dirt: 0.8, grow: 1.5, life: 12 }));
-    f.erupt(c, 12, 40, { g, dirt: 0.6, life: 7, up: 14, destr: 60, id: 'syn.permafrost', n: 5 });
+    f.erupt(c, 12, 40, { g, dirt: 0.45, life: 7, up: 14, destr: 60, id: 'syn.permafrost', n: 5 });
     for (let ring = 1; ring <= 3; ring++) k.after(ring * 0.4, () => {
       const rr = (R * ring) / 3.2, n = 6 + ring * 4;
       for (let i = 0; i < n; i++) { const a = (i / n) * 6.283 + ring, d = V(Math.cos(a), 0, Math.sin(a)), p = k.ground(c.clone().addScaledVector(d, rr * rnd(0.9, 1.1)));
-        g.pieces.push(k.fx.ice(i % 3 ? 'slab' : 'block', p, rnd(3, 6) * (1.3 - ring * 0.2), { dirt: 0.65, life: 7, dir: d.clone().multiplyScalar(0.5).setY(1), grow: 0.35, delay: rnd(0, 0.15) }));
-        if (i % 3 === 0) { k.ctx.destruction.debris(p, 'dirt', 10, 10); k.fx.mist(p, 2, 2, { kind: 'dust', size: 3, tint: [0.6, 0.55, 0.5], speed: 3 }); } }
+        g.pieces.push(k.fx.ice(i % 3 ? 'slab' : 'block', p, rnd(3, 6) * (1.3 - ring * 0.2), { dirt: 0.5, life: 7, dir: d.clone().multiplyScalar(0.5).setY(1), grow: 0.35, delay: rnd(0, 0.15) }));
+        if (i % 4 === 0) { k.ctx.destruction.debris(p, 'dirt', 6, 7); k.fx.mist(p, 2, 2, { kind: 'dust', size: 3, tint: [0.6, 0.55, 0.5], speed: 3 }); } }
       for (const e of k.aoe(c, rr + 3, 22, { type: 'physical', id: 'syn.permafrost', up: 8, destr: 45 })) { f.root(e, 4); f.add(e, 2); }
     });
     f.surface(c, R, 12, { walls: true });
@@ -94,7 +94,7 @@ const zeroDash = syn('absoluteZeroDash', 'Absolute Zero Dash', 'speed',
       const n = Math.min(14, Math.ceil(len / 1.5));
       for (let j = 0; j < n; j++) { const p = k.ground(from.clone().lerp(to, j / n)); const sg = j % 2 ? 1 : -1;
         k.fx.ice(j % 3 ? 'splinter' : 'blade', p.add(V(-d.z * sg, 0, d.x * sg)), rnd(0.8, 2), { dir: V(d.x - d.z * sg * 0.5, 1, d.z + d.x * sg * 0.5), life: 1.2 + (stops.length - i) * 0.12, end: 'shatter', delay: (j / n) * 0.1, clarity: 0.9 });
-        k.fx.mist(p.clone().setY(p.y + 1), 0.3, 1, { size: 1, speed: 0.5, life: 1.4 }); }
+        if (j % 3 === 0) k.fx.mist(p.clone().setY(p.y + 1), 0.3, 1.5, { kind: 'wisp', size: 1, speed: 0.5, life: 1.2, alpha: 0.3 }); }
       k.fx.decal(from.clone().lerp(to, 0.5), 1.6, { kind: 'glaze', along: d, stretch: Math.max(1, len / 3), grow: 0.12, life: 6 });
       k.dash(to, 0.1, () => { const e = list[i]; if (e) { k.hit(e, 20, { type: 'kinetic', id: 'syn.absoluteZeroDash', tags: ['melee'] }); f.freeze(e, 4); } k.impact(to, 3, 12, d); k.after(0.03, () => step(i + 1)); });
     };
@@ -108,17 +108,17 @@ const avalanche = syn('avalancheFist', 'Avalanche Fist', 'strength',
     const f = F(k), from = k.ground(k.pos), d = flat(k.aimDir()), side = V(-d.z, 0, d.x), len = k.L(40, 70);
     const fist = k.fx.ice('chunk', k.sock('handR'), 1.2, { life: 0.3, end: 'shatter' }); k.run(() => { if (!fist.alive) return false; k.p.avatar.socketWorld('handR', fist.pos); });
     k.after(0.3, () => {
-      E.nova(k.fx, from, 8, { spikes: 8, h: 2 }); k.impact(from, 8, 40); k.fx.shake(0.9, 1.5); k.fx.sound('collapse', from); k.fx.sfx?.hitStop(0.08);
+      E.nova(k.fx, from, 8, { spikes: 8, h: 2 }); k.impact(from, 6, 25); k.fx.shake(0.9, 1.5); k.fx.sound('collapse', from); k.fx.sfx?.hitStop(0.08);
       const hit = new Set<Entity>(); const rocks: { c: Ice; o: number; s: number; z: number }[] = [];
-      for (let i = 0; i < 16; i++) { const s = rnd(0.8, 2.6); rocks.push({ c: k.fx.ice('chunk', from, s, { life: 4, frost: 0.6 }), o: rnd(-1, 1), s, z: rnd(-4, 2) }); }
+      for (let i = 0; i < 26; i++) { const s = rnd(0.7, 2.8); rocks.push({ c: k.fx.ice('chunk', from, s, { life: 4, frost: 0.6 }), o: rnd(-1, 1), s, z: rnd(-4, 2) }); }
       k.run((dt, t) => {
         const u = t / 2.2, w = 5 + u * 10, c = from.clone().addScaledVector(d, 3 + u * len);
         if (u >= 1) { rocks.forEach((r, i) => (i % 3 ? (r.c.alive = false) : r.c.shatter())); return false; }
         for (const r of rocks) { r.c.pos.copy(c).addScaledVector(side, r.o * w).addScaledVector(d, r.z); r.c.pos.y = k.floor(r.c.pos.x, r.c.pos.z, c.y + 4) + r.s * 0.6 + Math.abs(Math.sin(t * 7 + r.o * 9)) * 1.5; r.c.quat.setFromAxisAngle(side, -t * 6 + r.o * 5); }
         const g = k.ground(c);
-        for (let i = 0; i < 2; i++) k.fx.mist(g.clone().addScaledVector(side, rnd(-w, w)).setY(g.y + 2), 2, 2, { size: 4.5, speed: 14, dir: d, life: 1.8, alpha: 0.5 });
+        k.fx.mist(g.clone().addScaledVector(side, rnd(-w, w)).setY(g.y + 1.5), 2, 70 * dt, { size: 4.5, speed: 14, dir: d, life: 1.6, alpha: 0.45 });
         if (k.cd('ava', 0.1)) { k.fx.shards(g.clone().setY(g.y + 1), 10, 14, 0.3, { dir: d, spread: w * 0.6 }); k.fx.decal(g, w, { kind: 'snow', grow: 0.3, life: 10 }); }
-        if (k.cd('avaD', 0.3)) { k.impact(g, w, 45); for (const p of k.ctx.props.query(g, w, 5000)) if (!p.held) p.launch(d.clone().multiplyScalar(22).setY(8), k.p, k.info(20)); }
+        if (k.cd('avaD', 0.6)) { k.impact(g, w * 0.7, 30); for (const p of k.ctx.props.query(g, w, 5000).slice(0, 6)) if (!p.held) p.launch(d.clone().multiplyScalar(22).setY(8), k.p, k.info(20)); }
         for (const e of k.foes(g, w)) { if (!k.heavy(e)) e.applyImpulse(d.clone().multiplyScalar(60 * dt * 3).setY(2)); if (!hit.has(e)) { hit.add(e); k.hit(e, 60, { type: 'physical', id: 'syn.avalancheFist', tags: ['ultimate', 'aoe'], kb: 20, up: 8, from }); k.after(0.8, () => f.freeze(e, 3)); } }
       });
     });

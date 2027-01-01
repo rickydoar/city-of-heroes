@@ -59,7 +59,7 @@ export function ridge(fx: Fx, from: Vec3, dir: Vec3, len: number, h0: number, h1
       const q = p.clone().addScaledVector(side, sg * w * rnd(0.8, 1.5));
       g.pieces.push(fx.ice(pick(['slab', 'splinter', 'blade']), q, h * rnd(0.35, 0.6), { life, delay: delay + 0.05, end: o.end, dirt: o.dirt, glow: o.glow, dir: tilt(side.x * sg + d.x * 0.6, side.z * sg + d.z * 0.6, 0.7) }));
     }
-    if (i % 2 === 0) g.decals.push(fx.decal(p, 1 + h * 0.7, { life: life + 3, delay, grow: 0.5, along: d, stretch: 1.5, glow: o.glow ? o.glow * 0.5 : 0, dirt: o.dirt }));
+    if (i % 3 === 0) g.decals.push(fx.decal(p, 1 + h * 0.6, { life: life + 3, delay, grow: 0.5, along: d, stretch: 1.5, glow: o.glow ? o.glow * 0.5 : 0, dirt: o.dirt }));
     const idx = i;
     fx.after(delay, () => {
       o.onStep?.(p, k);
@@ -85,7 +85,7 @@ export function nova(fx: Fx, p: Vec3, r: number, o: { spikes?: number; h?: numbe
   const g = o.g ?? group(); const c = onFloor(fx, p.clone());
   g.decals.push(fx.decal(c, r * 1.15, { grow: 0.5 + r * 0.03, life: (o.life ?? 5) + 4, kind: o.kind, glow: o.glow, dirt: o.dirt }));
   if (r > 8) for (let i = 0; i < 5; i++) { const a = i * 1.257 + rnd(); g.decals.push(fx.decal(onFloor(fx, V(c.x + Math.cos(a) * r * 0.6, c.y, c.z + Math.sin(a) * r * 0.6)), r * 0.6, { grow: 0.8, delay: 0.15, life: (o.life ?? 5) + 4, dirt: o.dirt })); }
-  fx.groundFog(c, r, 12 + r * 1.5, { speed: r * 2.2, alpha: 0.38, size: Math.min(7, 0.8 + r * 0.22) });
+  fx.groundFog(c, r, 8 + r, { speed: r * 2.2, alpha: 0.3, size: Math.min(7, 0.8 + r * 0.22) });
   fx.mist(V(c.x, c.y + 1, c.z), r * 0.3, 4 + r * 0.6, { size: Math.min(6, 1 + r * 0.25), speed: r * 0.8, alpha: 0.3 });
   fx.shards(V(c.x, c.y + 0.5, c.z), 14 + r * 3, 5 + r * 1.1, 0.06 + r * 0.012, { floor: c.y, spread: 0.5 });
   const n = o.spikes ?? 0, h = o.h ?? 1 + r * 0.2;
@@ -113,7 +113,7 @@ export function bolt(fx: Fx, p: Vec3, dir: Vec3, size = 0.5, o: IceOpts & { kind
     let n = 0;
     while (acc > stepL && n++ < 6) {
       acc -= stepL; const t = Math.random(); const x = lerp(last.x, c.pos.x, t), y = lerp(last.y, c.pos.y, t), z = lerp(last.z, c.pos.z, t);
-      if (Math.random() < fx.scale) fx.emit({ kind: n % 2 ? 'wisp' : 'vapor', x, y, z, vx: rnd(-0.4, 0.4) - d.x, vy: rnd(-0.3, 0.3) - d.y, vz: rnd(-0.4, 0.4) - d.z, life: rnd(0.5, 1.0), size: size * 0.35, size1: size * 1.5, alpha: 0.3, drag: 2, grav: 0.4 });
+      if (Math.random() < fx.scale) fx.emit({ kind: n % 2 ? 'wisp' : 'vapor', x, y, z, vx: rnd(-0.4, 0.4) - d.x, vy: rnd(-0.3, 0.3) - d.y, vz: rnd(-0.4, 0.4) - d.z, life: rnd(0.5, 1.0), size: size * 0.35, size1: size * 1.5, alpha: 0.22, drag: 2, grav: 0.4 });
       fx.emit({ kind: Math.random() < 0.5 ? 'glint' : 'flake', x: x + rnd(-0.2, 0.2) * size, y: y + rnd(-0.2, 0.2) * size, z: z + rnd(-0.2, 0.2) * size, vx: rnd(-1, 1), vy: rnd(-1, 1), vz: rnd(-1, 1), life: rnd(0.3, 0.8), size: 0.02 + size * 0.02, size1: 0.01, alpha: 1, grav: 3 });
     }
     acc = Math.min(acc, stepL); last.copy(c.pos);
@@ -123,11 +123,11 @@ export function bolt(fx: Fx, p: Vec3, dir: Vec3, size = 0.5, o: IceOpts & { kind
 
 /** Sustained jet of freezing wind. Call `blow` every frame. */
 export function jet(fx: Fx, from: Vec3, dir: Vec3, range: number, spread: number, dt: number, power = 1) {
-  const sp = range * 2.2; const n = fx.n(70 * dt * (0.7 + power * 0.5)); const fl = fx.floorAt(from);
+  const sp = range * 2.2; const n = fx.n(45 * dt * (0.7 + power * 0.4)); const fl = fx.floorAt(from);
   for (let i = 0; i < n; i++) {
     const v = randDir().multiplyScalar(spread).add(dir).normalize().multiplyScalar(sp * rnd(0.7, 1.2));
     const o = rnd(0, dt);
-    fx.emit({ kind: i % 2 ? 'wisp' : 'vapor', x: from.x + v.x * o, y: from.y + v.y * o, z: from.z + v.z * o, vx: v.x, vy: v.y, vz: v.z, life: rnd(0.7, 1.2), size: 0.15 + power * 0.1, size1: range * spread * rnd(0.7, 1.3) + 0.4, alpha: 0.32, drag: 2.2, floor: fl, turb: 4 });
+    fx.emit({ kind: i % 3 ? 'wisp' : 'vapor', x: from.x + v.x * o, y: from.y + v.y * o, z: from.z + v.z * o, vx: v.x, vy: v.y, vz: v.z, life: rnd(0.7, 1.2), size: 0.15 + power * 0.1, size1: Math.min(5, range * spread * rnd(0.4, 0.8)) + 0.4, alpha: 0.2, drag: 2.2, floor: fl, turb: 4 });
   }
   const m = fx.n(160 * dt * (0.6 + power * 0.6)); const col = fx.lit(1.1);
   for (let i = 0; i < m; i++) {
@@ -141,8 +141,9 @@ export function jet(fx: Fx, from: Vec3, dir: Vec3, range: number, spread: number
 export function encase(fx: Fx, p: Vec3, radius: number, height: number, life: number, obj?: THREE.Object3D): Group {
   const g = group(); const h = height * 1.4; const w = Math.max(0.75, (radius * 1.35) / (h * 0.33));
   g.pieces.push(fx.ice('shell', p, h, { sx: w, sz: w, grow: 0.35, life, clarity: 1.6, frost: 0.22, stress: 0.2, thick: 0.6, end: 'shatter' }));
+  for (let i = 0; i < 3; i++) { const a = i * 2.1 + rnd(0, 1), cx = Math.cos(a), cz = Math.sin(a); g.pieces.push(fx.ice(i ? 'slab' : 'splinter', V(p.x + cx * radius * 1.1, p.y, p.z + cz * radius * 1.1), height * rnd(0.5, 0.8), { dir: tilt(cx, cz, 0.35), grow: 0.3, delay: 0.08 * i, life, clarity: 0.9, end: 'shatter' })); }
   g.decals.push(fx.decal(p, radius * 2.5 + 1, { grow: 0.4, life: life + 3 }));
-  fx.mist(V(p.x, p.y + height * 0.5, p.z), radius, 5, { size: height * 0.5, speed: 1.5, alpha: 0.35 });
+  fx.groundFog(p, radius + 1.5, 4, { alpha: 0.25 });
   fx.glints(V(p.x, p.y + height * 0.5, p.z), 16, 3, undefined, radius);
   if (obj) { const c = fx.coat(obj, height, { grow: 0.3, life, max: 0.85, opacity: 0.55 }); const st = g.stop, sh = g.shatter; g.stop = (f) => { c.stop(f); st(f); }; g.shatter = (pw) => { c.stop(0.2); sh(pw); }; }
   return g;
@@ -169,7 +170,7 @@ export function wall(fx: Fx, c: Vec3, dir: Vec3, width: number, h: number, life:
     if (i % 2 === 0) g.pieces.push(fx.ice('splinter', p.clone().addScaledVector(d, h * 0.25), hh * 0.5, { life, delay: 0.1 + Math.abs(t) * 0.3, dir: tilt(d.x, d.z, 0.8), ...o }));
   }
   g.decals.push(fx.decal(c, width * 0.6, { life: life + 3, grow: 0.5 }));
-  fx.groundFog(c, width * 0.5, 10 + width); fx.shards(V(c.x, c.y + 0.5, c.z), 20, 6, 0.1, { spread: width * 0.3, floor: c.y });
+  fx.groundFog(c, width * 0.5, 6 + width * 0.5, { alpha: 0.25 }); fx.shards(V(c.x, c.y + 0.5, c.z), 20, 6, 0.1, { spread: width * 0.3, floor: c.y });
   return g;
 }
 
@@ -194,7 +195,7 @@ export function blizzard(fx: Fx, c: Vec3, r: number, dur: number, o: { follow?: 
   };
   fx.vapor.fields.push(field); fx.bits.fields.push(field);
   const g = group();
-  g.decals.push(fx.decal(center, r * 1.2, { kind: 'snow', grow: dur * 0.6, life: dur + 6, opacity: 0.9 }));
+  g.decals.push(fx.decal(center, r * 1.2, { kind: 'snow', grow: dur * 0.6, life: dur + 6, opacity: 0.8 }));
   const h = { alive: true, center, stop: (f = 1.5) => { if (!h.alive) return; h.alive = false; for (const P of [fx.vapor, fx.bits]) { const i = P.fields.indexOf(field); if (i >= 0) P.fields.splice(i, 1); } g.stop(f * 2); } };
   let acc = 0;
   fx.run((dt, t) => {
@@ -203,16 +204,21 @@ export function blizzard(fx: Fx, c: Vec3, r: number, dur: number, o: { follow?: 
     if (o.follow) center.lerp(o.follow, Math.min(1, dt * 3));
     const env = Math.min(1, t / 1.0, (dur - t) / 1.0 + 0.2);
     const area = Math.min(3, 0.5 + r / 12);
-    const nv = fx.n(dt * 40 * area * env * pw);
+    const nv = fx.n(dt * 22 * area * env * pw);
     for (let i = 0; i < nv; i++) {
       const a = rnd(0, 6.283), d = r * Math.sqrt(rnd(0.05, 1)), cx = Math.cos(a), cz = Math.sin(a), s = Math.min(9, 1.5 + r * 0.22) * rnd(0.7, 1.3);
       const low = i % 3 !== 0;
-      fx.emit({ kind: i % 2 ? 'wisp' : 'vapor', x: center.x + cx * d, y: center.y + (low ? s * 0.4 : rnd(1, H)), z: center.z + cz * d, vx: -cz * 12, vy: rnd(-0.5, 1), vz: cx * 12, life: rnd(1.5, 2.6), size: s * 0.7, size1: s * 1.4, alpha: low ? 0.3 : 0.2, drag: 1.2, floor: center.y });
+      fx.emit({ kind: i % 3 ? 'wisp' : 'vapor', x: center.x + cx * d, y: center.y + (low ? s * 0.4 : rnd(1, H)), z: center.z + cz * d, vx: -cz * 12, vy: rnd(-0.5, 1), vz: cx * 12, life: rnd(1.5, 2.6), size: s * 0.7, size1: s * 1.4, alpha: low ? 0.22 : 0.12, drag: 1.2, floor: center.y });
     }
-    const ns = fx.n(dt * 500 * area * env * pw); const col = fx.lit(1);
+    const ns = fx.n(dt * 900 * area * env * pw); const col = fx.lit(1.4);
     for (let i = 0; i < ns; i++) {
-      const a = rnd(0, 6.283), d = r * Math.sqrt(Math.random()) * 1.1, cx = Math.cos(a), cz = Math.sin(a), st = i % 3 === 0, s = rnd(0.025, 0.06) * (1 + r * 0.03);
-      fx.emit({ kind: st ? 'streak' : 'flake', x: center.x + cx * d, y: center.y + rnd(0, H), z: center.z + cz * d, vx: -cz * 16, vy: -rnd(3, 8), vz: cx * 16, life: rnd(0.8, 1.6), size: st ? s * 0.4 : s, size1: st ? s * 0.4 : s, alpha: st ? 0.45 : 0.95, drag: 0.8, turb: 6, floor: center.y, ...(st ? col : {}) });
+      const a = rnd(0, 6.283), d = r * Math.sqrt(Math.random()) * 1.1, cx = Math.cos(a), cz = Math.sin(a), st = i % 2 === 0, s = rnd(0.04, 0.09) * (1 + r * 0.05);
+      fx.emit({ kind: st ? 'streak' : 'flake', x: center.x + cx * d, y: center.y + Math.pow(Math.random(), 1.8) * H, z: center.z + cz * d, vx: -cz * 16, vy: -rnd(3, 8), vz: cx * 16, life: rnd(0.8, 1.6), size: st ? s * 0.5 : s, size1: st ? s * 0.5 : s, alpha: st ? 0.7 : 1, drag: 0.8, turb: 6, floor: center.y, ...(st ? col : {}) });
+    }
+    // flakes close to the camera sell the storm from inside
+    const cp = fx.ctx.camera.position;
+    if (Math.hypot(cp.x - center.x, cp.z - center.z) < r * 1.2) for (let i = fx.n(dt * 260 * env); i > 0; i--) {
+      const s = rnd(0.02, 0.05); fx.emit({ kind: i % 2 ? 'streak' : 'flake', x: cp.x + rnd(-9, 9), y: cp.y + rnd(-3, 6), z: cp.z + rnd(-9, 9), vx: 10, vy: -5, vz: 6, life: rnd(0.5, 1), size: i % 2 ? s * 0.4 : s, size1: i % 2 ? s * 0.4 : s, alpha: i % 2 ? 0.6 : 0.9, drag: 0.5, ...(i % 2 ? col : {}) });
     }
     // storm ceiling
     acc += dt;
@@ -241,12 +247,12 @@ export function frostWalls(fx: Fx, c: Vec3, r: number, n = 6, life = 10) {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * 6.283 + rnd(-0.3, 0.3); const hit = w.raycast(o, V(Math.cos(a), rnd(-0.05, 0.12), Math.sin(a)).normalize(), r);
     if (!hit || Math.abs(hit.normal.y) > 0.5) continue;
-    let s = Math.min(8, 2 + r * 0.3) * rnd(0.7, 1.2);
+    let s = Math.min(4, 1.5 + r * 0.15) * rnd(0.7, 1.2);
     const side = V(-hit.normal.z, 0, hit.normal.x).normalize(), back = hit.normal.clone().negate();
     // shrink until the patch lies on solid wall
-    const solid = (k: number) => [[1, 0], [-1, 0], [0, 1]].every(([a, b]) => { const q = hit.point.clone().addScaledVector(side, a * k).addScaledVector(UP, b * k).addScaledVector(hit.normal, 1); const h2 = w.raycast(q, back, 2); return !!h2 && h2.normal.dot(hit.normal) > 0.8; });
+    const solid = (k: number) => [[1.5, 0], [-1.5, 0], [0, 1], [1.5, 0.8], [-1.5, 0.8]].every(([a, b]) => { const q = hit.point.clone().addScaledVector(side, a * k).addScaledVector(UP, b * k).addScaledVector(hit.normal, 1); const h2 = w.raycast(q, back, 2); return !!h2 && h2.normal.dot(hit.normal) > 0.8; });
     while (s > 1.2 && !solid(s * 0.7)) s *= 0.6;
-    if (s > 1.2) fx.decal(hit.point, s, { normal: hit.normal, grow: 1.2, delay: (hit.dist / r) * 0.6, life, opacity: 0.6, stretch: 1.5, along: side });
+    if (s > 1.2) fx.decal(hit.point, s, { normal: hit.normal, grow: 1.2, delay: (hit.dist / r) * 0.6, life, opacity: 0.35, stretch: 1.5, along: side });
   }
 }
 
