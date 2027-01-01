@@ -3,6 +3,7 @@ import { ability, branch, center, flat, isBig, isProp, makeK, svg, tree, type K 
 import { v3, rnd, clamp01, easeOut, R, type Fx } from './vfx/core';
 import { SHADOW, DRAIN, smoke, wisps, tether, slash, tendril, impact, implode, distort, feel, sfx, light, floorAt, auraTick, embers, dust, grit } from './vfx/fx';
 import * as S from './shadowFx';
+import { DAY_NIGHT } from '@/render/daytime';
 
 interface Pall { c: Vec3; r: number; until: number }
 interface State {
@@ -568,7 +569,7 @@ const dread = branch('shadow', 'dread', 4, [
       });
     }],
   ],
-  [['dreadPresence', 'Dread Presence', 'Your shadow stretches toward nearby enemies every few seconds and frightens them. At night it reaches further and the fear lasts longer.', (k) => {
+  [['dreadPresence', 'Dread Presence', `Your shadow stretches toward nearby enemies every few seconds and frightens them. ${DAY_NIGHT ? 'At night' : 'During Devouring Night'} it reaches further and the fear lasts longer.`, (k) => {
     k.every(Infinity, 5, () => {
       if (!k.pl.alive) return;
       const night = isNight(k) || st(k).nightUntil > k.now, foes = k.sorted(k.pos, night ? 20 : 14).slice(0, night ? 5 : 3);

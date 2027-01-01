@@ -1,6 +1,7 @@
 import type { Entity, GameContext, GameModule, MissionSystem, Objective, Vec3 } from '@/contracts';
 import { levelXp } from './progression';
 import { clamp, dist2, pointAway, safe } from './util';
+import { DAY_NIGHT } from '@/render/daytime';
 
 /** Minimal stand-in used only when the missions module is absent: a brief origin and endless bounties. */
 export class FallbackMissions implements MissionSystem, GameModule {
@@ -27,7 +28,7 @@ export class FallbackMissions implements MissionSystem, GameModule {
     const ctx = this.ctx;
     ctx.player.avatar.setForm('civilian');
     ctx.player.teleport(ctx.world.startPoint.clone());
-    ctx.events.emit('notify', { text: 'An ordinary evening on the Embarcadero…', kind: 'info' });
+    ctx.events.emit('notify', { text: `An ordinary ${DAY_NIGHT ? 'evening' : 'afternoon'} on the Embarcadero…`, kind: 'info' });
     this.originT = 0;
     return new Promise<void>((r) => { this.originDone = r; });
   }

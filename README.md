@@ -29,7 +29,8 @@ WASD move, mouse look, Shift sprint, Space jump (double-tap to fly with Flight),
 | `?level=40&powers=lightning,fire` | Play with a built loadout |
 | `?level=10&powers=strength&chapter=1&boss` | Start at the first boss |
 | `?quality=low` | Pick `low`, `medium`, `high` or `ultra` |
-| `?time=midday` | Set the time of day |
+| `?daynight` | Turn on the day/night cycle (off by default, so it stays 4 PM; see `DAY_NIGHT_CYCLE` in `src/render/daytime.ts`) |
+| `?daynight&time=midnight` | Set the time of day |
 | `?collapse` | Let buildings and landmarks collapse (off by default, see `BUILDING_COLLAPSE` in `src/destruction/config.ts`) |
 
 More flags are in [src/core/NOTES.md](src/core/NOTES.md), [dev/game/NOTES.md](dev/game/NOTES.md) and [dev/missions/NOTES.md](dev/missions/NOTES.md). Each module documents itself in `dev/<module>/NOTES.md`, and the shared contract is [src/contracts/index.ts](src/contracts/index.ts).

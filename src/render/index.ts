@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Sky } from 'three/addons/objects/Sky.js';
 import type { Quality, RenderSystem, Vec3 } from '@/contracts';
 import { clamp, lerp, smoothstep } from '@/core/util';
+import { DAY_NIGHT, DAYLIGHT_HOUR } from './daytime';
 import { Fx } from './fx';
 import { LightPool } from './lights';
 import { makeNoiseTexture } from './noise';
@@ -20,9 +21,9 @@ export class Renderer implements RenderSystem {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   fx = new Fx();
-  timeOfDay = eveningHour(22);
+  timeOfDay: number;
   /** Game hours per real second. 0 freezes the clock. */
-  daySpeed = 1 / 150;
+  daySpeed: number;
   sunDirection = new THREE.Vector3(0, 1, 0);
   uniforms = {
     time: { value: 0 }, night: { value: 0 }, fogColor: { value: new THREE.Color() },
@@ -87,7 +88,9 @@ export class Renderer implements RenderSystem {
   private sceneFog = new THREE.FogExp2(0xffffff, 0);
   private tmp = new THREE.Color();
 
-  constructor(container: HTMLElement, private camera: THREE.PerspectiveCamera, public quality: Quality) {
+  constructor(container: HTMLElement, private camera: THREE.PerspectiveCamera, public quality: Quality, readonly dayNight = DAY_NIGHT) {
+    this.timeOfDay = dayNight ? eveningHour(22) : DAYLIGHT_HOUR;
+    this.daySpeed = dayNight ? 1 / 150 : 0;
     this.preset = PRESETS[quality];
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: false, stencil: false, depth: false, powerPreference: 'high-performance' }));
     r.setPixelRatio(1);
@@ -158,7 +161,7 @@ export class Renderer implements RenderSystem {
   }
 
   setTimeOfDay(h: number) {
-    this.timeOfDay = ((h % 24) + 24) % 24;
+    this.timeOfDay = this.dayNight ? ((h % 24) + 24) % 24 : DAYLIGHT_HOUR;
     this.envAge = 1e9;
     this.pipeline.snapExposure = true;
     this.applySky(0);
@@ -220,7 +223,7 @@ export class Renderer implements RenderSystem {
   update(dt: number) {
     this.clock += dt;
     this.uniforms.time.value = this.clock;
-    this.timeOfDay = (this.timeOfDay + dt * this.daySpeed) % 24;
+    this.timeOfDay = this.dayNight ? (this.timeOfDay + dt * this.daySpeed) % 24 : DAYLIGHT_HOUR;
     this.stepWeather(dt);
     const wetT = smoothstep(0.2, 0.7, this.w.storm);
     this.pipeline.wetness += clamp(wetT - this.pipeline.wetness, -dt * 0.02, dt * 0.15);

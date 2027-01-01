@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext, Quality, Vec3 } from '@/contracts';
+import { DAY_NIGHT } from '@/render/daytime';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
@@ -127,6 +128,7 @@ const layers = new WeakMap<object, (back?: number) => void>();
 /** Set or clear (null) the one weather change owned by missions, leaving other modules' weather alone. */
 export function setWeather(ctx: GameContext, w: Weather | null, t: number) {
   const r = ctx.render as GameContext['render'] & { pushWeather?: (w: Weather, t: number) => (back?: number) => void };
+  if (w && !DAY_NIGHT) return; // Fixed daylight keeps the sky clear.
   safe(() => {
     if (!r.pushWeather) { r.setWeather(w ?? {}, t); return; }
     const prev = layers.get(r);

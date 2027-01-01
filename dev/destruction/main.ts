@@ -25,7 +25,7 @@ let render: any, draw: (dt: number) => void;
 const eng = Object.values(engine)[0];
 if (eng && !params.has('plain')) {
   const { Renderer } = await eng();
-  render = new Renderer(app, camera, quality);
+  render = new Renderer(app, camera, quality, true);
   render.autoResolution = false; render.daySpeed = 0;
   if (Number.isFinite(+hour)) render.setTimeOfDay(+hour); else render.setPreset(hour); render.aimSun(bearing);
   if (params.has('scale')) { render.renderScale = +params.get('scale')!; render.resize(); }
