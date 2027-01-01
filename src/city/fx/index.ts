@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext, SurfaceKind, SoundHandle } from '@/contracts';
+import { Calm } from '@/core/calm';
 import { Particles, P, ANCHORS } from './particles';
 import { Debris, D } from './debris';
 import { getNoise } from '../atlas';
@@ -42,6 +43,7 @@ export class Fx {
   recent: { x: number; z: number; t: number; amt: number }[] = [];
   private frameBudget = 0;
   k: number;
+  private calm: Calm;
 
   constructor(private ctx: GameContext, private root: THREE.Object3D, private B: Budget) {
     this.k = B.fx;
@@ -49,6 +51,7 @@ export class Fx {
     this.smoke = new Particles(root, B.particles, 6);
     this.glow = new Particles(root, Math.floor(B.particles * 0.8), 7);
     this.debris = new Debris(root, B.debris, B.shadows);
+    this.calm = this.big.calm = this.smoke.calm = this.glow.calm = this.debris.calm = new Calm(ctx.events, () => { this.smoke.thin(this.calm); this.big.thin(this.calm); });
     this.debris.onLand = (x, y, z, s) => { if (this.frameBudget < 6) { this.frameBudget++; this.puff(x, y + s * 0.3, z, s * 1.5, SURF.concrete.dust!, 0.35, 0, 0.4, 0, 1.4); } };
     const g = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     this.decalA = new THREE.InstancedBufferAttribute(new Float32Array(B.decals * 3), 3);
@@ -312,6 +315,7 @@ export class Fx {
 
   update(dt: number) {
     this.frameBudget = 0;
+    this.calm.update(dt);
     for (let i = this.timers.length - 1; i >= 0; i--) { const t = this.timers[i]; if ((t.t -= dt) <= 0) { this.timers.splice(i, 1); t.fn(); } }
     const now = U.uTime.value;
     if (this.recent.length && now - this.recent[0].t > 5) this.recent = this.recent.filter((r) => now - r.t < 5);
@@ -410,5 +414,5 @@ export class Fx {
     }
   }
 
-  dispose() { this.clearEmitters(); this.root.remove(this.smoke.mesh, this.big.mesh, this.glow.mesh, this.decals); }
+  dispose() { this.clearEmitters(); this.calm.dispose(); this.root.remove(this.smoke.mesh, this.big.mesh, this.glow.mesh, this.decals); }
 }

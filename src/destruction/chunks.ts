@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { surfaceMaterial, type Shared } from './materials';
 import { beamShape, fragment, type Shape } from './geo';
 import { L } from './assets';
+import { calmKeep, calmSize, type Calm } from '@/core/calm';
 import { R, rng, rr, type Fabric } from './config';
 
 export type ChunkKind = 'rock' | 'slab' | 'brick' | 'plank' | 'beam';
@@ -49,6 +50,8 @@ export class Chunks {
   private glass: THREE.InstancedMesh;
   private shards: Body[] = [];
   private gNext = 0;
+  calm: Calm | null = null;
+  cam: THREE.Vector3 | null = null;
   onTrail?: (p: THREE.Vector3, v: THREE.Vector3, size: number) => void;
   onLand?: (p: THREE.Vector3, size: number, speed: number) => void;
 
@@ -80,6 +83,8 @@ export class Chunks {
   }
 
   spawn(kind: ChunkKind, p: THREE.Vector3, v: THREE.Vector3, size: number, layer: number, color: THREE.Color, o: { tint?: number; char?: number; glow?: THREE.Color; life?: number; trail?: boolean } = {}) {
+    const thin = this.calm?.active ? this.calm.at('debris', p.x, p.z) : 1;
+    if (thin < 1) { if (!calmKeep(thin)) return; size *= calmSize(thin); }
     const list = this.pools[kind], pool = list[(R() * list.length) | 0];
     const i = pool.next; pool.next = (i + 1) % pool.cap;
     pool.mesh.count = Math.max(pool.mesh.count, i + 1);
@@ -191,7 +196,9 @@ export class Chunks {
             }
           }
         } else if (b.life > 1.5) continue;
-        const k = b.life <= 0 ? 0 : Math.min(1, b.life / 1.5);
+        let k = b.life <= 0 ? 0 : Math.min(1, b.life / 1.5);
+        // While an effect has asked for a clear view, debris flying past the lens shrinks away.
+        if (this.calm?.active && this.cam && !b.rest) k *= Math.min(1, Math.max(0, (b.p.distanceTo(this.cam) - 2 - b.s.x) / (4 + b.s.x * 3)));
         pool.mesh.setMatrixAt(i, _m.compose(b.p, b.q, _s.copy(b.s).multiplyScalar(k)));
       }
       pool.mesh.instanceMatrix.needsUpdate = true;

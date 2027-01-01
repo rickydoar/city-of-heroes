@@ -39,7 +39,7 @@ export function craterOffset(c: Crater, x: number, z: number) {
   return t > 1.4 ? 0 : Math.max(-c.maxSink, profile(c, t)) * c.heal;
 }
 
-export function buildCrater(c: Crater, kind: SurfaceKind, look: TypeLook, ground: (x: number, z: number) => number, mat: THREE.Material, detail: number, shadows: boolean, bare = false) {
+export function buildCrater(c: Crater, kind: SurfaceKind, look: TypeLook, ground: (x: number, z: number) => number, mat: THREE.Material, detail: number, shadows: boolean, bare = false, slabs = 1) {
   const r = rng(c.seed);
   const b = new Builder();
   const paved = kind === 'asphalt' || kind === 'concrete' || kind === 'brick' || kind === 'metal';
@@ -58,7 +58,7 @@ export function buildCrater(c: Crater, kind: SurfaceKind, look: TypeLook, ground
     const x = ca * t * c.r * wob, z = sa * t * c.r * wob;
     const n = fbm2(x / (c.r * 0.3) + 20, z / (c.r * 0.3) + 20, c.seed % 70) - 0.5;
     const n2 = fbm2(x / 0.9 + 40, z / 0.9, 11) - 0.5;
-    let h = profile(c, t) + (n * (own ? 0.14 * c.r : Math.min(0.2 * c.r, c.depth * 0.9)) + n2 * (own ? 0.25 : 0.4)) * (1 - smooth(1.0, outer, t)) * (c.form === 'pit' ? 0.3 : 1);
+    let h = profile(c, t) + (n * (own ? 0.14 * c.r : Math.min(0.2 * c.r, c.depth * 0.9)) + n2 * (own ? 0.25 : 0.4)) * (0.4 + 0.6 * slabs) * (1 - smooth(1.0, outer, t)) * (c.form === 'pit' ? 0.3 : 1);
     // Cover the circular terrain cut, then tuck under the surface.
     const cover = 0.07 + c.r * 0.01;
     if (c.form === 'pit') h = j >= rings - 1 ? -0.02 : Math.min(h, -1.2);
@@ -94,27 +94,28 @@ export function buildCrater(c: Crater, kind: SurfaceKind, look: TypeLook, ground
     if (j > 0) { emit(i, j, layer); emit(i + 1, j + 1, layer); emit(i, j + 1, layer); }
   }
 
-  if (!bare) {
+  if (!bare && slabs > 0.02) {
+    const sz = 0.5 + 0.5 * slabs;
     const S = shapes();
     b.glow = 0;
     // heaved plates of pavement around the lip
     if (paved && own) {
-      const n = Math.floor(clamp(c.r * 7, 14, 60) * Math.max(0.6, detail));
+      const n = Math.floor(clamp(c.r * 7, 14, 60) * Math.max(0.6, detail) * slabs);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + r() * 0.3, t = 0.82 + r() * 0.45;
         const x = Math.cos(a) * t * c.r, z = Math.sin(a) * t * c.r;
-        const s = clamp(c.r * (0.06 + r() * 0.1), 0.2, 1.8);
+        const s = clamp(c.r * (0.06 + r() * 0.1), 0.2, 1.8) * sz;
         b.char = c.scorch * (1.3 - t) * 1.5;
         if (kind === 'asphalt') b.mat(L.asphalt, 0x6a6762, 0.8); else b.mat(L.concrete, 0xa09b92, 0.8);
-        const lift = t < 1.2 ? 0.2 + r() * 0.45 : r() * 0.2;
+        const lift = (t < 1.2 ? 0.2 + r() * 0.45 : r() * 0.2) * sz;
         place(b, S.slab[i % 5], x, G(x, z) + Math.max(c.sunk ? -c.depth : 0, profile(c, t)) + 0.05, z, s, clamp(s * 1.1, 0.7, 1.8), s * 0.8, (r() - 0.5) * 0.3, -a + (r() - 0.5), -lift);
       }
     }
-    const m = Math.floor(clamp(c.r * (own ? 16 : 30), 24, own ? 180 : 260) * detail);
+    const m = Math.floor(clamp(c.r * (own ? 16 : 30), 24, own ? 180 : 260) * detail * slabs);
     for (let i = 0; i < m; i++) {
       const a = r() * 6.283, t = Math.pow(r(), 0.6) * (own ? 1.7 : 1.05);
       const x = Math.cos(a) * t * c.r, z = Math.sin(a) * t * c.r;
-      const s = clamp(c.r * (own ? 0.04 : 0.05), 0.08, 0.5) * (0.4 + r() ** 2 * 1.6);
+      const s = clamp(c.r * (own ? 0.04 : 0.05), 0.08, 0.5) * (0.4 + r() ** 2 * 1.6) * sz;
       b.char = c.scorch * clamp(1.4 - t, 0, 1);
       b.glow = hot && t < 0.8 && r() < 0.4 ? 1 : 0;
       if (look.index === 4 && r() < 0.5) { b.mat(L.ice, 0xbcd8ea, 0.6); b.char = 0; place(b, S.rock[i % 6], x, G(x, z) + profile(c, t) + s, z, s * 0.6, s * 2.5, s * 0.6, (r() - 0.5), r() * 6, (r() - 0.5)); continue; }

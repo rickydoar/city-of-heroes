@@ -527,7 +527,7 @@ class Destruction implements Host {
     const c: Crater = { x, z, y: this.ground(x, z), r, depth: sunk ? clamp(r * 0.28, 0.4, 5) : 0, rim: clamp(r * 0.09, 0.12, 1.6), sunk, scorch, born: this.time,
       group: new THREE.Group(), seed: this.seed++ * 7919, heal: 1, expires: Infinity, collide: true, form: 'bowl', maxSink: Infinity, ...o };
     c.group.name = 'destruction-crater';
-    buildCrater(c, kind, look, (a, b) => this.ground(a, b), this.craterMat, this.B.detail, this.B.shadows, bare);
+    buildCrater(c, kind, look, (a, b) => this.ground(a, b), this.craterMat, this.B.detail, this.B.shadows, bare, this.fx.calm.at('slabs', x, z));
     this.root.add(c.group);
     this.craters.push(c);
     this.cutsDirty = true;
