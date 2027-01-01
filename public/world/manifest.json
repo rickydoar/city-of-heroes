@@ -1,0 +1,813 @@
+{
+ "version": 1,
+ "origin": [
+  37.788,
+  -122.4075
+ ],
+ "mPerDeg": [
+  110574.0,
+  87974.34385760095
+ ],
+ "bounds": [
+  -12288,
+  -8192,
+  6144,
+  10240
+ ],
+ "tile": 512,
+ "nt": 36,
+ "start": [
+  1165.7,
+  2.98,
+  -757.4
+ ],
+ "origin_site": [
+  941.3,
+  0,
+  -1216.3
+ ],
+ "districts": [
+  {
+   "id": "embarcadero",
+   "name": "Embarcadero",
+   "x": 1099.7,
+   "z": -884.6,
+   "r": 420,
+   "min": 1,
+   "max": 8,
+   "style": "downtown"
+  },
+  {
+   "id": "fidi-edge",
+   "name": "Financial District",
+   "x": 571.8,
+   "z": -608.2,
+   "r": 480,
+   "min": 3,
+   "max": 10,
+   "style": "downtown"
+  },
+  {
+   "id": "rincon-hill",
+   "name": "Rincon Hill",
+   "x": 1319.6,
+   "z": 55.3,
+   "r": 420,
+   "min": 4,
+   "max": 10,
+   "style": "modern"
+  },
+  {
+   "id": "south-beach",
+   "name": "South Beach",
+   "x": 1363.6,
+   "z": 718.7,
+   "r": 480,
+   "min": 5,
+   "max": 10,
+   "style": "soma"
+  },
+  {
+   "id": "soma",
+   "name": "SoMa",
+   "x": 132.0,
+   "z": 884.6,
+   "r": 800,
+   "min": 8,
+   "max": 16,
+   "style": "soma"
+  },
+  {
+   "id": "union-square",
+   "name": "Union Square",
+   "x": -88.0,
+   "z": -0.0,
+   "r": 420,
+   "min": 10,
+   "max": 16,
+   "style": "downtown"
+  },
+  {
+   "id": "tenderloin",
+   "name": "Tenderloin",
+   "x": -571.8,
+   "z": 442.3,
+   "r": 380,
+   "min": 12,
+   "max": 18,
+   "style": "edwardian"
+  },
+  {
+   "id": "chinatown",
+   "name": "Chinatown",
+   "x": 88.0,
+   "z": -774.0,
+   "r": 360,
+   "min": 12,
+   "max": 18,
+   "style": "chinatown"
+  },
+  {
+   "id": "north-beach",
+   "name": "North Beach",
+   "x": -175.9,
+   "z": -1492.7,
+   "r": 480,
+   "min": 14,
+   "max": 20,
+   "style": "edwardian"
+  },
+  {
+   "id": "telegraph-hill",
+   "name": "Telegraph Hill",
+   "x": 219.9,
+   "z": -1603.3,
+   "r": 260,
+   "min": 14,
+   "max": 20,
+   "style": "edwardian"
+  },
+  {
+   "id": "fishermans-wharf",
+   "name": "Fisherman's Wharf",
+   "x": -659.8,
+   "z": -2156.2,
+   "r": 600,
+   "min": 14,
+   "max": 20,
+   "style": "wharf"
+  },
+  {
+   "id": "nob-hill",
+   "name": "Nob Hill",
+   "x": -615.8,
+   "z": -497.6,
+   "r": 480,
+   "min": 18,
+   "max": 24,
+   "style": "edwardian"
+  },
+  {
+   "id": "russian-hill",
+   "name": "Russian Hill",
+   "x": -1011.7,
+   "z": -1437.5,
+   "r": 520,
+   "min": 20,
+   "max": 26,
+   "style": "edwardian"
+  },
+  {
+   "id": "civic-center",
+   "name": "Civic Center",
+   "x": -879.7,
+   "z": 939.9,
+   "r": 480,
+   "min": 20,
+   "max": 26,
+   "style": "civic"
+  },
+  {
+   "id": "mission-bay",
+   "name": "Mission Bay",
+   "x": 1363.6,
+   "z": 1990.3,
+   "r": 800,
+   "min": 22,
+   "max": 28,
+   "style": "modern"
+  },
+  {
+   "id": "mission",
+   "name": "Mission District",
+   "x": -923.7,
+   "z": 3151.4,
+   "r": 1100,
+   "min": 24,
+   "max": 30,
+   "style": "victorian"
+  },
+  {
+   "id": "hayes-valley",
+   "name": "Hayes Valley",
+   "x": -1583.5,
+   "z": 1271.6,
+   "r": 450,
+   "min": 24,
+   "max": 30,
+   "style": "victorian"
+  },
+  {
+   "id": "dogpatch",
+   "name": "Dogpatch",
+   "x": 1627.5,
+   "z": 3206.6,
+   "r": 600,
+   "min": 24,
+   "max": 30,
+   "style": "industrial"
+  },
+  {
+   "id": "marina",
+   "name": "Marina",
+   "x": -2507.3,
+   "z": -1658.6,
+   "r": 700,
+   "min": 28,
+   "max": 34,
+   "style": "marina"
+  },
+  {
+   "id": "cow-hollow",
+   "name": "Cow Hollow",
+   "x": -2507.3,
+   "z": -1050.5,
+   "r": 450,
+   "min": 29,
+   "max": 35,
+   "style": "marina"
+  },
+  {
+   "id": "pacific-heights",
+   "name": "Pacific Heights",
+   "x": -2419.3,
+   "z": -387.0,
+   "r": 800,
+   "min": 30,
+   "max": 36,
+   "style": "victorian"
+  },
+  {
+   "id": "japantown",
+   "name": "Japantown",
+   "x": -1979.4,
+   "z": 276.4,
+   "r": 350,
+   "min": 30,
+   "max": 36,
+   "style": "modern"
+  },
+  {
+   "id": "western-addition",
+   "name": "Western Addition",
+   "x": -2243.3,
+   "z": 829.3,
+   "r": 700,
+   "min": 31,
+   "max": 37,
+   "style": "victorian"
+  },
+  {
+   "id": "castro",
+   "name": "Castro",
+   "x": -2419.3,
+   "z": 2930.2,
+   "r": 650,
+   "min": 32,
+   "max": 38,
+   "style": "victorian"
+  },
+  {
+   "id": "haight",
+   "name": "Haight-Ashbury",
+   "x": -3475.0,
+   "z": 1990.3,
+   "r": 700,
+   "min": 34,
+   "max": 40,
+   "style": "victorian"
+  },
+  {
+   "id": "potrero-hill",
+   "name": "Potrero Hill",
+   "x": 659.8,
+   "z": 3317.2,
+   "r": 750,
+   "min": 34,
+   "max": 40,
+   "style": "victorian"
+  },
+  {
+   "id": "noe-valley",
+   "name": "Noe Valley",
+   "x": -2243.3,
+   "z": 4201.8,
+   "r": 750,
+   "min": 34,
+   "max": 40,
+   "style": "victorian"
+  },
+  {
+   "id": "bernal-heights",
+   "name": "Bernal Heights",
+   "x": -659.8,
+   "z": 5197.0,
+   "r": 850,
+   "min": 35,
+   "max": 40,
+   "style": "stucco"
+  },
+  {
+   "id": "presidio",
+   "name": "Presidio",
+   "x": -4970.6,
+   "z": -1216.3,
+   "r": 1300,
+   "min": 38,
+   "max": 46,
+   "style": "presidio"
+  },
+  {
+   "id": "golden-gate-park",
+   "name": "Golden Gate Park",
+   "x": -6554.1,
+   "z": 2045.6,
+   "r": 1500,
+   "min": 40,
+   "max": 48,
+   "style": "stucco"
+  },
+  {
+   "id": "inner-richmond",
+   "name": "Inner Richmond",
+   "x": -4970.6,
+   "z": 884.6,
+   "r": 1000,
+   "min": 40,
+   "max": 46,
+   "style": "stucco"
+  },
+  {
+   "id": "outer-richmond",
+   "name": "Outer Richmond",
+   "x": -7609.8,
+   "z": 1105.7,
+   "r": 1300,
+   "min": 43,
+   "max": 50,
+   "style": "stucco"
+  },
+  {
+   "id": "inner-sunset",
+   "name": "Inner Sunset",
+   "x": -5322.4,
+   "z": 3096.1,
+   "r": 1000,
+   "min": 41,
+   "max": 47,
+   "style": "stucco"
+  },
+  {
+   "id": "outer-sunset",
+   "name": "Outer Sunset",
+   "x": -7609.8,
+   "z": 3648.9,
+   "r": 1300,
+   "min": 44,
+   "max": 50,
+   "style": "stucco"
+  },
+  {
+   "id": "parkside",
+   "name": "Parkside",
+   "x": -7081.9,
+   "z": 5307.6,
+   "r": 1100,
+   "min": 44,
+   "max": 50,
+   "style": "stucco"
+  },
+  {
+   "id": "twin-peaks",
+   "name": "Twin Peaks",
+   "x": -3475.0,
+   "z": 3870.1,
+   "r": 700,
+   "min": 42,
+   "max": 50,
+   "style": "stucco"
+  },
+  {
+   "id": "glen-park",
+   "name": "Glen Park",
+   "x": -2683.2,
+   "z": 5639.3,
+   "r": 900,
+   "min": 40,
+   "max": 46,
+   "style": "stucco"
+  },
+  {
+   "id": "west-portal",
+   "name": "West Portal",
+   "x": -4794.6,
+   "z": 5528.7,
+   "r": 1200,
+   "min": 42,
+   "max": 48,
+   "style": "stucco"
+  },
+  {
+   "id": "excelsior",
+   "name": "Excelsior",
+   "x": -1803.5,
+   "z": 7297.9,
+   "r": 1300,
+   "min": 42,
+   "max": 48,
+   "style": "stucco"
+  },
+  {
+   "id": "lakeshore",
+   "name": "Lake Merced",
+   "x": -7081.9,
+   "z": 7297.9,
+   "r": 1300,
+   "min": 45,
+   "max": 50,
+   "style": "stucco"
+  },
+  {
+   "id": "ingleside",
+   "name": "Ingleside",
+   "x": -4442.7,
+   "z": 7740.2,
+   "r": 1200,
+   "min": 44,
+   "max": 50,
+   "style": "stucco"
+  },
+  {
+   "id": "visitacion-valley",
+   "name": "Visitacion Valley",
+   "x": 132.0,
+   "z": 8293.0,
+   "r": 900,
+   "min": 46,
+   "max": 52,
+   "style": "stucco"
+  },
+  {
+   "id": "daly-city",
+   "name": "Daly City",
+   "x": -4618.7,
+   "z": 9619.9,
+   "r": 1500,
+   "min": 46,
+   "max": 52,
+   "style": "stucco"
+  },
+  {
+   "id": "brisbane",
+   "name": "Brisbane",
+   "x": 219.9,
+   "z": 9730.5,
+   "r": 1200,
+   "min": 48,
+   "max": 54,
+   "style": "industrial"
+  },
+  {
+   "id": "golden-gate-bridge",
+   "name": "Golden Gate Bridge",
+   "x": -6228.6,
+   "z": -3527.3,
+   "r": 1300,
+   "min": 50,
+   "max": 58,
+   "style": "presidio"
+  },
+  {
+   "id": "marin-headlands",
+   "name": "Marin Headlands",
+   "x": -8577.5,
+   "z": -5528.7,
+   "r": 2600,
+   "min": 52,
+   "max": 60,
+   "style": "presidio"
+  },
+  {
+   "id": "sausalito",
+   "name": "Sausalito",
+   "x": -6818.0,
+   "z": -7519.0,
+   "r": 1200,
+   "min": 52,
+   "max": 58,
+   "style": "marin"
+  },
+  {
+   "id": "alcatraz",
+   "name": "Alcatraz",
+   "x": -1363.6,
+   "z": -4279.2,
+   "r": 450,
+   "min": 54,
+   "max": 60,
+   "style": "civic"
+  },
+  {
+   "id": "angel-island",
+   "name": "Angel Island",
+   "x": -2155.4,
+   "z": -7961.3,
+   "r": 1000,
+   "min": 54,
+   "max": 60,
+   "style": "marin"
+  },
+  {
+   "id": "treasure-island",
+   "name": "Treasure Island",
+   "x": 3255.1,
+   "z": -3925.4,
+   "r": 900,
+   "min": 52,
+   "max": 58,
+   "style": "modern"
+  },
+  {
+   "id": "yerba-buena",
+   "name": "Yerba Buena Island",
+   "x": 3738.9,
+   "z": -2432.6,
+   "r": 550,
+   "min": 52,
+   "max": 58,
+   "style": "marin"
+  },
+  {
+   "id": "bay-bridge",
+   "name": "Bay Bridge",
+   "x": 2612.8,
+   "z": -1138.9,
+   "r": 1200,
+   "min": 50,
+   "max": 56,
+   "style": "modern"
+  },
+  {
+   "id": "bayview",
+   "name": "Bayview",
+   "x": 1715.5,
+   "z": 6413.3,
+   "r": 1500,
+   "min": 50,
+   "max": 58,
+   "style": "industrial"
+  },
+  {
+   "id": "hunters-point",
+   "name": "Hunters Point",
+   "x": 3475.0,
+   "z": 6855.6,
+   "r": 1000,
+   "min": 54,
+   "max": 60,
+   "style": "industrial"
+  }
+ ],
+ "places": [
+  {
+   "id": "lombard",
+   "name": "Lombard Street",
+   "x": -988.8,
+   "z": -1563.5,
+   "r": 80
+  },
+  {
+   "id": "unionSquare",
+   "name": "Union Square",
+   "x": -1.8,
+   "z": 1.1,
+   "r": 90
+  },
+  {
+   "id": "twinPeaks",
+   "name": "Twin Peaks",
+   "x": -3536.6,
+   "z": 3715.3,
+   "r": 200
+  },
+  {
+   "id": "doloresPark",
+   "name": "Dolores Park",
+   "x": -1706.7,
+   "z": 3140.3,
+   "r": 180
+  },
+  {
+   "id": "pier39",
+   "name": "Pier 39",
+   "x": -202.3,
+   "z": -2288.9,
+   "r": 150
+  },
+  {
+   "id": "chaseCenter",
+   "name": "Chase Center",
+   "x": 1741.9,
+   "z": 2211.5,
+   "r": 120
+  },
+  {
+   "id": "oceanBeach",
+   "name": "Ocean Beach",
+   "x": -9079.0,
+   "z": 3162.4,
+   "r": 400
+  },
+  {
+   "id": "landsEnd",
+   "name": "Lands End",
+   "x": -8665.5,
+   "z": 442.3,
+   "r": 300
+  },
+  {
+   "id": "crissyField",
+   "name": "Crissy Field",
+   "x": -5058.5,
+   "z": -1769.2,
+   "r": 400
+  },
+  {
+   "id": "alamoSquare",
+   "name": "Alamo Square",
+   "x": -2384.1,
+   "z": 1282.7,
+   "r": 120
+  },
+  {
+   "id": "graceCathedral",
+   "name": "Grace Cathedral",
+   "x": -483.9,
+   "z": -431.2,
+   "r": 60
+  },
+  {
+   "id": "embarcaderoPlaza",
+   "name": "Embarcadero Plaza",
+   "x": 1117.3,
+   "z": -774.0,
+   "r": 80
+  }
+ ],
+ "exclusions": [
+  {
+   "id": "transamerica",
+   "x": 413.5,
+   "z": -796.1,
+   "r": 45
+  },
+  {
+   "id": "salesforce",
+   "x": 906.1,
+   "z": -188.0,
+   "r": 45
+  },
+  {
+   "id": "coit",
+   "x": 149.6,
+   "z": -1592.3,
+   "r": 25
+  },
+  {
+   "id": "ferryBuilding",
+   "x": 1214.0,
+   "z": -829.3,
+   "r": 40
+  },
+  {
+   "id": "palaceFineArts",
+   "x": -3598.2,
+   "z": -1647.6,
+   "r": 110
+  },
+  {
+   "id": "paintedLadies",
+   "x": -2225.8,
+   "z": 1304.8,
+   "r": 35
+  },
+  {
+   "id": "sutro",
+   "x": -3985.2,
+   "z": 3626.8,
+   "r": 60
+  },
+  {
+   "id": "oraclePark",
+   "x": 1601.1,
+   "z": 1039.4,
+   "r": 140
+  },
+  {
+   "id": "alcatraz",
+   "x": -1363.6,
+   "z": -4279.2,
+   "r": 120
+  },
+  {
+   "id": "cityHall",
+   "x": -1038.1,
+   "z": 962.0,
+   "r": 80
+  },
+  {
+   "id": "dragonGate",
+   "x": 167.2,
+   "z": -309.6,
+   "r": 8
+  },
+  {
+   "id": "ghirardelli",
+   "x": -1354.8,
+   "z": -1979.3,
+   "r": 60
+  },
+  {
+   "id": "conservatory",
+   "x": -4636.2,
+   "z": 1702.8,
+   "r": 50
+  }
+ ],
+ "counts": {
+  "buildings": 177264,
+  "roads": 60592,
+  "trees": 217635,
+  "piers": 209,
+  "lakes": 124
+ },
+ "sources": {
+  "google": {
+   "name": "Google Maps Platform",
+   "via": "not used",
+   "license": "",
+   "url": "",
+   "note": "No Google Maps API key available; the world is built from open data only."
+  },
+  "textures": {
+   "name": "Poly Haven PBR textures",
+   "via": "github.com/zuujis-cc0 (Poly Haven mirror)",
+   "license": "CC0 1.0",
+   "url": "https://polyhaven.com/license"
+  },
+  "leaves": {
+   "name": "EZ-Tree leaf textures (Daniel Greenheck)",
+   "via": "https://media.githubusercontent.com/media/dgreenheck/ez-tree/dcf309bd86bd521083d9c70f01f2de45fdc7c457/src/app/public/textures/leaves/",
+   "license": "MIT",
+   "url": "https://github.com/dgreenheck/ez-tree"
+  },
+  "neighborhoods": {
+   "name": "San Francisco neighborhood boundaries (SF Find / DataSF, via click_that_hood)",
+   "via": "https://raw.githubusercontent.com/codeforgermany/click_that_hood/48ba05ad4c6969e3b3c25735492169227ae411f1/public/data/san-francisco.geojson",
+   "license": "PDDL 1.0 / MIT",
+   "url": "https://github.com/codeforgermany/click_that_hood"
+  },
+  "overture": {
+   "name": "Overture Maps (land use, places)",
+   "via": "https://github.com/aarondcarr/doorstep/releases/download/data-2026-11-18.0-elev/doorstep-raw-2026-11-18.0-elev.tar.gz (release 2026-11-18.0)",
+   "license": "ODbL 1.0 (base) / CDLA Permissive 2.0 (places)",
+   "url": "https://docs.overturemaps.org/attribution/"
+  },
+  "datasf_buildings": {
+   "name": "DataSF Building Footprints (ynuv-fyni, LiDAR heights) and Assessor Roll (wv5m-vpq2)",
+   "via": "https://raw.githubusercontent.com/duolahypercho/earthonline/c8c1f53a5e8e6f1e91e2cdf27ad36363ac568c6c/public/data/sf/sf-building-record.json.gz",
+   "license": "PDDL 1.0",
+   "url": "https://data.sfgov.org/d/ynuv-fyni"
+  },
+  "datasf_trees": {
+   "name": "DataSF Street Tree Inventory (tkzw-k3nq)",
+   "via": "https://raw.githubusercontent.com/duolahypercho/earthonline/c8c1f53a5e8e6f1e91e2cdf27ad36363ac568c6c/public/data/sf/sf-tree-sizes.json.gz",
+   "license": "PDDL 1.0",
+   "url": "https://data.sfgov.org/d/tkzw-k3nq"
+  },
+  "usgs": {
+   "name": "USGS 3D Elevation Program 1/3 arc-second DEM",
+   "via": "https://github.com/aarondcarr/doorstep/releases/download/data-2026-11-18.0-elev/doorstep-raw-2026-11-18.0-elev.tar.gz (dem-sf.npz crop of https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/n38w123/USGS_13_n38w123.tif)",
+   "license": "Public domain",
+   "url": "https://www.usgs.gov/3d-elevation-program"
+  },
+  "terrarium": {
+   "name": "Terrain Tiles on AWS (Mapzen/Tilezen; USGS 3DEP/NED, SRTM, NOAA bathymetry)",
+   "via": "https://s3.amazonaws.com/elevation-tiles-prod/",
+   "license": "Open (see attribution)",
+   "url": "https://github.com/tilezen/joerd/blob/master/docs/attribution.md"
+  },
+  "canopy": {
+   "name": "Meta & WRI High Resolution Canopy Height Maps",
+   "via": "https://s3.amazonaws.com/dataforgood-fb-data/forests/v1/alsgedi_global_v6_float/chm/",
+   "license": "CC BY 4.0",
+   "url": "https://registry.opendata.aws/dataforgood-fb-forests/"
+  },
+  "osm": {
+   "name": "OpenStreetMap",
+   "via": "https://s3.amazonaws.com/osm-pds/2026/planet-261228.osm.pbf",
+   "license": "ODbL 1.0, (c) OpenStreetMap contributors",
+   "url": "https://www.openstreetmap.org/copyright"
+  }
+ }
+}
