@@ -91,8 +91,6 @@ export function createAudio(ctx: GameContext): GameAudio {
   function unlisten() { for (const g of GESTURES) window.removeEventListener(g, unlock, true); }
   if (AC && !muted) {
     for (const g of GESTURES) window.addEventListener(g, unlock, true);
-    // Already had a gesture (e.g. module loaded after a click): start right away.
-    if ((navigator as any).userActivation?.hasBeenActive) unlock();
   }
 
   function start(name: string, o: Opts = {}): Voice | null {
@@ -184,6 +182,9 @@ export function createAudio(ctx: GameContext): GameAudio {
   onAny('audio:ambience', (e) => { if (!amb) return; if (!e || e.auto || e === 'auto') amb.override = null; else { const src = typeof e === 'string' ? { [e]: 1 } : e; amb.override = {}; for (const [k, v] of Object.entries(src)) amb.override[resolve(k.startsWith('amb') ? k : `amb.${k}`).name] = Number(v); } });
   onAny('audio:stopAll', (e) => eng?.stopAll(e.fade ?? 0.3, (v) => v.def.cat !== 'ambience'));
   onAny('audio:preload', (e) => { const list: string[] = Array.isArray(e) ? e : e.names ?? []; eng?.bank.preload(list.map((n) => resolve(n).name)); });
+
+  // Already had a gesture (e.g. module loaded after a click): start right away. Must follow every declaration boot() touches.
+  if (AC && !muted && (navigator as any).userActivation?.hasBeenActive) unlock();
 
   return api;
 }
