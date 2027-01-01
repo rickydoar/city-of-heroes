@@ -43,6 +43,7 @@ To try one module on this branch, check its folders out and open `/?play&level=1
 ## Base kit
 - `base.melee` and `base.throw` fire only through the power system's ability slots. `F` (interact) also grabs and throws, except while a `ui:prompt` or `missions.prompt` is showing.
 - Anchored props (`prop.anchored`) can be grabbed only when `maxLiftMass` is above its base of 60, and melee knocks them loose only when `meleeDestruction > 0`.
+- While `meleeDestruction` is 0, melee only shoves loose props through `prop.damage` with a short `knockback` and reduced damage, and its hit dust is a brief wisp. With `meleeDestruction > 0` it launches props and sends `destruction.impact`, and the dust grows with that power.
 - Hooks run highest `priority` first; `stats` hooks run lowest first so higher priority wins. `kit.recompute()` re-applies stats.
 - `after` hooks run even when a move was cancelled, so check `e.cancelled` if that matters.
 - Melee `before` runs at the moment of impact with `targets` filled. `damage.knockback` is a vector; its horizontal length is reapplied per target.

@@ -42,6 +42,7 @@ export async function createStubCity(ctx: GameContext): Promise<{ city: CitySyst
       launch(v: Vec3, by?: Entity, dmg?: DamageInfo) { pr.held = false; pr.live = true; pr.velocity.copy(v); pr.by = by; pr.dmg = dmg; },
       damage(info: DamageInfo) {
         pr.health -= info.amount / powerScale(info.source?.level ?? 1) * 0.5;
+        if (info.knockback && !pr.held && pr.mass <= 180) { pr.velocity.addScaledVector(info.knockback, 1.2); pr.velocity.y = Math.max(pr.velocity.y, 1.5); pr.live = true; }
         if (pr.health <= 0) { ctx.destruction.debris(pr.position, pr.surface, 14, 6); sys.remove(pr); }
       },
     };

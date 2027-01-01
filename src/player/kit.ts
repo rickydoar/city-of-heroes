@@ -168,7 +168,7 @@ export class Kit implements BaseKit, MoveHooks {
       p.drive = this.drive;
       p.avatar.play(this.anim('dodge', e.step, 'dodge'), { duration: 0.36 });
       this.ctx.cam.fovKick(4, 0.35);
-      if (!air) this.sparks.puff(p.position, 6, 3);
+      if (!air) this.sparks.puff(p.position, 5, 3, 0x8c847a, 0.35, 0.5);
     }
     this.after(e);
   }
@@ -290,10 +290,12 @@ export class Kit implements BaseKit, MoveHooks {
     const damage: DamageInfo = { amount: this.scaled(d.dmg * s.meleeDamage), type: s.meleeType, source: p, abilityId: 'base.melee', knockback: knock, tags: ['melee', d.move] };
     const e = this.before(d.move, sw.step, sw.dir, { origin, targets, damage });
     const power = s.meleeDestruction * (heavy ? 1.5 : 1);
+    // Ordinary blows stay readable; dust grows toward full size as melee becomes superhuman.
+    const might = clamp(Math.max(power / 25, Math.log2(Math.max(1, s.meleeDamage)) / 3), 0, 1);
 
     if (!e.cancelled) {
       const kb = e.damage.knockback;
-      for (const t of e.targets) {
+      e.targets.forEach((t, i) => {
         const point = t.position.clone(); point.y += Math.min(t.height * 0.6, p.height * 0.7);
         let k: Vec3 | undefined;
         if (kb) {
@@ -302,12 +304,20 @@ export class Kit implements BaseKit, MoveHooks {
           k.y = kb.y;
         }
         ctx.combat.damage(t, { ...e.damage, point, knockback: k });
-        this.sparks.hit(point, e.dir, TYPE_COLOR[e.damage.type] ?? 0xffffff, heavy ? 1.6 : 0.9, e.damage.type !== 'physical');
-      }
+        const dust = i < 2 ? (heavy ? 0.6 : 0.5) + might * (heavy ? 0.4 : 0.3) : 0;
+        this.sparks.hit(point, e.dir, TYPE_COLOR[e.damage.type] ?? 0xffffff, heavy ? 1.6 : 0.9, e.damage.type !== 'physical', dust);
+      });
       // Props in the arc get knocked around too.
       const hitAt = d === SLAM ? p.position.clone() : origin.clone().addScaledVector(e.dir, Math.min(range, 1.5 * p.scale) * 0.7);
       for (const pr of ctx.props.query(hitAt, d === SLAM ? range : range * 0.6)) {
         if (pr.held) continue;
+        if (power <= 0) {
+          // An ordinary blow shoves loose props aside. Launching them would arm them as projectiles.
+          const shove = new THREE.Vector3(pr.position.x - p.position.x, 0, pr.position.z - p.position.z).normalize()
+            .multiplyScalar(clamp(d.knock * 0.5, 2, 3.5) * clamp(s.meleeKnockback, 0.5, 1.5));
+          pr.damage({ ...e.damage, amount: Math.min(e.damage.amount * 0.4, this.scaled(5)), point: pr.position.clone(), knockback: shove });
+          continue;
+        }
         pr.damage({ ...e.damage, point: pr.position.clone() });
         if (pr.mass <= s.maxLiftMass * 3 && pr.health > 0 && (!pr.anchored || power > 0)) {
           const v = new THREE.Vector3(pr.position.x - p.position.x, 0, pr.position.z - p.position.z).normalize().multiplyScalar(Math.max(6, d.knock) * s.meleeKnockback);
@@ -322,8 +332,10 @@ export class Kit implements BaseKit, MoveHooks {
         }
       }
       if (d === SLAM) {
-        this.sparks.puff(p.position, 18, 9, 0x9a9088, 1);
-        ctx.destruction.debris(p.position.clone(), ctx.world.surfaceAt(p.position.x, p.position.z), 16, 8);
+        if (power > 0) {
+          this.sparks.puff(p.position, 18, 9, 0x9a9088, 1);
+          ctx.destruction.debris(p.position.clone(), ctx.world.surfaceAt(p.position.x, p.position.z), 16, 8);
+        } else this.sparks.puff(p.position, 14, 8, 0x9a9088, 0.55, 0.6);
         ctx.render.fx.shockwave(p.position, 0.6, 0.4, range * 1.5);
       }
       if (e.targets.length || d === SLAM) {
@@ -497,8 +509,8 @@ export class Kit implements BaseKit, MoveHooks {
         ctx.combat.damage(e, { ...th.dmg, point: at, knockback: undefined });
         for (const x of other) ctx.combat.damage(x, { ...th.dmg, point: at });
         ctx.destruction.impact({ point: at, radius: 2.5 + e.radius, power: Math.min(100, th.power), type: th.dmg.type, dir, byPlayer: true });
-        this.sparks.hit(at, dir, TYPE_COLOR[th.dmg.type] ?? 0xffffff, 1.5, th.dmg.type !== 'physical');
-        this.sparks.puff(e.position, 10, 6);
+        this.sparks.hit(at, dir, TYPE_COLOR[th.dmg.type] ?? 0xffffff, 1.5, th.dmg.type !== 'physical', 0.6);
+        this.sparks.puff(e.position, 10, 6, 0x8c847a, 0.5, 0.7);
         ctx.events.emitAny('kit:throwImpact', { entity: e, point: at, targets: other, damage: th.dmg });
       }
     }
