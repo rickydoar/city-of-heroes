@@ -29,7 +29,10 @@ async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
   return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 async function tex(f: string, srgb = false) {
-  const t = new THREE.Texture(await imgLoader.loadAsync(assetUrl(f)));
+  return texAt(assetUrl(f), srgb);
+}
+async function texAt(url: string, srgb = false) {
+  const t = new THREE.Texture(await imgLoader.loadAsync(url));
   t.flipY = false; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
   return t;
 }
@@ -44,6 +47,13 @@ export function loadModel(kind: string): Promise<ModelAsset> {
     cache.set(kind, p);
   }
   return p;
+}
+
+/** Loads a packed model from an explicit path prefix (no extension), bypassing the cache. */
+export async function loadModelAt(kind: string, prefix: string, query = ''): Promise<ModelAsset> {
+  const bin = fetch(`${prefix}.bin${query}`).then((r) => { if (!r.ok) throw new Error(`model ${kind}: ${r.status}`); return r.arrayBuffer(); }).then(gunzip);
+  const [buf, map, normalMap, roughnessMap] = await Promise.all([bin, texAt(`${prefix}_a.webp${query}`, true), texAt(`${prefix}_n.webp${query}`), texAt(`${prefix}_m.webp${query}`)]);
+  return parse(kind, buf, { map, normalMap, roughnessMap });
 }
 
 function parse(kind: string, buf: ArrayBuffer, maps: SkinMaps): ModelAsset {
