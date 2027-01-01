@@ -14,6 +14,7 @@ Every talent sets `enhances`, both powers set `perk`, and hold/toggle synergies 
 ## Events
 Emitted:
 - `ground:cut {id, x, z, r, scorch, duration}` for wide chasms, at most 8 live at once, and under synergy effects that draw their own ground damage (shallow non-colliding beds or small pits). `r: 0` removes one.
+- `destruction:calm {id, point, radius, duration, dust, fire, debris, slabs}` before a synergy's damaging blasts, to thin destruction dust and debris around it (`calm()` in `synfx/fx.ts`).
 - `powers:timeDilation {center, radius, scale, duration, source}` when Accelerated Perception starts. Informational; the slow itself is applied as a status.
 - `ability:end {abilityId}` when Living Lightning runs out of targets.
 

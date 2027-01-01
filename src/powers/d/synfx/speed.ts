@@ -2,7 +2,7 @@ import type { Entity } from '@/contracts';
 import type { K as Run } from '../core';
 import { yawOf, type Fx } from '../fx';
 import { TAU, dir3, flatDir, kit, out3, rgb, ring, rnd, sat, up, v3, type C, type Kit, type V3 } from './kit';
-import { INK, SOOT, VOLT, bed, bolt, chips, embers, flash, gash, jag, mark, puff, seg, slash, sparks, surge } from './fx';
+import { CLEAN, INK, SOOT, VOLT, bed, calm, bolt, chips, embers, flash, gash, jag, mark, puff, seg, slash, sparks, surge } from './fx';
 
 const HOT = rgb(0x9fb4ff), WARM = rgb(0xffb070);
 
@@ -49,7 +49,7 @@ export function skyStrike(fx: Fx, at: V3, s = 1, from?: V3, c: C = VOLT) {
 
 /** Living Lightning: the hero as a walking discharge. */
 export function liveCurrent(k: Run) {
-  const K = kit(k.ctx), fx = k.fx;
+  const K = kit(k.ctx), fx = k.fx, zone = calm(K, k.pos, 50, 8, CLEAN);
   skyStrike(fx, k.pos, 1.4);
   mark(K, 'shock', k.pos, 16, { c: VOLT, dur: 0.5 });
   const L = K.light(k.chest(), VOLT, 2.5, 18, Infinity);
@@ -75,7 +75,7 @@ export function liveCurrent(k: Run) {
   return {
     hop(a: V3, e: Entity, n: number) {
       const b = k.chest(), tgt = k.chest(e);
-      bed(K, e.position, 10, 12);
+      calm(K, e.position, 50, 8, { ...CLEAN, id: zone }); bed(K, e.position, 10, 12);
       bolt(K, a, b, { w: 0.7, life: 0.6, branches: 5, rough: 0.12 });
       bolt(K, a, b, { w: 0.2, life: 0.3, branches: 0, rough: 0.2, reroll: 0.06 });
       const line = seg(a, b, 10);
@@ -91,7 +91,7 @@ export function liveCurrent(k: Run) {
       fx.distort('wave', tgt, { size: 0.5, size1: 4, life: 0.25, strength: 0.6 });
     },
     end(c: V3) {
-      off(); bed(K, c, 12, 12);
+      off(); calm(K, c, 50, 8, { ...CLEAN, id: zone }); bed(K, c, 12, 12);
       skyStrike(fx, c, 2.2);
       for (let i = 0; i < 6; i++) K.after(0.05 + i * 0.06, () => skyStrike(fx, ring(c, rnd(8, 17), (i / 6) * TAU + rnd(0, 0.5)), 0.8));
       crawl(K, c, 14, 20, VOLT, 0.4);
@@ -131,6 +131,7 @@ export function shadowWake(fx: Fx, p: V3, dt: number) {
 
 export function phantomRush(k: Run, home: V3, span: number) {
   const K = kit(k.ctx), fx = k.fx;
+  calm(K, home, 70, span + 6, CLEAN);
   fx.screen?.desaturate(0.4, span + 1); K.dim(home, 25, rgb(0x0a0614), span + 1.4, 0.25, 0.8, 0.5);
   mark(K, 'ink', home, 6, { c: SHADE, dur: span + 3, grow: 0.4, cool: span + 2, spin: 0.4 });
   ink(K, k.chest(), 24, 1.4, 8);

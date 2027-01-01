@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { K as Run } from '../core';
 import type { Fx, Rock } from '../fx';
 import { BLACK, TAU, dir3, flatDir, in3, kit, mix, out3, rgb, ring, rnd, sat, sstep, up, v3, type V3 } from './kit';
-import { ASH, DUSTC, FIRE, SOOT, bolt, claimGround, chips, ejecta, embers, explode, flash, mark, puff, seg, sparks, surge, trail, volumeDef } from './fx';
+import { ASH, CLEAN, DUSTC, FIRE, SOOT, bolt, calm, dome, nova, claimGround, chips, ejecta, embers, explode, flash, mark, puff, seg, sparks, surge, trail, volumeDef } from './fx';
 import { skyStrike } from './speed';
 import { BUMP, cluster, facet, fbm3, geometry, grid, noise3, seeded, solid, spires, type Spire } from './solid';
 
@@ -88,7 +88,7 @@ vec2 field(vec3 p){
   return vec2(d * 3. / R, heat);
 }`, 36, `c += vec3(0.4, 0.4, 1.4) * uV.x * exp(-length(p - vec3(0., vExt.y * 0.3, 0.)) / (uP.x * 2.5)) * 0.25; c += vec3(1., 0.3, 0.06) * exp(-(p.y + vExt.y) / (uP.y * 0.2)) * 0.1 * uV.y;`);
 
-export const claim = (fx: Fx, at: V3, dur: number) => { claimGround(kit(fx.ctx), at, 2, dur, 0.5); };
+export const claim = (fx: Fx, at: V3, dur: number) => { const K = kit(fx.ctx); calm(K, at, 85, dur + 4, { dust: 0.15, fire: 0.2, debris: 0.4 }); claimGround(K, at, 2, dur, 0.5); };
 
 export function volcano(fx: Fx, at: V3, R: number, H: number, dur: number, onBomb: (from: V3) => void, stormy = false) {
   const K = kit(fx.ctx), g = fx.ground(at);
@@ -185,7 +185,7 @@ export function lavaBomb(k: Run, from: V3, to: V3, size: number, dmg: number, o:
 }
 export function bombHit(fx: Fx, p: V3, r: number) {
   const K = kit(fx.ctx);
-  explode(K, p, r * 0.8, { minor: Math.random() < 0.75 });
+  explode(K, p, r * 0.8, { minor: Math.random() < 0.75, life: 0.7 });
   mark(K, 'lava', p, r * 0.8, { dur: 7, cool: 4 });
 }
 
@@ -302,6 +302,7 @@ export function tectonic(k: Run, c: V3, R: number, H: number, lift: number, heig
   mark(K, 'crack', g, R * 1.5, { c: GRAV, dur: 10, grow: 0.3, cool: 6, heat: 1.2 });
   mark(K, 'glow', g, R * 1.6, { c: GRAV, dur: lift + 0.4, heat: 0.8 });
   mark(K, 'shock', g, R * 2, { c: GRAV, dur: 0.6 });
+  calm(K, g, R * 3.5, lift + 8, { dust: 0.15, fire: 0.1, debris: 0.3, slabs: 0.2 });
   claimGround(K, g, R * 0.7, lift + 1.5, 6);
   const L = K.light(up(g, 4), GRAV, 2, 30, Infinity);
   const lens = fx.distort('lens', up(g, H * 0.4), { size: R, life: lift + 0.3, strength: 0.2 });
@@ -351,21 +352,26 @@ export function tectonic(k: Run, c: V3, R: number, H: number, lift: number, heig
   const off = k.guard(() => task.kill());
   return () => {
     off();
-    fx.quake(g, R * 1.3, { slabs: 22, debris: 70, dust: 0.5 });
-    fx.rocks.debris(g, 30, 26, 1.3, { shape: 'boulder', radius: R * 0.6, trail: 0.3 });
+    fx.quake(g, R * 1.3, { slabs: 16, debris: 50, dust: 0.2 });
+    fx.rocks.debris(g, 30, 28, 1.3, { shape: 'boulder', radius: R * 0.6, trail: 0 });
     fx.rocks.debris(g, 14, 22, 1.5, { shape: 'roadslab', radius: R * 0.6 });
-    explode(K, up(g, 3), R * 0.6, { tint: GRAV, smoke: SOIL, minor: true });
+    nova(K, up(g, 5), GRAV, R * 2, 0.7, 0.9);
+    dome(K, g, GRAV, R * 2.6, 0.8, 0.6, 1.1);
+    for (let i = 0; i < 10; i++) { // jets of force escaping around the rim
+      const a = (i / 10) * TAU + rnd(0, 0.4), p0 = ring(g, R * 0.8, a, 1), pts = seg(p0, ring(g, R * rnd(1.3, 1.8), a, rnd(10, 22)), 10);
+      K.run(0.6, (u) => K.strip(pts, { k: 'energy', c: GRAV, w: (f) => 3 * (1 - f * 0.8) * (1 - u), a: 1.2 - u, seed: i / 10, scroll: 4, scale: 2 }, Math.max(2, Math.ceil(11 * out3(u * 4)))));
+    }
     flash(K, up(g, 4), GRAV, R * 2.2, 0.5, 3);
     mark(K, 'shock', g, R * 3, { c: GRAV, dur: 0.7, heat: 1.4 });
     mark(K, 'shock', g, R * 2.2, { c: GRAV2, dur: 0.8, heat: 1, delay: 0.15 });
     mark(K, 'crack', g, R * 1.8, { c: GRAV, dur: 10, grow: 0.15, cool: 4, heat: 1.5 });
-    surge(K, g, R * 2, 36, { life: 3.5, a: 0.55, g: GRAV, heat: 0.5 });
-    for (let i = K.n(20); i > 0; i--) { const a = rnd(0, TAU); K.emit({ k: 'dust', p: ring(g, R * rnd(0.3, 0.9), a, 2), v: v3(Math.cos(a) * 8, rnd(15, 40), Math.sin(a) * 8), drag: 1.6, s: 4, s1: rnd(8, 12), c: i % 2 ? DUSTC : SOIL, a: 0.55, life: rnd(2.5, 4), f0: 0.05, f1: 0.85 }); }
+    surge(K, g, R * 2, 28, { life: 3, a: 0.4, g: GRAV, heat: 0.6 });
+    for (let i = K.n(10); i > 0; i--) { const a = rnd(0, TAU); K.emit({ k: 'dust', p: ring(g, R * rnd(0.3, 0.9), a, 2), v: v3(Math.cos(a) * 8, rnd(15, 40), Math.sin(a) * 8), drag: 1.6, s: 4, s1: rnd(8, 12), c: i % 2 ? DUSTC : SOIL, g: GRAV, heat: 0.5, a: 0.4, life: rnd(2.5, 4), f0: 0.05, f1: 0.85 }); }
     sparks(K, up(g, 1), GRAV2, 120, 40, { up: 1, s: 0.06, life: 1 });
     const crown: Spire[] = [];
-    for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU + rnd(0, 0.3); cluster(crown, fx.ground(ring(g, R * rnd(0.9, 1.25), a)), rnd(6, 13), v3(Math.cos(a) * 0.7, 1, Math.sin(a) * 0.7), { n: 1, hold: rnd(3, 4.5), delay: rnd(0, 0.15) }); }
-    spires(K, crown, { glow: GRAV });
-    for (let i = 0; i < 8; i++) bolt(K, up(g, 1), ring(g, R * rnd(1.2, 2), (i / 8) * TAU, rnd(0, 3)), { c: GRAV, w: 0.7, life: 0.45, branches: 3, delay: rnd(0, 0.1) });
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU + rnd(0, 0.3); cluster(crown, fx.ground(ring(g, R * rnd(0.9, 1.25), a)), R * rnd(0.5, 1.0), v3(Math.cos(a) * 0.7, 1, Math.sin(a) * 0.7), { n: 1, hold: rnd(3, 4.5), delay: rnd(0, 0.15), w: 0.8 }); }
+    spires(K, crown, { glow: GRAV, cool: 6 });
+    for (let i = 0; i < 8; i++) bolt(K, up(g, 1), ring(g, R * rnd(1.2, 2), (i / 8) * TAU, rnd(0, 3)), { c: GRAV, w: 1.2, life: 0.6, branches: 3, delay: rnd(0, 0.1) });
     // debris left hanging in the residual field
     for (let i = fx.n(24); i > 0; i--) {
       const p = ring(g, R * rnd(0.2, 1.3), rnd(0, TAU)), h = rnd(2, 9), s = rnd(0.2, 0.7), life = rnd(1.5, 3);
@@ -391,12 +397,15 @@ export function gravHold(fx: Fx, e: { position: V3; height: number }, dur: numbe
 
 // ---------- fault runner ----------
 const FRICTION = rgb(0xff9a40);
+const BEDROCK = new THREE.Color(0.1, 0.085, 0.075);
+const FAULT_CALM = { dust: 0.1, fire: 0.1, debris: 0.25, slabs: 0.15 };
 /** One continuous rift that follows the runner, flanked by low outward-leaning slabs that keep the camera clear. */
 export function faultRun(k: Run) {
-  const K = kit(k.ctx), fx = k.fx, w = mix(1.0, 1.15, k.m);
+  const K = kit(k.ctx), fx = k.fx, w = mix(1.0, 1.15, k.m); // wider rifts cut real holes in the street
   let claimed: V3 | null = null;
+  const zone = calm(K, k.pos, 60, 8, FAULT_CALM);
   let anchor = k.pos.clone(), ch: ReturnType<Fx['chasm']> | null = null, chDir = v3(), step = 0, i = 0;
-  const wake = trail(K, { k: 'fire', c: FRICTION, w: 0.5, a: 0.7, scroll: 3 }, 0.4);
+  const wake = trail(K, { k: 'fire', c: FRICTION, w: 0.45, a: 0.7, scroll: 3 }, 0.35);
   const open = (from: V3, dir: V3) => {
     anchor = from.clone(); chDir = dir.clone();
     ch = fx.chasm(from.clone().addScaledVector(dir, -3), from.clone().addScaledVector(dir, 40), w, { manual: true, life: 9, depth: w * 3 + 1 });
@@ -406,6 +415,7 @@ export function faultRun(k: Run) {
     const dir = flatDir(a, b), side = v3(-dir.z, 0, dir.x), len = a.distanceTo(b);
     const blades: Spire[] = [];
     const along = ch ? b.clone().sub(anchor).dot(chDir) : 0;
+    calm(K, b, 60, 8, { ...FAULT_CALM, id: zone });
     if (!ch || dir.dot(chDir) < 0.93 || along > 36) open(a, dir);
     ch!.front = b.clone().sub(anchor).dot(chDir) + 6;
     if (!claimed || claimed.distanceTo(a) > 25) { claimed = a.clone(); claimGround(K, a, 0.5, 9, 0.3); }
@@ -415,63 +425,74 @@ export function faultRun(k: Run) {
         const s = rnd(0.9, 1.5) * (0.8 + w * 0.3), q = fx.ground(g.clone().addScaledVector(side, sg * (w * 1.3 + s * 0.7)));
         fx.rocks.erupt(q, { shape: 'roadslab', width: s, height: s * 0.9, dir: v3(side.x * sg * rnd(0.6, 1.1), 1, side.z * sg * rnd(0.6, 1.1)), hold: rnd(5, 7), sink: 1.5, rise: 0.18 });
         if ((i + (sg > 0 ? 1 : 0)) % 2 === 0) { // raked blades off the line of travel
-          const h = mix(2.5, 5, k.m) * rnd(0.7, 1.2);
-          cluster(blades, fx.ground(g.clone().addScaledVector(side, sg * (w + 5))), h, v3(side.x * sg * 0.8 + dir.x * 0.6, 1, side.z * sg * 0.8 + dir.z * 0.6), { n: 1, hold: 4, delay: 0.12, w: 0.8 });
+          const h = mix(3, 6, k.m) * rnd(0.7, 1.2);
+          cluster(blades, fx.ground(g.clone().addScaledVector(side, sg * (w + 5))), h, v3(side.x * sg * 0.7 + dir.x * 0.7, 1, side.z * sg * 0.7 + dir.z * 0.7), { n: 1, hold: 4, delay: 0.1, w: 0.65 });
         }
-        puff(K, q, 1.2, 1.1, 8, { dir: v3(side.x * sg, 0.4, side.z * sg), a: 0.4, life: 1.5 });
+        if (i % 2) puff(K, q, 1, 0.9, 10, { dir: v3(side.x * sg, 0.3, side.z * sg), a: 0.3, life: 1.2 });
       }
-      fx.rocks.debris(g, 5, 14, 0.18, { radius: w, dir: v3(dir.x * 0.3, 0.3, dir.z * 0.3), spread: 0.8 });
+      fx.rocks.debris(g, 5, 14, 0.18, { radius: w, dir: v3(dir.x * 0.3, 0.3, dir.z * 0.3), spread: 0.8, trail: 0 });
       chips(K, g, 10, 14, SOIL);
-      sparks(K, up(g, 0.3), FRICTION, 14, 18, { dir: v3(dir.x, 0.6, dir.z), spread: 0.8, s: 0.035 });
+      sparks(K, up(g, 0.3), FRICTION, 16, 20, { dir: v3(dir.x, 0.6, dir.z), spread: 0.8, s: 0.035 });
     }
-    spires(K, blades);
+    spires(K, blades, { c: BEDROCK, glow: FRICTION });
   };
   let last = k.pos.clone();
   const task = K.run(6, (_u, dt) => {
     const p = k.pos; wake.push(up(p, 0.6));
     if (p.distanceToSquared(last) > 0.01) {
       const d = flatDir(last, p);
-      for (let n = K.n(dt * 30); n > 0; n--) { const sg = n % 2 ? 1 : -1; K.emit({ k: 'wisp', p: up(p, 0.4), v: v3(-d.z * sg * 12 - d.x * 4, rnd(2, 6), d.x * sg * 12 - d.z * 4), drag: 3, s: 0.7, s1: 2, c: DUSTC, a: 0.4, life: 0.8, stretch: 0.06 }); }
-      sparks(K, up(p, 0.2), FRICTION, dt * 60, 14, { dir: v3(-d.x, 0.7, -d.z), life: 0.5 });
+      for (let n = K.n(dt * 20); n > 0; n--) { const sg = n % 2 ? 1 : -1; K.emit({ k: 'wisp', p: up(p, 0.4), v: v3(-d.z * sg * 14 - d.x * 4, rnd(1, 4), d.x * sg * 14 - d.z * 4), drag: 3, s: 0.6, s1: 1.6, c: DUSTC, a: 0.3, life: 0.7, stretch: 0.06 }); }
+      sparks(K, up(p, 0.2), FRICTION, dt * 80, 16, { dir: v3(-d.x, 0.7, -d.z), life: 0.5 });
     }
     last = p.clone();
   }, () => wake.stop());
   const off = k.guard(() => task.kill());
-  surge(K, k.pos, 6, 10, { a: 0.4 });
+  surge(K, k.pos, 6, 8, { a: 0.3, life: 1.2 });
   return { seg: seg_, end: off };
 }
 
 /** A fan of raked blades driven forward, carrying the runner's momentum into the ground. */
 export function faultBurst(fx: Fx, at: V3, dir: V3, m: number) {
   const K = kit(fx.ctx), g = fx.ground(at), r = mix(6, 16, m), side = v3(-dir.z, 0, dir.x);
+  calm(K, g, r * 4, 9, FAULT_CALM);
   claimGround(K, g, 1, 6, 0.3);
-  fx.rocks.debris(g, 40, 20, 0.4, { radius: r * 0.4, trail: 0 });
-  fx.rocks.debris(g, 14, 16, 0.6, { shape: 'roadslab', radius: r * 0.4, trail: 0 });
+  fx.rocks.debris(g.clone().addScaledVector(dir, r * 0.5), 40, 22, 0.4, { radius: r * 0.4, trail: 0, dir: v3(dir.x * 0.5, 0.5, dir.z * 0.5) });
+  fx.rocks.debris(g.clone().addScaledVector(dir, r * 0.5), 12, 18, 0.7, { shape: 'roadslab', radius: r * 0.4, trail: 0, dir: v3(dir.x * 0.5, 0.5, dir.z * 0.5) });
   fx.shake(0.7, 0.8); fx.screen?.shockwave(g, 0.6, 0.6, r * 1.5); fx.sound('earth.quake', g, 1);
-  const rows = 6, fan: Spire[] = [];
-  for (let j = 0; j < rows; j++) {
-    const f = j / (rows - 1), c = g.clone().addScaledVector(dir, f * r * 1.4);
-    for (let s = -2; s <= 2; s++) {
-      if (s === 0 && j < 2) continue;
-      const spread = Math.abs(s) / 2, p = c.clone().addScaledVector(side, s * r * (0.14 + f * 0.1) + rnd(-0.8, 0.8)).addScaledVector(dir, rnd(-1.5, 1.5));
-      const h = mix(8, 22, m) * (0.45 + f * 0.75) * (1 - spread * 0.45) * rnd(0.8, 1.15);
-      const lean = v3(dir.x * 0.5 + side.x * s * 0.2 + rnd(-0.15, 0.15), 1, dir.z * 0.5 + side.z * s * 0.2 + rnd(-0.15, 0.15));
-      cluster(fan, fx.ground(p), h, lean, { n: s === 0 ? 3 : 1, hold: 4 + f, delay: f * 0.25 + spread * 0.04, w: 1.1 });
+  const H = mix(10, 24, m), fan: Spire[] = [];
+  const at2 = (f: number, s: number) => fx.ground(g.clone().addScaledVector(dir, f).addScaledVector(side, s));
+  // three ridges racing outward, each blade taller than the last and leaning with the run
+  for (const ridge of [-1, 0, 1]) {
+    const rd = dir.clone().addScaledVector(side, ridge * 0.55).normalize(), rows = ridge ? 5 : 6;
+    for (let j = 0; j < rows; j++) {
+      const f = (j + (ridge ? 0.5 : 1)) / rows, dist = r * (0.1 + f * (ridge ? 1.3 : 1.6));
+      const p = fx.ground(g.clone().addScaledVector(rd, dist).addScaledVector(side, rnd(-1, 1) * r * 0.06));
+      const h = H * (0.4 + f * 0.9) * (ridge ? 0.8 : 1) * rnd(0.9, 1.1);
+      const lean = v3(rd.x * 0.55 + rnd(-0.1, 0.1), 1, rd.z * 0.55 + rnd(-0.1, 0.1));
+      cluster(fan, p, h, lean, { n: j === rows - 1 ? 3 : 1, hold: 4 + f, delay: f * 0.25, w: 0.85, rise: 0.18 });
+      K.after(f * 0.25, () => {
+        if (j > 1) puff(K, up(p, 0.8), 1.5, h * 0.12, 8, { flat: true, life: 1.8, a: 0.35 });
+        fx.rocks.debris(p, 4, 18, 0.45, { shape: 'boulder', dir: v3(rd.x * 0.6, 0.5, rd.z * 0.6), trail: 0 });
+        sparks(K, up(p, 0.5), FRICTION, 18, 26, { dir: v3(rd.x, 0.9, rd.z), s: 0.05 });
+        chips(K, p, 10, 18, SOIL, undefined, 0.12);
+      });
     }
-    K.after(f * 0.25, () => {
-      for (const sg of [-1, 1]) puff(K, up(c, 1).addScaledVector(side, sg * r * 0.5), 2, r * 0.14, 10, { dir: v3(side.x * sg + dir.x * 0.5, 0.3, side.z * sg + dir.z * 0.5), spread: 0.6, life: 2, a: 0.4, r: r * 0.15 });
-      fx.rocks.debris(c, 6, 20, 0.5, { shape: 'boulder', dir: v3(dir.x * 0.6, 0.4, dir.z * 0.6), trail: 0 });
-      sparks(K, up(c, 0.5), FRICTION, 30, 26, { dir: v3(dir.x, 0.8, dir.z), s: 0.05 });
-    });
+    const end = g.clone().addScaledVector(rd, r * 1.9);
+    fx.chasm(g.clone().addScaledVector(rd, 3), end, ridge ? 0.8 : 1.1, { speed: 60, life: 8 });
   }
-  spires(K, fan);
-  for (const s of [-1, 0, 1]) { const d = dir.clone().addScaledVector(side, s * 0.6).normalize(); fx.chasm(g.clone().addScaledVector(d, 3), g.clone().addScaledVector(d, r * 1.8), s ? 0.8 : 1.1, { speed: 60, life: 8 }); }
-  mark(K, 'crack', g.clone().addScaledVector(dir, r * 0.6), r * 1.1, { dur: 10, heat: 0 });
-  mark(K, 'shock', g, r * 2, { c: FRICTION, dur: 0.5, heat: 0.6 });
-  surge(K, g, r * 1.4, 14, { life: 2, a: 0.3 });
-  for (let i = 0; i < 14; i++) { // speed lines thrown forward
-    const a = g.clone().addScaledVector(side, rnd(-r, r) * 0.6).setY(g.y + rnd(0.5, 7)), pts = seg(a, a.clone().addScaledVector(dir, r * 2), 6);
-    K.run(0.5, (u) => K.strip(pts, { k: 'energy', c: FRICTION, w: (f) => 0.25 * Math.sin(f * Math.PI), a: (1 - u) * 0.6, scroll: 4 }), undefined, i * 0.02);
+  // a low collar of splinters around the stamp
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 8 - 0.5) * 3.2, d = dir.clone().applyAxisAngle(v3(0, 1, 0), a);
+    cluster(fan, fx.ground(g.clone().addScaledVector(d, r * rnd(0.35, 0.55))), H * rnd(0.15, 0.28), v3(d.x * 0.8, 1, d.z * 0.8), { n: 0, hold: 3.5, w: 0.8 });
+  }
+  spires(K, fan, { c: BEDROCK, glow: FRICTION, cool: 5 });
+  flash(K, up(g, 1.5), FRICTION, r * 0.8, 0.3, 1.5);
+  K.light(up(at2(r * 0.5, 0), 3), FRICTION, 4, 30, 0.8);
+  mark(K, 'crack', at2(r * 0.6, 0), r * 1.2, { c: FRICTION, dur: 10, cool: 3, heat: 1 });
+  mark(K, 'shock', g, r * 2.2, { c: FRICTION, dur: 0.5, heat: 1 });
+  for (let i = 0; i < 18; i++) { // speed lines thrown forward
+    const a = g.clone().addScaledVector(side, rnd(-r, r) * 0.6).setY(g.y + rnd(0.5, 8)), pts = seg(a, a.clone().addScaledVector(dir, r * 2), 6);
+    K.run(0.45, (u) => K.strip(pts, { k: 'energy', c: FRICTION, w: (f) => 0.3 * Math.sin(f * Math.PI), a: (1 - u) * 0.8, scroll: 4 }), undefined, i * 0.015);
   }
   fx.distort('wave', up(g, 2), { size: r * 0.4, size1: r * 2.4, life: 0.7, strength: 1.2 });
 }

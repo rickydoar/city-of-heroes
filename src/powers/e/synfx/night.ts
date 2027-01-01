@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Entity } from '@/contracts';
 import { HEAD, TAU, dir3, frag, out3, rgb, ring, rnd, sat, sstep, up, v3, type Def, type V3 } from '../../d/synfx/kit';
-import { INK, bed, embers, flash, gash, mark, puff, sparks, surge, trail } from '../../d/synfx/fx';
+import { CLEAN, INK, bed, calm, embers, flash, gash, mark, puff, sparks, surge, trail } from '../../d/synfx/fx';
 import { seeded, shard, solid } from '../../d/synfx/solid';
 import { center, type K as Run } from '../kit';
 import * as F from '../vfx/fx';
@@ -132,7 +132,7 @@ export function nightfall(k: Run, dir: V3, T: number) {
     },
     land(g: V3, r: number) {
       tips.forEach((t) => t.tr.stop()); body.stop();
-      bed(K, g, r * 0.7, 12, 0.3);
+      calm(K, g, r * 2.5, 7, CLEAN); bed(K, g, r * 0.7, 12, 0.3);
       darkBurst(K, g, r);
       rubbleBurst(K, g, 30, 20, 0.3);
       mark(K, 'crack', g, r * 1.2, { c: VOIDC, dur: 8, cool: 3 });
@@ -244,7 +244,7 @@ export function frozenNight(k: Run, g: V3, r: number) {
       K.emit({ k: 'blast', p: c, v: v3(0, 1, 0), s: 2.5, s1: 4.5, c: FOG, g: ICE, heat: 1.1, life: 1.4 });
     },
     end() {
-      bed(K, g, r * 0.6, 10, 0);
+      calm(K, g, r * 2, 7, CLEAN); bed(K, g, r * 0.6, 10, 0);
       for (let i = K.n(120); i > 0; i--) { const p = ring(g, rnd(3, r), rnd(0, TAU), 0.8); K.emit({ k: 'chip', p, v: v3(rnd(-6, 6), rnd(4, 12), rnd(-6, 6)), s: rnd(0.06, 0.18), c: RIME, g: ICE, heat: 1.5, life: rnd(0.8, 1.4), grav: 18, spin: 10 }); }
       for (let i = K.n(30); i > 0; i--) K.emit({ k: 'dust', p: ring(g, rnd(3, r), rnd(0, TAU), 1), v: v3(0, rnd(1, 4), 0), s: 1.5, s1: 4, c: i % 3 ? FOG : RIME, g: ICE, heat: 0.4, a: 0.55, life: rnd(1.5, 2.5), drag: 2 });
       mark(K, 'shock', g, r * 1.3, { c: ICE, dur: 0.6, heat: 1.1 });

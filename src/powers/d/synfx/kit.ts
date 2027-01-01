@@ -88,7 +88,7 @@ float softZ(float range){ if (uSoft.w <= 0.) return 1.; return sat((sceneZ() - 1
 `;
 
 // ---------- particles ----------
-export const K_ = { blast: 0, dust: 1, fire: 2, wisp: 3, flame: 4, spark: 5, glow: 6, chip: 7, ember: 8 } as const;
+export const K_ = { blast: 0, dust: 1, fire: 2, wisp: 3, flame: 4, spark: 5, glow: 6, chip: 7, ember: 8, cinder: 9 } as const;
 export type Kind = keyof typeof K_;
 export interface Emit {
   k: Kind; p: V3; v?: V3; life?: number; s?: number; s1?: number;
@@ -124,7 +124,7 @@ void main(){
   vec4 mv = viewMatrix * vec4(p, 1.);
   vec2 q = position.xy, off;
   vec3 L = mat3(viewMatrix) * uSun;
-  float asp = kind == 4. ? 0.5 : 1.;
+  float asp = kind == 4. ? 0.5 : kind == 9. ? 0.8 : 1.;
   if (a5.y > 0.) {
     vec3 vv = mat3(viewMatrix) * vel; float sp = length(vv.xy);
     vec2 ax = sp > 1e-3 ? vv.xy / sp : vec2(0., 1.); vec2 sd = vec2(ax.y, -ax.x);
@@ -137,7 +137,7 @@ void main(){
   mv.xy += off;
   vQ = off / max(s, 1e-3);
   vUv = vec2(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5);
-  if (seed > 0.5 && kind < 4.5) { vUv.x = 1. - vUv.x; L.x = -L.x; }
+  if (seed > 0.5 && (kind < 4.5 || kind == 9.)) { vUv.x = 1. - vUv.x; L.x = -L.x; }
   vL = L;
   float fin = kind < 1.5 || kind == 5. ? 0.03 : 0.12;
   float fade = smoothstep(0., fin, u) * (1. - smoothstep(kind < 1.5 ? 0.7 : 0.5, 1., u));
@@ -206,6 +206,17 @@ void main(){
     float d = smoothstep(0.5, 0.4, sqrt(r2) * 0.7 + (n - 0.5) * 0.7) * (1. - smoothstep(0.7, 1., r2)) * a;
     if (d < 0.01) discard;
     o = vec4((vCol.rgb * (uAmb + uSunCol * (0.5 + 0.5 * vQ.y)) + vG.rgb * vG.w * (1. - u)) * d, d);
+  } else if (kind == 9.) { // black flame: soot in the shape of fire, with embers burning in its heart
+    float f = mod(seed * 32. + t * 20., 32.), i = floor(f);
+    float h = mix(cellF(i), cellF(mod(i + 1., 32.)), f - i);
+    float n = flw(vec2(vUv.y * 0.8 + t * 0.8 + seed * 7., vUv.x * 0.6 + seed * 3.));
+    float e = h * (0.7 + n * 0.6) - 0.04 - u * 0.3;
+    float m = smoothstep(0., 0.3, e) * softZ(vS) * a;
+    if (m < 0.003) discard;
+    float low = smoothstep(0.45, 1., vUv.y);
+    float hot = (smoothstep(0.7, 1.25, e * 0.6 + n * 0.6) * (0.15 + low) + (1. - smoothstep(0.1, 0.35, e)) * smoothstep(0.55, 0.85, n) * 0.9) * vG.w * (1.2 - u * 0.7);
+    vec3 c = vCol.rgb * lit(0.3 + n * 0.6);
+    o = vec4((c + heatRamp(hot) * smoothstep(0.05, 0.3, hot)) * m, m * 0.92);
   } else {
     float fl = 0.6 + 0.4 * sin(t * 17. + seed * 90.);
     float g = exp(-r2 * 10.) * max(1. - r2, 0.) * a * fl;
@@ -245,7 +256,7 @@ class Sprites {
     set(4, g.r, g.g, g.b, e.drag ?? 0);
     set(5, e.grav ?? 0, e.stretch ?? 0, e.turb ?? 0, Math.random());
     set(6, o?.x ?? 0, o?.z ?? 0, o?.w ?? 0, o?.grow ?? 0);
-    set(7, kind === 4 ? rnd(-0.15, 0.15) : kind === 0 ? rnd(-0.6, 0.6) : rnd(0, TAU), e.spin ?? 0, e.f0 ?? 0, e.f1 ?? 1);
+    set(7, kind === 4 || kind === 9 ? rnd(-0.15, 0.15) : kind === 0 ? rnd(-0.6, 0.6) : rnd(0, TAU), e.spin ?? 0, e.f0 ?? 0, e.f1 ?? 1);
     this.last = Math.max(this.last, birth + life);
   }
   flush(now: number) {
@@ -264,7 +275,7 @@ class Sprites {
 const GREY = new THREE.Color(0.3, 0.3, 0.3);
 
 // ---------- ribbons ----------
-const RS = { bolt: 0, energy: 1, ink: 2, slash: 3, cut: 4, fire: 5, glow: 6 } as const;
+const RS = { bolt: 0, energy: 1, ink: 2, slash: 3, cut: 4, fire: 5, glow: 6} as const;
 export interface Strip {
   k: keyof typeof RS; c: C; c2?: C; w: number | ((u: number) => number); a?: number | ((u: number) => number);
   seed?: number; scroll?: number; scale?: number; sides?: V3[];
@@ -559,7 +570,7 @@ void main(){ vec4 a = texture2D(tV, vUv) * 0.4; a += (texture2D(tV, vUv + uPx * 
   clear() { for (const k of this.tasks) k.kill(); this.tasks = []; this.smoke.clear(); this.light_.clear(); }
 
   // ----- primitives -----
-  emit(e: Emit) { (e.k === 'dust' || e.k === 'wisp' || e.k === 'chip' || e.k === 'blast' ? this.smoke : this.light_).emit(this.time, e); }
+  emit(e: Emit) { (e.k === 'dust' || e.k === 'cinder' || e.k === 'wisp' || e.k === 'chip' || e.k === 'blast' ? this.smoke : this.light_).emit(this.time, e); }
   strip(pts: V3[], s: Strip, n = pts.length) {
     if (this.inUpdate) this.strips.draw(pts, s, n);
     else if (this.queued.length < 300) this.queued.push([pts.slice(0, n).map((p) => p.clone()), s]);

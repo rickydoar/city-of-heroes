@@ -143,7 +143,7 @@ export interface Spire { p: V3; h: number; dir: V3; w?: number; delay?: number; 
 let spireGeos: THREE.BufferGeometry[] | null = null;
 const _m = new THREE.Matrix4(), _p = v3(), _s = v3(), Y = v3(0, 1, 0);
 /** Thrust a field of bedrock blades out of the ground. `glow` lights seams near their base. */
-export function spires(K: Kit, all: Spire[], o: { c?: C; glow?: C; hot?: boolean } = {}) {
+export function spires(K: Kit, all: Spire[], o: { c?: C; glow?: C; hot?: boolean; cool?: number } = {}) {
   // keep the camera and the hero clear
   const hero = K.ctx.player?.position;
   const list = all.filter((s) => { const gap = 2 + s.h * 0.35; return Math.hypot(s.p.x - K.cam.x, s.p.z - K.cam.z) > gap && (!hero || Math.hypot(s.p.x - hero.x, s.p.z - hero.z) > gap); });
@@ -176,7 +176,7 @@ export function spires(K: Kit, all: Spire[], o: { c?: C; glow?: C; hot?: boolean
     }
   };
   put(0);
-  return K.add(root, end, (_u, _dt, t) => { put(t); glow(o.hot ? 1 - in3(t / end) : 1 - out3(t / 3)); }, () => { sets.forEach((s) => s.mesh.dispose()); m.dispose(); });
+  return K.add(root, end, (_u, _dt, t) => { put(t); glow(o.hot ? 1 - in3(t / end) : 1 - out3(t / (o.cool ?? 3))); }, () => { sets.forEach((s) => s.mesh.dispose()); m.dispose(); });
 }
 /** A main blade with smaller ones crowding its foot. */
 export function cluster(out: Spire[], p: V3, h: number, dir: V3, o: Partial<Spire> & { n?: number } = {}) {

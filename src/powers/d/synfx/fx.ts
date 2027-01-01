@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HEAD, TAU, basis, dir3, flatDir, out3, rgb, ring, rnd, sat, up, v3, type C, type Def, type Handle, type Kit, type Strip, type Task, type V3 } from './kit';
+import { BILL_VS, HEAD, TAU, frag, basis, dir3, flatDir, out3, rgb, ring, rnd, sat, up, v3, type C, type Def, type Handle, type Kit, type Strip, type Task, type V3 } from './kit';
 
 export const SOOT = rgb(0x2a2725), ASH = rgb(0x4a4541), DUSTC = rgb(0x8a7d70), INK = rgb(0x15121c);
 
@@ -107,6 +107,17 @@ void main(){
     float h = (1. - smoothstep(0., 0.25, d)) * (0.3 + n2.b * 0.8) * heat * ends * 0.8;
     vec3 g = uC1.r + uC1.g + uC1.b > 0. ? tintRamp(h * 1.5, uC1) : heatRamp(h * 1.4);
     o = vec4(vec3(0.01) * a + g, a);
+  } else if (k == 10) { // whirl of shadow ringed by fire
+    float an = atan(p.y, p.x) / TAU;
+    vec2 q = rot(uTime * 0.7 + r * 3.) * p;
+    float f = nz(q * 0.7 + uSeed).g, f2 = flw(q * 0.9 + uSeed), f3 = nz(q * 1.9).b;
+    float arms = 0.5 + 0.5 * sin(an * TAU * 5. + r * 9. - uTime * 4. + f * 3.);
+    float rr = r + (f - 0.5) * 0.25;
+    float a = (1. - smoothstep(0.7, 0.98, rr + (f2 - 0.5) * 0.15)) * rev * (0.6 + 0.4 * f2);
+    float rim = exp(-sq((rr - 0.78) * 14.)) * (0.3 + 1.1 * smoothstep(0.3, 0.8, f2 * 0.6 + f3 * 0.6));
+    float vein = smoothstep(0.8, 1.0, arms) * smoothstep(0.5, 1.0, f2 * 0.6 + f3 * 0.6) * smoothstep(0.2, 0.5, r) * (1. - smoothstep(0.75, 0.85, r));
+    float h = (rim * 0.55 + vein * 0.6) * heat * rev * edge;
+    o = vec4(vec3(0.008, 0.007, 0.01) * (0.5 + f2) * a + heatRamp(h) * smoothstep(0.1, 0.4, h), a * 0.92);
   } else { // broad shadow cast over everything beneath
     float a = (1. - smoothstep(0.3, 1., r + (n.r - 0.5) * 0.3)) * heat;
     o = vec4(uC1 * a, a);
@@ -115,7 +126,7 @@ void main(){
   gl_FragColor = vec4(o.rgb * uGain, o.a);
 }`,
 };
-const MK = { scorch: 0, scar: 1, lava: 2, ink: 3, frost: 4, crack: 5, glow: 6, shock: 7, furrow: 8, shade: 9 } as const;
+const MK = { scorch: 0, scar: 1, lava: 2, ink: 3, frost: 4, crack: 5, glow: 6, shock: 7, furrow: 8, shade: 9, cinder: 10 } as const;
 export interface MarkOpts { c?: C; dur?: number; grow?: number; heat?: number; cool?: number; spin?: number; delay?: number; to?: V3; depth?: number }
 /** Lay a mark of radius r. `heat` fades over `cool` seconds (defaults to the mark's life). */
 export function mark(K: Kit, kind: keyof typeof MK, at: V3, r: number, o: MarkOpts = {}): Handle | null {
@@ -365,7 +376,56 @@ export function beam(K: Kit, a: V3, b: V3, w: number, c: C, life = 0.4, o: { str
   }, undefined, o.delay);
 }
 
+// ---------- light bursts ----------
+/** Starburst of light with an expanding shell. */
+const NOVA: Def = {
+  geo: () => new THREE.PlaneGeometry(2, 2), vs: BILL_VS, order: 13,
+  fs: frag(/* glsl */ `
+  vec2 p = vUv * 2. - 1.; float r = length(p); if (r > 1.) discard;
+  vec2 dir = p / max(r, 1e-3); float an = atan(p.y, p.x) / TAU;
+  float e = 1. - pow(1. - uT, 3.), k = (1. - uT) * (1. - uT);
+  float s1 = nz(dir * 0.7 + uSeed).r, s2 = flw(vec2(r * 0.5 - e * 0.8, an * 6. + uSeed)), s3 = nz(vec2(r * 0.8 - e, an * 9.)).b;
+  float rays = smoothstep(0.45, 0.95, s2 * 0.7 + s3 * 0.5) * exp(-r / (0.08 + s1 * s1 * 0.7 * (0.3 + e)));
+  float shell = exp(-sq((r - e * 0.85 + (s1 - 0.5) * 0.2) * 14.)) * smoothstep(0.35, 0.9, s2 + s1 * 0.3);
+  float core = exp(-r * (7. + e * 14.)) * 3.;
+  float star = (exp(-abs(p.y) * 40.) * exp(-abs(p.x) * 3.) + exp(-abs(p.x) * 50.) * exp(-abs(p.y) * 5.) * 0.6) * k;
+  float h = (rays * 1.6 + shell * 1.2 + core + star * 1.5) * k * uP.x * (1. - smoothstep(0.7, 1., r)) * softZ(1.5);
+  o = vec4(tintRamp(h * 1.3, uC1), sat(h) * 0.35);`),
+};
+export function nova(K: Kit, p: V3, c: C, r: number, life = 0.6, heat = 1, delay = 0) {
+  return K.mesh(NOVA, { p, s: r, c, dur: life, fin: 0.02, fout: 0.1, delay, P: [heat, 0, 0, r * 0.3] });
+}
+
+/** Wall of pressure racing outward over the ground, torn into streaks. */
+const DOME: Def = {
+  geo: () => new THREE.SphereGeometry(1, 64, 12, 0, TAU, Math.PI * 0.15, Math.PI * 0.35), side: THREE.DoubleSide,
+  fs: frag(/* glsl */ `
+  float y = vUv.y;
+  float f1 = flw(vec2(y * 1.2 - uT * 2., vUv.x * 10. + uSeed)), f2 = nz(vec2(vUv.x * 6. + uSeed, y * 0.8 - uT)).r, f3 = nz(vec2(vUv.x * 16., y * 2. - uT * 2.)).g;
+  float reach = 0.25 + f2 * 0.9;
+  float wall = sq(1. - smoothstep(0., reach, y)) * smoothstep(0.45, 1., f1 * 0.7 + f3 * 0.5);
+  float lip = exp(-y * 14.) * smoothstep(0.3, 0.7, f2);
+  float h = (wall * 1.3 + lip * 0.8) * (1. - uT) * uP.x * softZ(1.) * smoothstep(4., 14., length(cameraPosition - vW));
+  o = vec4(tintRamp(h * 1.3, uC1), sat(h) * 0.25);`),
+};
+export function dome(K: Kit, g: V3, c: C, r: number, life = 0.7, flat = 0.6, heat = 1, delay = 0) {
+  return K.mesh(DOME, { p: g, s: 0.1, c, dur: life, fin: 0.02, fout: 0.1, delay, P: [heat, 0, 0, 0], tick: (m, u) => { const s = r * (0.3 + 0.7 * out3(u)); m.scale.set(s, s * flat, s); } });
+}
+
+// ---------- world interaction ----------
 let claims = 0;
+export interface CalmOpts { dust?: number; fire?: number; debris?: number; slabs?: number; id?: string }
+export const CLEAN: CalmOpts = { dust: 0.12, fire: 0.08, debris: 0.2, slabs: 0.15 };
+/**
+ * Thins the dust, fire and debris the destruction module throws up around an effect. Call before
+ * the damage that causes it. Returns an id that moves or refreshes the same zone.
+ */
+export function calm(K: Kit, at: V3, radius: number, duration = 6, o: CalmOpts = {}) {
+  const id = o.id ?? `synfx.calm${++claims}`;
+  if (K.engine) K.ctx.events?.emitAny?.('destruction:calm', { point: at.clone(), radius, duration, ...o, id });
+  return id;
+}
+
 /**
  * Tells the destruction module that this effect draws its own ground damage here, so repeated
  * blasts don't bury it under generic crater dust. Building damage is unaffected.

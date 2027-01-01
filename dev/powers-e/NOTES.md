@@ -10,7 +10,7 @@
 
 ## Events
 - Consumed: `entity:damaged`, `entity:killed`, `player:landed`.
-- Emitted: `ability:end {abilityId}` when Energy Torrent runs out; `player:landed` at the end of a Comet Landing dive.
+- Emitted: `ability:end {abilityId}` when Energy Torrent runs out; `player:landed` at the end of a Comet Landing dive; `destruction:calm` around synergy blasts to thin destruction dust and debris.
 
 ## Optional engine fields used when present
 `combat.applyStatus`, `player.sprinting`, `BaseMoveEvent.speed`, `render.weather`, `Prop.anchored`, `render.uniforms.skyFill`, `render.depthTexture`, `render.pipeline.final.uExposure`, `object.userData.fogged`.

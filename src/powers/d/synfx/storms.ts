@@ -1,6 +1,6 @@
 import type { Fx, Rock } from '../fx';
 import { BLACK, TAU, dir3, kit, out3, rgb, ring, rnd, sat, sstep, up, v3, type Kit, type V3 } from './kit';
-import { ASH, FIRE, SOOT, bed, bolt, embers, explode, flash, mark, quietImpact, sparks, surge, volumeDef } from './fx';
+import { ASH, CLEAN, FIRE, SOOT, bed, calm, dome, nova, bolt, embers, explode, flash, mark, quietImpact, sparks, surge, volumeDef } from './fx';
 
 export const RAD = rgb(0x6cff20), RAD_DEEP = rgb(0x2f8a10), RAD_DUST = rgb(0x55523f), RAD_DARK = rgb(0x2c2b24);
 
@@ -20,7 +20,7 @@ vec2 field(vec3 p){
   float prof = R * (0.28 + 0.45 * h * h + 0.3 * exp(-h * 9.));
   ` : `
   // dust devil: broad debris skirt and a widening funnel
-  float prof = R * (0.24 + 0.6 * pow(h, 1.6) + 0.5 * exp(-h * 7.));
+  float prof = R * (0.2 + 0.55 * pow(h, 1.7) + 0.55 * exp(-h * 8.) + 0.45 * smoothstep(0.7, 0.95, h));
   `}
   prof *= 0.4 + 0.6 * uP.z;
   if (r > prof * 1.8 + R * 0.1) return vec2(0.);
@@ -43,14 +43,16 @@ vec2 field(vec3 p){
   float smoke = d * (0.6 + h * 0.8) * 10. / R;
   return vec2(smoke, max(heat, 0.));
   ` : `
-  float body = (1.05 - rr) * 1.8 + (a.r - 0.5) * 1.6 + (b.g - 0.5) * 1.1 + (helix - 0.5) * 0.9 + (c - 0.5) * 0.7 - er;
+  float body = (1.05 - rr) * 1.8 + (a.r - 0.5) * 1.6 + (b.g - 0.5) * 1.1 + (helix - 0.5) * 1.1 + (c - 0.5) * 0.7 - er;
   float d = smoothstep(0., 0.3, body) * top;
-  float veins = smoothstep(0.66, 0.93, b.b * 0.45 + c * 0.4 + helix * 0.4) * sat(1.8 - rr);
-  float core = exp(-rr * rr * 2.5) * (0.4 + a.g);
-  float heat = (veins * 1.4 + core * 0.6) * d * uV.y * (1.2 - h * 0.9);
-  return vec2(d * 10. / R, heat);
+  // dark dust wound around a few burning seams, with the reactor glow breaking through gaps
+  float veins = smoothstep(0.84, 1.04, b.b * 0.4 + c * 0.35 + helix * 0.5) * sat(1.8 - rr);
+  float gaps = smoothstep(0.6, 0.85, a.g) * exp(-rr * rr * 1.5);
+  float pulse = exp(-sq((fract(h * 0.8 - uTime * 0.5) - 0.5) * 6.)) * helix;
+  float heat = (veins * 1.5 + gaps * 0.9 + pulse * 0.5) * d * uV.y * (1.25 - h * 0.9);
+  return vec2(d * (7. + 6. * (1. - helix)) / R, heat);
   `}
-}`, 40, fire ? `c += vec3(1., 0.3, 0.05) * 0.1 * exp(-(p.y + vExt.y) / (uP.y * 0.5)) * uV.y;` : `c += uC2 * 0.06 * uV.y * exp(-(p.y + vExt.y) / (uP.y * 0.6));`);
+}`, 40, fire ? `c += vec3(1., 0.3, 0.05) * 0.1 * exp(-(p.y + vExt.y) / (uP.y * 0.5)) * uV.y;` : `c += uC2 * 0.03 * uV.y * exp(-(p.y + vExt.y) / (uP.y * 0.5));`);
 const FIRE_FUNNEL = funnel(true), RAD_FUNNEL = funnel(false);
 
 /** Spiral the hero draws while running laps to spin a storm up. */
@@ -91,11 +93,14 @@ function dropDebris(fx: Fx, rocks: Rock[], pos: V3) {
 /** Shared driver for both storms. */
 function storm(fx: Fx, at: V3, R: number, H: number, dur: number, fire: boolean) {
   const K = kit(fx.ctx), pos = at.clone(), prev = at.clone(), lean = v3();
+  const hush = { dust: 0.15, fire: 0.1, debris: 0.4, slabs: 0.2 }, zone = calm(K, pos, R * 4, 6, hush);
   bed(K, pos, R * 1.3, dur + 8, fire ? 0.8 : 0.3);
-  const ext = v3(R * 1.6, H * 0.62, R * 1.6);
+  const ext = v3(R * (fire ? 1.6 : 2.1), H * 0.62, R * (fire ? 1.6 : 2.1));
+  const stain = fire ? null : mark(K, 'ink', pos, 22, { c: RAD, dur: dur + 1, grow: 1.2, cool: dur * 3, spin: 0.5, heat: 0.6 });
+  if (!fire) K.dim(pos, 30, rgb(0x060a04), dur + 1, 1, 1.5, 0.25);
   let endT = -1, t = 0, fade = 1;
   const vol = K.volume(fire ? FIRE_FUNNEL : RAD_FUNNEL, {
-    p: up(pos, ext.y), s: ext, c: fire ? rgb(0x3a3532) : rgb(0x6a6a58), c2: fire ? undefined : RAD, dur: Infinity, fin: 0.2, P: [R, H, 0.05, 0],
+    p: up(pos, ext.y), s: ext, c: fire ? rgb(0x3a3532) : rgb(0x4a483c), c2: fire ? undefined : RAD, dur: Infinity, fin: 0.2, P: [R, H, 0.05, 0],
     tick: (m, _u, dt, age) => {
       m.position.set(pos.x, pos.y + ext.y, pos.z);
       m.u.uP.value.z = 0.05 + 0.95 * out3(age / 1.1);
@@ -113,7 +118,7 @@ function storm(fx: Fx, at: V3, R: number, H: number, dur: number, fire: boolean)
     const w = R * 0.2 * sstep(0, 0.5, h), sd = (vol?.m.u.uSeed.value as number) ?? 0;
     return o.set(pos.x + lean.x * h * h + Math.sin(h * 5 - K.time * 1.6 + sd) * w, pos.y + h * H, pos.z + lean.z * h * h + Math.cos(h * 4 - K.time * 1.3) * w);
   };
-  const prof = (h: number) => (fire ? R * (0.28 + 0.45 * h * h + 0.3 * Math.exp(-h * 9)) : R * (0.24 + 0.6 * h ** 1.6 + 0.5 * Math.exp(-h * 7)));
+  const prof = (h: number) => (fire ? R * (0.28 + 0.45 * h * h + 0.3 * Math.exp(-h * 9)) : R * (0.2 + 0.55 * h ** 1.7 + 0.55 * Math.exp(-h * 8) + 0.45 * sstep(0.7, 0.95, h)));
   const o = v3();
   let zap = 0.5, scorchT = 0;
   if (fire) { explode(K, pos, R * 0.45); } else { surge(K, pos, R * 1.2, 24, { c: RAD_DUST, g: RAD, heat: 0.5 }); flash(K, up(pos, 3), RAD, R * 0.6, 0.4, 1); }
@@ -123,7 +128,7 @@ function storm(fx: Fx, at: V3, R: number, H: number, dur: number, fire: boolean)
     else if (t > dur + 0.5) return false;
     const grow = out3(t / 1.1);
     if (L) { L.position.set(pos.x, pos.y + 4, pos.z); L.intensity = (fire ? 3 + Math.sin(t * 19) * 0.6 : 2.5) * fade; }
-    glow?.m.position.copy(pos);
+    glow?.m.position.copy(pos); stain?.m.position.copy(pos);
     const orb = (w: number, g = 0) => ({ x: pos.x, z: pos.z, w, grow: g });
     // helical strands wrapping the column
     const ns = fire ? 5 : 6;
@@ -136,11 +141,19 @@ function storm(fx: Fx, at: V3, R: number, H: number, dur: number, fire: boolean)
       }
       const env = Math.sin(ph * Math.PI) * fade;
       if (fire) K.strip(strands, { k: 'fire', c: BLACK, w: (f) => R * 0.14 * Math.sin(f * Math.PI) + 0.05, a: env * (1 - h0), seed: s / ns, scroll: 2.5, scale: 2 });
-      else if (s % 2) K.strip(strands, { k: 'fire', c: RAD, w: (f) => R * 0.08 * Math.sin(f * Math.PI) + 0.03, a: env * 0.8, seed: s / ns, scroll: 2, scale: 2 });
-      else K.strip(strands, { k: 'ink', c: RAD_DUST, c2: RAD_DEEP, w: (f) => R * 0.16 * Math.sin(f * Math.PI) + 0.05, a: env * 0.6, seed: s / ns, scroll: 1.5, scale: 3 });
+      else if (s % 2) K.strip(strands, { k: 'energy', c: RAD, w: (f) => R * 0.1 * Math.sin(f * Math.PI) + 0.03, a: env, seed: s / ns, scroll: 2, scale: 2 });
+      else K.strip(strands, { k: 'ink', c: RAD_DARK, c2: RAD_DEEP, w: (f) => R * 0.18 * Math.sin(f * Math.PI) + 0.05, a: env * 0.8, seed: s / ns, scroll: 1.5, scale: 3 });
+    }
+    if (!fire) for (let s = 0; s < 4; s++) { // inflow arms dragging fallout in off the street
+      for (let i = 0; i < 40; i++) { const f = i / 39, a = t * 1.6 + s * 1.57 + f * 2.6, rr = (20 - f * (20 - R * 0.3)) * (0.5 + 0.5 * grow); strands[i].set(pos.x + Math.cos(a) * rr, pos.y + 0.6 + f * f * 5, pos.z + Math.sin(a) * rr); }
+      K.strip(strands, { k: s % 2 ? 'energy' : 'ink', c: s % 2 ? RAD : RAD_DARK, c2: RAD_DEEP, w: (f) => (s % 2 ? 0.7 : 1.8) * Math.sin(f * Math.PI) + 0.05, a: (f) => Math.sin(f * Math.PI) * fade * grow * 0.8, seed: s / 4, scroll: 2, scale: 2 });
     }
     if (endT >= 0) return;
     const sc = R / 10;
+    if (!fire) for (let i = K.n(dt * 7); i > 0; i--) { // storm cap
+      const h = rnd(0.85, 1.0) * grow, a = rnd(0, TAU); axis(h, o);
+      K.emit({ k: 'dust', p: ring(o, prof(h) * 0.8, a), v: v3(0, rnd(1, 4), 0), s: R * 0.35, s1: R * rnd(0.6, 0.9), c: RAD_DARK, g: RAD, heat: 0.25, a: 0.55, life: rnd(2, 3), drag: 0.8, spin: 0.4, f0: 0.2, f1: 0.8, orbit: orb(1.2, R * 0.3) });
+    }
     if (fire) {
       for (let i = K.n(dt * 30); i > 0; i--) {
         const h = Math.random() ** 1.6 * 0.7 * grow, a = rnd(0, TAU), rr = prof(h) * rnd(0.8, 1.15);
@@ -160,12 +173,12 @@ function storm(fx: Fx, at: V3, R: number, H: number, dur: number, fire: boolean)
         K.emit({ k: 'spark', p: ring(pos, prof(h) * 1.3, a, h * H), v: v3(0, rnd(6, 18), 0), s: rnd(0.03, 0.06), c: FIRE, life: rnd(0.8, 1.8), stretch: 0.025, orbit: orb(rnd(3, 5), rnd(1, 6)) });
       }
       for (let i = K.n(dt * 8); i > 0; i--) K.emit({ k: 'wisp', p: ring(pos, R * 0.9, rnd(0, TAU), 1), v: v3(0, 1, 0), s: R * 0.2, s1: R * 0.4, c: ASH, a: 0.4, life: 1.6, orbit: orb(2.2, -2) });
-      if ((scorchT -= dt) <= 0) { scorchT = 0.8; bed(K, pos, R * 1.3, 10, 0.8); mark(K, 'scorch', pos, R * 0.8, { dur: 10, cool: 5 }); }
+      if ((scorchT -= dt) <= 0) { scorchT = 0.8; calm(K, pos, R * 4, 6, { ...hush, id: zone }); bed(K, pos, R * 1.3, 10, 0.8); mark(K, 'scorch', pos, R * 0.8, { dur: 10, cool: 5 }); }
     } else {
       for (let i = K.n(dt * 22); i > 0; i--) {
         const h = Math.random() ** 1.4 * 0.85 * grow, a = rnd(0, TAU);
         axis(h, o);
-        K.emit({ k: i % 2 ? 'wisp' : 'dust', p: ring(o, prof(h) * rnd(0.8, 1.15), a), v: v3(0, rnd(4, 9), 0), s: (1.5 + h * 3) * sc * 1.2, s1: (3 + h * 4) * sc * 1.2, c: i % 3 ? RAD_DUST : RAD_DARK, g: RAD, heat: 0.5 * (1 - h), a: 0.35, life: rnd(1, 1.6), spin: 1.2, f0: 0.2, f1: 0.7, orbit: orb(4 - h * 2.5, 1.5) });
+        K.emit({ k: i % 2 ? 'wisp' : 'dust', p: ring(o, prof(h) * rnd(0.8, 1.15), a), v: v3(0, rnd(4, 9), 0), s: (1.5 + h * 3) * sc * 1.2, s1: (3 + h * 4) * sc * 1.2, c: i % 3 ? RAD_DUST : RAD_DARK, g: RAD, heat: 0.3 * (1 - h), a: 0.4, life: rnd(1, 1.6), spin: 1.2, f0: 0.2, f1: 0.7, orbit: orb(4 - h * 2.5, 1.5) });
       }
       for (let i = K.n(dt * 12); i > 0; i--) // ground-hugging fallout rolling out to the damage radius
         K.emit({ k: 'dust', p: ring(pos, R * rnd(0.5, 1), rnd(0, TAU), 1.2), v: v3(0, 0.6, 0), s: 2, s1: 4.5, c: RAD_DUST, g: RAD, heat: 0.5, a: 0.3, life: rnd(2, 3), spin: 0.5, f0: 0.25, f1: 0.85, orbit: orb(1.2, 5) });
@@ -174,18 +187,18 @@ function storm(fx: Fx, at: V3, R: number, H: number, dur: number, fire: boolean)
         K.emit({ k: i % 2 ? 'spark' : 'ember', p: ring(pos, prof(h) * rnd(0.8, 2) + 1, a, h * H), v: v3(0, rnd(2, 10), 0), s: i % 2 ? 0.04 : rnd(0.08, 0.16), c: RAD, life: rnd(0.8, 2), stretch: i % 2 ? 0.03 : 0, turb: 1, orbit: orb(rnd(2, 4), rnd(0, 5)) });
       }
       if ((zap -= dt) <= 0) {
-        zap = rnd(0.15, 0.45);
+        zap = rnd(0.12, 0.35);
         const h = rnd(0.15, 0.7) * grow, a = rnd(0, TAU), A = ring(axis(h, o), prof(h) * 0.5, a);
         const B = Math.random() < 0.5 ? ring(pos, rnd(R * 0.6, 18), a + rnd(-0.6, 0.6)) : ring(axis(h + 0.25, o), prof(h + 0.25) * 1.2, a + 1.5);
-        bolt(K, A, B, { c: RAD, w: 0.6, life: 0.3, branches: 4 });
+        bolt(K, A, B, { c: RAD, w: 0.9, life: 0.35, branches: 5 });
         flash(K, A, RAD, 5, 0.25, 1.2);
         if (B.y - pos.y < 0.5) { sparks(K, B, RAD, 12, 10, { up: 1 }); mark(K, 'scar', B, 3, { c: RAD, dur: 3, cool: 1.5 }); }
       }
-      if ((scorchT -= dt) <= 0) { scorchT = 1; bed(K, pos, R * 1.3, 10, 0.3); mark(K, 'shock', pos, 22, { c: RAD, dur: 0.9, heat: 0.5 }); mark(K, 'crack', pos, R, { c: RAD, dur: 6, cool: 4, heat: 0.7 }); }
+      if ((scorchT -= dt) <= 0) { scorchT = 1; calm(K, pos, R * 4, 6, { ...hush, id: zone }); bed(K, pos, R * 1.3, 10, 0.3); mark(K, 'shock', pos, 24, { c: RAD, dur: 0.9, heat: 0.9 }); mark(K, 'crack', pos, R, { c: RAD, dur: 6, cool: 4, heat: 0.7 }); }
     }
-  }, () => { vol?.kill(); glow?.kill(); L?.release(); dropDebris(fx, rocks, pos); });
+  }, () => { vol?.kill(); glow?.kill(); stain?.kill(); L?.release(); dropDebris(fx, rocks, pos); });
   if (!vol) fallback(fx, pos, R, H, dur, fire);
-  return { pos, end: () => { if (endT < 0) { endT = 0; L?.release(); if (!fire) { surge(K, pos, 16, 30, { c: RAD_DUST, g: RAD, heat: 0.4 }); embers(K, up(pos, 6), RAD, 80, 14, 6, 2.5); } } } };
+  return { pos, end: () => { if (endT < 0) { endT = 0; L?.release(); if (!fire) { nova(K, up(pos, 6), RAD, 18, 0.7, 0.8); dome(K, pos, RAD, 24, 0.8, 0.4, 0.8); mark(K, 'shock', pos, 28, { c: RAD, dur: 0.8, heat: 1.3 }); mark(K, 'scar', pos, 12, { c: RAD, dur: 7, cool: 4 }); surge(K, pos, 16, 30, { c: RAD_DUST, g: RAD, heat: 0.4 }); embers(K, up(pos, 6), RAD, 80, 14, 6, 2.5); } } } };
 }
 function fallback(fx: Fx, pos: V3, R: number, H: number, dur: number, fire: boolean) {
   const pal = fire ? { core: 0xffd9a0, mid: 0xff7a24, edge: 0xa82a08 } : { core: 0xeaffd0, mid: 0x8fd04a, edge: 0x3c6a1a };
@@ -199,6 +212,7 @@ export const falloutStorm = (fx: Fx, at: V3, R: number, H: number, dur: number) 
 /** The whirl detonates up its whole height. */
 export function whirlBurst(fx: Fx, p: V3, R: number, H: number) {
   const K = kit(fx.ctx), c = p.clone();
+  calm(K, c, R * 4, 7, { ...CLEAN, debris: 0.4, fire: 0.2 });
   explode(K, c, R * 0.9);
   for (let i = 1; i <= 5; i++) K.after(i * 0.07, () => explode(K, ring(c, R * 0.3, i * 2.4, (H * i) / 8), R * (0.8 - i * 0.08), { minor: true, ground: false }));
   for (let i = 0; i < 8; i++) K.after(0.1 + i * 0.04, () => explode(K, ring(c, R * rnd(0.8, 1.3), (i / 8) * TAU), R * 0.4, { minor: true }));

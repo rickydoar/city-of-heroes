@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Entity } from '@/contracts';
 import { BILL_VS, TAU, dir3, frag, in3, out3, rgb, ring, rnd, sstep, up, v3, type Def, type V3 } from '../../d/synfx/kit';
-import { INK, beam, bed, bolt, chips, ejecta, embers, explode, flash, mark, puff, sparks, surge } from '../../d/synfx/fx';
+import { CLEAN, INK, beam, bed, calm, bolt, chips, ejecta, embers, explode, flash, mark, puff, sparks, surge } from '../../d/synfx/fx';
 import { center, type K as Run } from '../kit';
 import * as F from '../vfx/fx';
 import { DUSKC, DUSKD, VOIDC, VOIDW, arr, bit, darkBurst, inkPuff, rubble, rubbleBurst, scope, spiral, swarm, tumble } from './common';
@@ -43,7 +43,7 @@ const HOLE: Def = {
 
 export function voidMaw(k: Run, g: V3, c: V3, r: number, dur: number, caught: Set<Entity>) {
   const S = scope(k), K = S.K, R0 = 3.2;
-  bed(K, g, r * 0.7, dur + 10, 0.3);
+  calm(K, g, r * 2.5, dur + 6, CLEAN); bed(K, g, r * 0.7, dur + 10, 0.3);
   const tilt = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, rnd(0, 3), 0.15));
   let size = 0.01;
   const scaleAt = (t: number) => Math.max(0.01, out3(t / 0.7) * (t > dur - 0.35 ? 1 - in3((t - dur + 0.35) / 0.35) * 0.9 : 1 + 0.03 * Math.sin(t * 8)));
@@ -179,7 +179,7 @@ const FLARE: Def = {
 
 export function eclipse(k: Run, g: V3, c: V3, r: number, dur: number) {
   const S = scope(k), K = S.K, R0 = 8;
-  bed(K, g, r, dur + 10, 0.6);
+  calm(K, g, r * 2, dur + 6, CLEAN); bed(K, g, r, dur + 10, 0.6);
   S.add(K.dim(g, r, rgb(0x0c0608), dur + 0.1, 1.1, 0.1, 0.6));
   S.add(K.mesh(ECLIPSE, { p: c, s: R0 * 3.6, c: DUSKC, c2: DUSKD, dur: dur + 0.15, fin: 0.3, fout: 0.15, P: [0, 0, 0, 6],
     tick: (m, _u, _dt, t) => {
