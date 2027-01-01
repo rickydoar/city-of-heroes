@@ -46,6 +46,9 @@ Sounds: `telekinesis.grab|push|throw`, `gravity.well|crush|lift|singularity`, `i
 - `node dev/powers-b/capture.mjs dev/powers-b/stills.mjs <out>` and `video.mjs` record media (needs `puppeteer-core`; set `PUPPETEER`, `PORT`, `SHOTS`, `CLIPS`).
 - `node dev/powers-b/engine-check.mjs <out> [w] [h] [quality]` runs the pack inside the assembled game (`POWERS`, `ONLY`, `QUERY`).
 
+## Synergy effects
+`src/powers/b/synfx.ts` draws the synergies, built on the kit in `src/powers/a/synfx/`. Blasts pass `fx: false` and replay the stock explosion's shake, hit stop and sound. Spawned boulders get their rock mesh after spawning, so their collision size is unchanged. Capture them with `dev/powers-a/synergy-capture.mjs`.
+
 ## Known gaps
 - Tested in the harness and in the assembled build on `main` (519a1c6). Glacier Lance Volley and Orbit Breaker were only tested in the harness, because ice and flight were not in that build.
 - In the living-city module, native props are drawn instanced, so the shrink while being swallowed is invisible for them.

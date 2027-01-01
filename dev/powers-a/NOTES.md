@@ -35,6 +35,13 @@ Reel in the real city: the same command with `dev/powers-a/shots/reel.mjs 1280 7
 - Big held props are lowered onto the hero's hands, because the kit floats them `radius * 0.8` overhead.
 - Refraction copies the current render target. It is off on `low` quality.
 
+## Synergy effects
+`src/powers/a/synfx/` draws every synergy of this pack and supplies the shared kit for pack B's synergies (`src/powers/b/synfx.ts`).
+- `core.ts` runs on the pack's effect clock. `recipes.ts` holds layered blasts, quakes, comets, streams and lightning, plus `quakeFeel`/`boomFeel`, which keep the shake, hit stop and sound of the effects they replace. Meteor Dive and Supernova Impact keep the original crater; the self-buffs drop it so the transformed hero stays visible.
+- `skin.ts` grows stone, magma or irradiated skin over the hero and attaches rock to the bones. Ice comes from pack G's renderer and rock from pack D's.
+- Blasts centred on the hero put their smoke and fire on the far side so the view stays open. `fissure` takes a visual-only `calm` distance for the same reason.
+- Capture in the real game: `node dev/powers-a/synergy-capture.mjs <out> [meteorDive,starfall] [--video] [--at 0.5,1] [--root <other checkout>]`.
+
 ## Dependencies
 None beyond three.js.
 
@@ -43,4 +50,5 @@ None beyond three.js.
 
 ## Known gaps
 - Caught projectiles are shown as a chunk of debris.
+- Dust and fire from the destruction module can hide the larger synergy effects on narrow streets.
 - Tested on `main` (519a1c6), which has stub monsters and no destruction module. Balance against real monsters and real `ground:cut` holes is unchecked.
