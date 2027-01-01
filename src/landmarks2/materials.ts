@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext } from '@/contracts';
+import { engineAtmos } from './atmos';
 
 export const MAX_DMG = 24;
 export const MAX_SEG = 512;
@@ -103,7 +104,7 @@ const SURF_F_PARS = /* glsl */`
 ${COMMON}
 precision highp sampler2DArray;
 uniform sampler2DArray tAlb; uniform sampler2DArray tNrm; uniform sampler2DArray tMsk;
-uniform sampler2D tMacro; uniform sampler2D tCrack; uniform sampler2D tRust; uniform sampler2D tBurn;
+uniform sampler2D tMacro; uniform sampler2D tCrack; uniform sampler2D tRust; uniform sampler2D tBurn; uniform sampler2D tWeather;
 uniform float uSea;
 varying vec4 vCol; varying vec4 vAux; varying vec3 vW; varying vec3 vWN; varying vec2 vT; varying float vHole;
 float bh(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -132,27 +133,39 @@ vec3 col=vCol.rgb; float rough=msk.g; float metal=0.0; float ao=msk.r*vCol.a; ve
 float glow=vAux.y/127.0;
 float nStr=1.0;
 if(lay<=1){
-  // weathered painted steel
-  float fade=smoothstep(0.35,0.7,mac.r);
-  float streak=smoothstep(0.5,0.8,mac2.g*0.6+mac.g*0.4)*(1.0-abs(wn.y));
+  // weathered painted steel: repaint patches, sun fade, grime runs and chipped edges
+  vec3 wx=texture2D(tWeather,wuv/vec2(31.0,47.0)).rgb;
+  vec3 wf=texture2D(tWeather,wuv/7.3+0.21).rgb;
+  vec2 cell=floor(vec2(wuv.x/9.0+floor(wuv.y/14.0)*0.37,wuv.y/14.0));
+  float patchT=bh(cell)-0.5, patchH=bh(cell+17.0)-0.5;
+  float vert=1.0-abs(wn.y);
+  float lumC=dot(col,vec3(0.3,0.59,0.11));
+  col=mix(vec3(lumC),col,0.86);
   col*=alb/0.6;
-  col*=mix(0.86,1.1,mac.r)*mix(0.94,1.05,mac2.b);
-  col=mix(col,col*vec3(1.06,1.02,0.98)+0.012,fade*0.5);
-  col*=1.0-0.22*streak;
-  float wear=clamp(msk.b*(lay==0?0.9:0.25)*(0.4+mac.b),0.0,1.0);
+  float tone=(mac.r-0.5)*0.55+(wx.r-0.5)*0.35+patchT*0.16+(wf.r-0.5)*0.12;
+  col*=1.0+tone;
+  col*=vec3(1.0+patchH*0.06,1.0,1.0-patchH*0.08);
+  // chalky sun-faded areas
+  float fade=smoothstep(0.5,0.8,mac.b*0.6+wx.r*0.4+patchT*0.15);
+  col=mix(col,mix(col,vec3(lumC*1.25),0.45)+0.01,fade*0.6);
+  float runs=clamp(wx.g*1.3+wf.g*0.5,0.0,1.0)*vert;
+  float streak=smoothstep(0.55,0.85,mac2.g*0.6+mac.g*0.4)*vert;
+  col*=mix(vec3(1.0),vec3(0.62,0.58,0.55),clamp(runs*0.7+streak*0.35,0.0,1.0));
+  float wear=clamp(msk.b*(lay==0?1.0:0.3)*(0.5+mac.b)+smoothstep(0.78,0.9,wf.b+ (wx.b-0.5)*0.5)*0.6,0.0,1.0);
   vec3 rust=texture2D(tRust,tuv*1.7).rgb;
-  col=mix(col,rust*0.7,wear*0.55);
+  col=mix(col,rust*0.55,wear*0.6);
   // grime settles on upward faces
   col=mix(col,col*0.7+vec3(0.02,0.018,0.015),smoothstep(0.6,1.0,wn.y)*0.5);
-  rough=clamp(rough+0.12*(mac2.b-0.5)+0.1*streak+0.2*wear,0.3,0.95);
-  metal=rl==1?0.35:0.0;
-  if(rl==1) rough*=0.85;
+  rough=clamp(rough+0.08+0.2*(wx.r-0.5)+patchT*0.12+0.12*runs+0.1*fade+0.2*wear,0.35,0.95);
+  metal=rl==1?0.3:0.0;
+  if(rl==1) rough*=0.9;
   nStr=lay==0?1.0:0.5;
 }else if(lay==2){
   col*=alb/0.33;
   float streak=smoothstep(0.48,0.78,mac2.g*0.5+texture2D(tMacro,vec2(wuv.x/41.0,wuv.y/120.0)).g*0.5)*(1.0-abs(wn.y));
   col*=mix(0.8,1.12,mac.r)*mix(0.9,1.06,mac2.b);
   col*=mix(vec3(1.0),vec3(0.66,0.64,0.6),streak*0.45*smoothstep(0.3,0.7,mac.b));
+  col*=1.0-0.35*texture2D(tWeather,wuv/vec2(27.0,40.0)).g*(1.0-abs(wn.y));
   col*=mix(0.92,1.05,msk.b);
   // tidal band and algae at the waterline
   float h=vW.y-uSea+(mac2.b-0.5)*2.5;
@@ -208,7 +221,7 @@ if(lay<=1){
   // wrapped main cable
   float wr=sin(vT.y*6.2832*12.0); float fw=fwidth(vT.y)*12.0;
   nrmT=vec3(0.0,wr*0.25*(1.0-smoothstep(0.2,0.6,fw)),1.0);
-  col*=alb/0.64*mix(0.9,1.08,mac.r); rough=0.5; nStr=1.0;
+  col=mix(vec3(dot(col,vec3(0.3,0.59,0.11))),col,0.86)*alb/0.64*mix(0.85,1.12,mac.r); rough=0.55; nStr=1.0;
 }else if(lay==6){
   nrmT=vec3(0,0,1); rough=0.3;
   emis=glowColor(vAux.z)*glow*uNight*6.0; glow=0.0;
@@ -232,7 +245,7 @@ if(lay<=1){
   }
   float dth=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
   if(m<(aa<0.01?0.5:mix(0.5,dth,0.85))) discard;
-  nrmT=vec3(0,0,1); rough=0.6; ao=vCol.a;
+  nrmT=vec3(0,0,1); rough=0.6; ao=vCol.a; col=mix(vec3(dot(col,vec3(0.3,0.59,0.11))),col,0.86)*mix(0.85,1.1,mac.r);
 }else if(lay==8){
   col*=alb/0.25; rough=0.9;
 }
@@ -319,7 +332,7 @@ export async function createMaterials(ctx: GameContext) {
     uPx: { value: 0.001 },
     uGlow: { value: 1 },
   };
-  const tex = { tAlb: { value: tAlb }, tNrm: { value: tNrm }, tMsk: { value: tMsk }, tMacro: { value: loadTex('macro') }, tCrack: { value: loadTex('crack') }, tRust: { value: loadTex('rust_d', true) }, tBurn: { value: loadTex('burn_d', true) } };
+  const tex = { tAlb: { value: tAlb }, tNrm: { value: tNrm }, tMsk: { value: tMsk }, tMacro: { value: loadTex('macro') }, tCrack: { value: loadTex('crack') }, tRust: { value: loadTex('rust_d', true) }, tBurn: { value: loadTex('burn_d', true) }, tWeather: { value: loadTex('weather') } };
 
   const dummyN = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); dummyN.needsUpdate = true;
   const surf = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: dummyN });
@@ -338,7 +351,9 @@ export async function createMaterials(ctx: GameContext) {
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('vNormalMapUv', 'tuv'))
       .replace('#include <normal_fragment_maps>', 'nrmT.xy*=nStr; normal=normalize(tbn*normalize(nrmT));')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=emis+glowColor(vAux.z)*glow*uNight*uGlow*(col+0.02)*ao*2.2;')
-      .replace('#include <aomap_fragment>', `{
+      
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+{
         reflectedLight.indirectDiffuse*=ao; reflectedLight.indirectSpecular*=ao*ao;
         reflectedLight.directDiffuse*=mix(1.0,ao,0.45); reflectedLight.directSpecular*=mix(1.0,ao,0.6);
       }`);
@@ -354,15 +369,17 @@ export async function createMaterials(ctx: GameContext) {
   depth.customProgramCacheKey = () => 'bridgeDepth1';
 
   // Thin members: camera-facing ribbons, never thinner than ~1px, coverage carried in alpha.
+  const atmos = engineAtmos(ctx.render);
   const wire = (glowId: number) => {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0.0, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    m.name = 'bridgeWire';
+    m.name = 'bridgeWire'; m.forceSinglePass = true;
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, S, { uWireGlow: { value: glowId } });
+      Object.assign(sh.uniforms, S, atmos.uniforms, { uWireGlow: { value: glowId } });
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>\n${COMMON}${SEG_V}
+${atmos.glsl}
 uniform float uPx; attribute vec3 aDir; attribute vec4 aPar; attribute vec4 aCol;
-varying vec4 vWC; varying vec4 vWP; varying vec3 vSide; varying vec3 vFace; varying float vLen;`)
+varying vec4 vWC; varying vec4 vWP; varying vec3 vSide; varying vec3 vFace; varying float vLen; varying vec4 vAtm;`)
         .replace('#include <beginnormal_vertex>', `
 vec3 wp=position; vec3 wd=normalize(aDir); bool alive=segXform(wp,wd);
 vec3 toC=cameraPosition-wp; float cd=length(toC); toC/=cd;
@@ -376,7 +393,7 @@ float minR=cd*uPx*0.75; float R=max(aPar.y,minR);
 float cover=aPar.y/R;
 vWP=vec4(aPar.x,cover,aPar.z,aPar.y/(cd*uPx));
 vWC=vec4(aCol.rgb*aCol.rgb,aCol.a); vSide=mat3(viewMatrix)*sd;
-vFace=mat3(viewMatrix)*objectNormal; vLen=aPar.w*length(aDir);
+vFace=mat3(viewMatrix)*objectNormal; vLen=aPar.w*length(aDir); vAtm=bridgeAtmos(wp);
 vec3 transformed=wp+sd*aPar.x*R;
 if(!alive) transformed=vec3(0.0,-5000.0,0.0);
 for(int i=0;i<${MAX_DMG};i++){ if(i>=uDmgN) break;
@@ -385,7 +402,7 @@ for(int i=0;i<${MAX_DMG};i++){ if(i>=uDmgN) break;
 }`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>\n${COMMON} uniform float uWireGlow; uniform float uGlow;
-varying vec4 vWC; varying vec4 vWP; varying vec3 vSide; varying vec3 vFace; varying float vLen;`)
+varying vec4 vWC; varying vec4 vWP; varying vec3 vSide; varying vec3 vFace; varying float vLen; varying vec4 vAtm;`)
         .replace('#include <map_fragment>', `
 if(vWP.y<0.0) discard;
 float sx=vWP.x; float a=vWP.y; float cx=sx;
@@ -396,14 +413,16 @@ if(vWP.z>1.5){
   a=mix(min(1.0,a*rw*1.7),rope,near); cx=mix(sx*0.6,c/rw*0.8,near);
 }else { a=min(1.0,a*1.25); cx=sx*0.7; }
 float lay=vLen*9.0+cx*0.8; float tw=sin(lay*6.2832)*(1.0-smoothstep(0.15,0.5,fwidth(lay)));
-diffuseColor=vec4(vWC.rgb*(0.85+0.2*tw)*(1.0-0.35*cx*cx),a);`)
+vec3 wc=mix(vec3(dot(vWC.rgb,vec3(0.3,0.59,0.11))),vWC.rgb,0.86);
+diffuseColor=vec4(wc*(0.85+0.2*tw)*(1.0-0.35*cx*cx),a);`)
         .replace('#include <normal_fragment_maps>', 'normal=normalize(normalize(vFace)+vSide*clamp(cx,-1.0,1.0)*0.9);')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=glowColor(uWireGlow)*vWC.a*uNight*uGlow*(vWC.rgb*1.5+0.08);');
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=glowColor(uWireGlow)*vWC.a*uNight*uGlow*(vWC.rgb*1.5+0.08);')
+        .replace('#include <opaque_fragment>', 'outgoingLight=outgoingLight*vAtm.a+vAtm.rgb;\n#include <opaque_fragment>');
     };
     m.customProgramCacheKey = () => 'bridgeWire1';
     return m;
   };
 
-  return { S, surf, depth, wire, segData, segTex, dispose() { surf.dispose(); depth.dispose(); segTex.dispose(); dummyN.dispose(); for (const t of Object.values(tex)) t.value.dispose(); } };
+  return { S, surf, depth, wire, atmos, segData, segTex, dispose() { surf.dispose(); depth.dispose(); segTex.dispose(); dummyN.dispose(); for (const t of Object.values(tex)) t.value.dispose(); } };
 }
 export type Materials = Awaited<ReturnType<typeof createMaterials>>;

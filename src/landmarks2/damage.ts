@@ -59,20 +59,48 @@ float c=cos(iA.z),s=sin(iA.z); mvPosition.xy+=mat2(c,s,-s,c)*position.xy*iA.x; g
 }`,
       fragmentShader: `uniform sampler2D map; uniform float uNight; uniform vec3 uSun; varying vec2 vU; varying vec4 vA;
 #include <fog_pars_fragment>
-void main(){ vec4 t=texture2D(map,vU); float a=smoothstep(vA.y*0.6,vA.y*0.6+0.5,t.a)*(1.0-vA.y)*0.75;
-vec3 c=mix(vec3(0.16,0.15,0.14),vec3(0.62,0.58,0.54),t.r)*vA.w*mix(vec3(1.0),uSun,0.35); c*=mix(1.0,0.12,uNight);
+void main(){
+float fr=floor(mod(vA.z*20.0+vA.y*40.0,64.0)); vec2 cell=vec2(mod(fr,8.0),7.0-floor(fr/8.0));
+vec4 t=texture2D(map,(cell+clamp(vU,0.01,0.99))/8.0);
+float a=t.a*smoothstep(0.0,0.08,vA.y)*(1.0-smoothstep(0.4,1.0,vA.y))*0.8;
+vec3 c=t.rgb*vec3(0.62,0.58,0.54)*vA.w*(0.55+0.12*uSun); c*=mix(1.0,0.15,uNight);
 gl_FragColor=vec4(c,a);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 #include <fog_fragment>
 }`,
     });
-    sm.uniforms.map.value = loadTex('puff', false, false);
+    sm.uniforms.map.value = loadTex('smoke', true, false);
     sm.uniforms.uNight = M.S.uNight;
     if (ctx.render?.uniforms?.sunColor) sm.uniforms.uSun = ctx.render.uniforms.sunColor;
     this.smoke = new THREE.InstancedMesh(pg, sm, 96);
     this.smoke.count = 0; this.smoke.frustumCulled = false; this.smoke.renderOrder = 4;
     this.group.add(this.smoke);
+
+    const dg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    this.decalA = new THREE.InstancedBufferAttribute(new Float32Array(48), 1);
+    dg.setAttribute('iCell', this.decalA);
+    const dm = new THREE.MeshStandardMaterial({ map: loadTex('decals', true, false), transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    dm.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float iCell;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv=(uv+vec2(mod(iCell,2.0),1.0-floor(iCell/2.0)))*0.5;');
+    };
+    this.decals = new THREE.InstancedMesh(dg, dm, 48);
+    this.decals.count = 0; this.decals.frustumCulled = false; this.decals.receiveShadow = true; this.decals.renderOrder = 1;
+    this.group.add(this.decals);
+  }
+  private decals: THREE.InstancedMesh; private decalA: THREE.InstancedBufferAttribute;
+  private marks: { m: THREE.Matrix4; cell: number; p: THREE.Vector3; born: number; seg: number }[] = [];
+  private addMark(p: THREE.Vector3, size: number, cell: number, seg: number) {
+    if (this.marks.length >= 48) this.marks.shift();
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.r() * 6.283);
+    this.marks.push({ m: new THREE.Matrix4().compose(p.clone().setY(p.y + 0.04), q, new THREE.Vector3(size, 1, size)), cell, p: p.clone(), born: this.time, seg });
+    this.syncMarks();
+  }
+  private syncMarks() {
+    this.marks = this.marks.filter((k) => !this.col.gone.has(k.seg) && !this.col.holes.some((h) => Math.hypot(h.x - k.p.x, h.z - k.p.z) < h.r * 1.3 && Math.abs(h.y - k.p.y) < 4));
+    this.marks.forEach((k, i) => { this.decals.setMatrixAt(i, k.m); this.decalA.setX(i, k.cell); });
+    this.decals.count = this.marks.length; this.decals.instanceMatrix.needsUpdate = true; this.decalA.needsUpdate = true;
   }
 
   impact(i: ImpactInfo) {
@@ -109,10 +137,16 @@ gl_FragColor=vec4(c,a);
       this.scars.push(sc);
     }
     this.sync();
+    if (onDeck && !sc.hole && kind !== 2 && Math.abs(p.y - onDeck.y) < 3) {
+      const d = onDeck.d, room = Math.min(onDeck.s + d.left(onDeck.t), d.right(onDeck.t) - onDeck.s);
+      const size = Math.min(r * 2.2, Math.max(1.5, room * 2 + 1));
+      const at2 = new THREE.Vector3(at.x, onDeck.y + (d.lift ? d.lift(onDeck.t, onDeck.s) : 0), at.z);
+      this.addMark(at2, size, kind === 1 ? 2 : i.power > 15 ? 0 : this.r() < 0.5 ? 1 : 3, d.seg(onDeck.t));
+    } else if (this.marks.length) this.syncMarks();
 
     const n = Math.round(clamp(i.power * 0.6, 3, 40) * (this.cap / 260));
     this.burst(at, n, r, i.power, onDeck ? onDeck.y : -1e9, i.dir);
-    this.ctx.destruction?.debris?.(at, surf, clamp(i.power / 40, 0.2, 2), 8 + i.power * 0.3, i.dir);
+    this.ctx.destruction?.debris?.(at, surf, Math.round(clamp(i.power * 0.4, 3, 30)), 8 + i.power * 0.3, i.dir);
     if (hole > 0 && onDeck) {
       const seg = this.segs[onDeck.d.seg(onDeck.t) - 1];
       this.wreck(at, hole, seg?.color ?? mat(L.Paint, 0x777777), onDeck.y);
@@ -137,7 +171,7 @@ gl_FragColor=vec4(c,a);
   collapse(s: Segment, byPlayer = true) {
     if (s.state) return;
     s.state = 1; s.time = 0; s.vel = 0; s.drop = 0; s.ang = 0; s.spin = (this.r() < 0.5 ? -1 : 1) * (0.12 + this.r() * 0.15);
-    this.col.gone.add(s.id);
+    this.col.gone.add(s.id); this.syncMarks();
     for (const t of [s.t0, s.t1]) {
       const e = new THREE.Vector3(...s.path.at(t, 0, -2));
       this.burst(e, 24, 14, 90, -1e9);
@@ -200,7 +234,7 @@ gl_FragColor=vec4(c,a);
     g.use(mat(L.Rubble, 0x6a665f));
     for (let o = -s.width + 1; o < s.width - 1; o += 2.2) {
       const l = 0.8 + this.r() * 2.2, c = s.path.at(t + dir * l * 0.4, o, -0.5 - l * 0.2);
-      g.obox(c, [ux * l * 0.6, -l * 0.25 * dir, uz * l * 0.6], [0, 0.25, 0], [-uz * 1.0, (this.r() - 0.5) * 0.4, ux * 1.0]);
+      g.obox(c, [ux * l * 0.6 * dir, -l * 0.25, uz * l * 0.6 * dir], [0, 0.25, 0], [-uz * 1.0, (this.r() - 0.5) * 0.4, ux * 1.0]);
     }
     this.addWreck(g, new THREE.Vector3(...s.path.at(t, 0)));
   }
@@ -253,6 +287,7 @@ gl_FragColor=vec4(c,a);
     for (const s of this.segs) { s.hp = 1; if (s.state) { s.state = 0; this.writeSeg(s); } }
     this.col.gone.clear();
     for (const w of this.wrecks) { this.group.remove(w.mesh); w.mesh.geometry.dispose(); }
+    this.marks.length = 0; this.syncMarks();
     this.wrecks.length = 0; this.bits.length = 0; this.girderBits.length = 0; this.puffs.length = 0;
     this.rubble.count = this.girders.count = this.smoke.count = 0;
   }
@@ -291,7 +326,7 @@ gl_FragColor=vec4(c,a);
       if (s.heat > 0) { s.heat = Math.max(0, s.heat - dt * 0.08); this.M.S.uDmgB.value[i].y = s.heat; }
       if (this.time - s.born > REBUILD_AFTER && s.p.distanceTo(cam) > REBUILD_DIST) { this.scars.splice(i, 1); dirty = true; }
     }
-    if (dirty) this.sync();
+    if (dirty) { this.sync(); this.marks = this.marks.filter((k) => this.time - k.born < REBUILD_AFTER || k.p.distanceTo(cam) < REBUILD_DIST); this.syncMarks(); }
     for (const s of this.segs) {
       if (!s.state) continue;
       s.time += dt;
@@ -317,7 +352,7 @@ gl_FragColor=vec4(c,a);
         p.age += dt; if (p.age > p.life) continue;
         const u = p.age / p.life; p.p.addScaledVector(p.v, dt); p.v.multiplyScalar(1 - dt * 0.5);
         this.smoke.setMatrixAt(n, this.m4.makeTranslation(p.p.x, p.p.y, p.p.z));
-        this.smokeA.setXYZW(n, p.s0 + (p.s1 - p.s0) * (1 - (1 - u) ** 2), u, p.rot + u * 0.6, p.shade);
+        this.smokeA.setXYZW(n, (p.s0 + (p.s1 - p.s0) * (1 - (1 - u) ** 2)) * 1.5, u, p.rot, p.shade);
         this.puffs[n++] = p;
       }
       this.puffs.length = n; this.smoke.count = n; this.smoke.instanceMatrix.needsUpdate = true; this.smokeA.needsUpdate = true;

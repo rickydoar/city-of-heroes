@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { Lamp } from './kit';
+import type { Atmos } from './atmos';
 import type { Shared } from './materials';
 
 /** Camera-facing glare sprites for every lamp on a bridge. kind: 0 steady, 1 beacon blink, 2 Bay Lights shimmer, 3 always-on dim. */
-export function createLamps(lamps: Lamp[], S: Shared) {
+export function createLamps(lamps: Lamp[], S: Shared, atmos: Atmos) {
   const n = lamps.length;
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -15,7 +16,7 @@ export function createLamps(lamps: Lamp[], S: Shared) {
   g.setAttribute('iS', new THREE.InstancedBufferAttribute(B, 1));
   g.instanceCount = n;
   const m = new THREE.ShaderMaterial({
-    uniforms: { uNight: S.uNight, uTime: S.uTime, uPx: S.uPx, uSeg: S.uSeg, uGlow: S.uGlow, fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 }, fogNear: { value: 1 }, fogFar: { value: 2000 } },
+    uniforms: { ...atmos.uniforms, uNight: S.uNight, uTime: S.uTime, uPx: S.uPx, uSeg: S.uSeg, uGlow: S.uGlow, fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 }, fogNear: { value: 1 }, fogFar: { value: 2000 } },
     fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */`
 attribute vec3 iP; attribute vec4 iA; attribute float iS;
@@ -23,6 +24,7 @@ uniform float uNight,uTime,uPx,uGlow; uniform highp sampler2D uSeg;
 varying vec2 vQ; varying vec3 vC;
 #include <common>
 #include <fog_pars_vertex>
+${atmos.glsl}
 vec3 gc(float id){ if(id<0.5) return vec3(1.0,0.55,0.22); if(id<1.5) return vec3(1.0,0.8,0.58); if(id<2.5) return vec3(0.85,0.92,1.0); if(id<3.5) return vec3(1.0,0.06,0.03); if(id<4.5) return vec3(0.1,1.0,0.45); return vec3(1.0,0.45,0.18);}
 void main(){
   vQ=position.xy;
@@ -43,6 +45,7 @@ void main(){
   vec4 mvPosition=viewMatrix*vec4(wp,1.0);
   mvPosition.xy+=position.xy*r*2.0;
   vC=gc(iA.x)*k*att*uGlow;
+  if(k>=0.002) vC*=mix(bridgeAtmos(iP).a,1.0,0.15);
   gl_Position=k<0.002?vec4(2,2,2,1):projectionMatrix*mvPosition;
   #include <fog_vertex>
 }`,

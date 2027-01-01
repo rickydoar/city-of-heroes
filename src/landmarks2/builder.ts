@@ -43,7 +43,7 @@ export class Geo {
   /** Optional per-vertex overrides evaluated while emitting. */
   glowFn: ((p: V3, n: V3) => number) | null = null;
   aoFn: ((p: V3, n: V3) => number) | null = null;
-  jitter = 0.04;
+  jitter = 0.07;
   private r = rng(11);
   private k = 1; private ou = 0; private ov = 0;
 
@@ -296,8 +296,9 @@ export class Wires {
   pos = new Buf(Float32Array); dir = new Buf(Float32Array); par = new Buf(Float32Array); col = new Buf(Uint8Array); seg = new Buf(Uint16Array); idx = new Buf(Uint32Array);
   count = 0; segId = 0;
   /** r: radius in metres. strands: number of ropes drawn across the ribbon when close. */
-  add(a: V3, b: V3, r: number, m: Mat, strands = 1, glow = 0, pieces = 1) {
+  add(a: V3, b: V3, r: number, m: Mat, strands = 1, glow = 0, pieces = 0) {
     const D = sub(b, a);
+    if (!pieces) pieces = Math.max(1, Math.min(6, Math.ceil(len(D) / 30)));
     const base = this.count;
     for (let i = 0; i <= pieces; i++) {
       const p = v3.mix(a, b, i / pieces);

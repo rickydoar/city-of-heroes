@@ -5,11 +5,11 @@ import { bent, decoPylon, railing, slab, truss, xbrace } from './parts';
 import { Frame, Path, V2, V3, lerp, profile, smooth, unflat } from './path';
 
 // International Orange, weathered. Albedo kept below the paint chip value.
-const ORANGE = mat(L.Rivet, 0x9c3a22);
-const ORANGE_P = mat(L.Paint, 0x9c3a22);
-const ORANGE_D = mat(L.Rivet, 0x8a3422);
-const CABLE = mat(L.Cable, 0x963823);
-const ROPE = mat(L.Paint, 0x7e3020);
+const ORANGE = mat(L.Rivet, 0x96432f);
+const ORANGE_P = mat(L.Paint, 0x96432f);
+const ORANGE_D = mat(L.Rivet, 0x82392a);
+const CABLE = mat(L.Cable, 0x92412e);
+const ROPE = mat(L.Paint, 0x7c3a2b);
 const CONC = mat(L.Concrete, 0x8c877e);
 const CONC_D = mat(L.Concrete, 0x8a857b);
 const WALK = mat(L.Walk, 0x8f8b84);

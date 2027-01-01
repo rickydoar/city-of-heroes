@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { GameContext, GameModule, Landmark, LandmarkSystem, RoadPath } from '@/contracts';
 import { Collision } from './collision';
 import { Damage } from './damage';
+import { buildBayEast } from './bayEast';
+import { buildBayWest } from './bayWest';
 import { buildGoldenGate } from './goldenGate';
 import { Segment, Site } from './kit';
 import { createLamps } from './lights';
@@ -37,12 +39,19 @@ export async function createLandmarks(ctx: GameContext): Promise<BridgeSystem> {
     decks.push({ bridge, id, points, width, kind: 'highway', oneway });
   };
   const make = (id: string, glow: number) => { const s = new Site(id, col, ground, sea, segs, glow, q); sites.push(s); return s; };
-  const done = (s: Site) => { s.finish(M, q > 0); s.group.add(createLamps(s.lamps, M.S)); root.add(s.group); };
+  const done = (s: Site) => { s.finish(M, q > 0); s.group.add(createLamps(s.lamps, M.S, M.atmos)); root.add(s.group); };
 
   const gg = make('goldenGate', 5);
   addDeck('goldenGate', 'goldenGate', buildGoldenGate(gg), 19, 0);
   done(gg);
   await tick();
+  const bw = make('bayBridgeWest', 2), w = buildBayWest(bw);
+  addDeck('bayBridge', 'bayBridgeWestUpper', w.up, 17.7, -1); addDeck('bayBridge', 'bayBridgeWestLower', w.lo, 17.7, 1);
+  done(bw);
+  await tick();
+  const be = make('bayBridgeEast', 2), e = buildBayEast(be);
+  addDeck('bayBridge', 'bayBridgeEastbound', e.eb, 24, 1); addDeck('bayBridge', 'bayBridgeWestbound', e.wb, 24, -1);
+  done(be);
 
   const dmg = new Damage(ctx, M, col, segs);
   root.add(dmg.group);
@@ -65,7 +74,7 @@ export async function createLandmarks(ctx: GameContext): Promise<BridgeSystem> {
   const update = (dt: number) => {
     if (!unreg) register();
     const cam = ctx.camera;
-    const h = ctx.render?.renderer?.getDrawingBufferSize(size).y || 1080;
+    const h = (ctx.render as any)?.pipeline?.height || ctx.render?.renderer?.getDrawingBufferSize(size).y || 1080;
     M.S.uPx.value = (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / h / (cam.zoom || 1);
     for (const s of sites) s.lod(cam.position, lodK);
     dmg.update(dt);

@@ -122,7 +122,7 @@ export class Path {
     return this.tAt(i) + (x - this.px[i]) * this.dx[i] + (z - this.pz[i]) * this.dz[i];
   }
   /** Keep the deck above terrain in the interior, then pin both ends exactly to the ground. */
-  fitGround(ground: (x: number, z: number) => number, half: number, rampA: number, rampB: number, clearance = 0.6) {
+  fitGround(ground: (x: number, z: number) => number, half: number, rampA: number, rampB: number, clearance = 0.6, raise = 0) {
     const n = this.n;
     const g = new Float64Array(n);
     for (let i = 0; i < n; i++) {
@@ -131,7 +131,7 @@ export class Path {
       for (const s of [-half, 0, half]) { const p = this.at(t, s); m = Math.max(m, ground(p[0], p[2])); }
       g[i] = m;
     }
-    const ga = ground(this.px[0], this.pz[0]), gb = ground(this.px[n - 1], this.pz[n - 1]);
+    const ga = ground(this.px[0], this.pz[0]) + raise, gb = ground(this.px[n - 1], this.pz[n - 1]) + raise;
     const da = ga - this.py[0], db = gb - this.py[n - 1];
     for (let i = 0; i < n; i++) {
       const a = i * this.step, b = (n - 1 - i) * this.step;
@@ -160,6 +160,13 @@ export class Path {
     const p = Object.create(Path.prototype) as Path;
     Object.assign(p, this);
     p.px = this.px.slice(); p.pz = this.pz.slice(); p.dx = this.dx.slice(); p.dz = this.dz.slice(); p.py = this.py.slice();
+    return p;
+  }
+  slice(ta: number, tb: number) {
+    const i0 = Math.max(0, Math.round((ta - this.t0) / this.step)), i1 = Math.min(this.n - 1, Math.round((tb - this.t0) / this.step));
+    const p = Object.create(Path.prototype) as Path;
+    p.n = i1 - i0 + 1; p.step = this.step; p.t0 = this.tAt(i0); p.t1 = this.tAt(i1);
+    for (const k of ['px', 'pz', 'dx', 'dz', 'py'] as const) p[k] = this[k].slice(i0, i1 + 1);
     return p;
   }
   /** Shift samples sideways by off(t). */
