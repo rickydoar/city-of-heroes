@@ -4,7 +4,7 @@ import type { SurfaceKind } from '@/contracts';
 /** Surface patterns understood by the shared landmark shader (material.ts). */
 export const M = {
   plain: 0, stone: 1, brick: 2, steel: 3, glass: 4, facade: 5, curtain: 6, road: 7, lamp: 8, beacon: 9,
-  led: 10, baylights: 11, greenhouse: 12, tile: 13, metal: 14, siding: 15, grass: 16, pyramid: 17,
+  led: 10, baylights: 11, greenhouse: 12, tile: 13, metal: 14, siding: 15, cloth: 16, pyramid: 17,
   clock: 18, sign: 19, foliage: 20, seats: 21, arcade: 22, water: 23, fluted: 24, rail: 25, roof: 26, dirt: 27, flag: 28, panel: 29, storefront: 30,
   louver: 31, interior: 32, screen: 33,
   /** Clear glazing over a lit lobby or shop; p controls daytime interior brightness. */
@@ -15,17 +15,29 @@ export const M = {
   formed: 36,
   /** Glazed ceramic. */
   glaze: 37,
+  /** Coursed ashlar laid continuously in landmark space. p = relief strength. */
+  ashlar: 38,
+  /** Crushed-quartz precast with panel joints every `cell`. p = joint strength. */
+  quartz: 39,
+  /** Clear glazing over a photographed shop (unit uv, cell = opening size). p = daytime brightness. */
+  shop: 40,
+  /** Clear glazing over a photographed hall or lobby. */
+  hall: 41,
+  /** Dressed stone without joints, crisp relief. */
+  dressed: 42,
+  /** Channel letters: deep red by day, glowing red at night. */
+  letters: 43,
 } as const;
 
 /** Photo-scanned PBR layers (order matches texlayers.json). */
 export const T = {
   concrete: 0, weathered: 1, plaster: 2, ashlar: 3, brick: 4, steel: 5, metal: 6, asphalt: 7, gravel: 8, clay: 9, slate: 10, siding: 11,
-  grass: 12, paving: 13, rubble: 14, rust: 15, corrugated: 16, wood: 17, dirt: 18, rock: 19, granite: 20, block: 21, broken: 22, aggregate: 23,
+  fabric: 12, paving: 13, rubble: 14, rust: 15, corrugated: 16, wood: 17, dirt: 18, rock: 19, granite: 20, block: 21, broken: 22, aggregate: 23,
 } as const;
 export type TexLayer = (typeof T)[keyof typeof T];
 const DEFAULT_TEX: Record<number, number> = {
   [M.plain]: T.concrete, [M.stone]: T.ashlar, [M.brick]: T.brick, [M.steel]: T.steel, [M.facade]: T.concrete, [M.curtain]: T.metal, [M.road]: T.asphalt,
-  [M.tile]: T.clay, [M.metal]: T.metal, [M.siding]: T.siding, [M.grass]: T.grass, [M.pyramid]: T.concrete, [M.seats]: T.concrete, [M.arcade]: T.ashlar,
+  [M.tile]: T.clay, [M.metal]: T.metal, [M.siding]: T.siding, [M.cloth]: T.fabric, [M.ashlar]: T.ashlar, [M.quartz]: T.aggregate, [M.dressed]: T.block, [M.pyramid]: T.concrete, [M.seats]: T.concrete, [M.arcade]: T.ashlar,
   [M.fluted]: T.concrete, [M.rail]: T.steel, [M.roof]: T.gravel, [M.dirt]: T.dirt, [M.panel]: T.concrete, [M.storefront]: T.concrete, [M.louver]: T.metal,
   [M.greenhouse]: T.steel, [M.interior]: T.concrete, [M.screen]: T.metal, [M.baylights]: T.steel, [M.seam]: T.metal, [M.formed]: T.concrete, [M.glaze]: T.plaster,
 };
@@ -116,6 +128,9 @@ export class Builder {
   private sec = 0;
   /** Ambient darkening applied near the ground (meters of falloff, 0 = off). */
   aoHeight = 6;
+  /** Uniform scale baked into geometry and colliders. */
+  scale = 1;
+  setScale(s: number) { this.scale = s; this.m.makeScale(s, s, s); this.nm.getNormalMatrix(this.m); }
 
   constructor(
     /** 0 = full detail, 1 = medium, 2 = far silhouette. */
@@ -188,7 +203,7 @@ export class Builder {
   /** Terrain height in current local coordinates. */
   ground(x: number, z: number) {
     va.set(x, 0, z).applyMatrix4(this.m); const ly = va.y; va.applyMatrix4(this.frame);
-    return this.groundFn(va.x, va.z) - this.frame.elements[13] - ly;
+    return (this.groundFn(va.x, va.z) - this.frame.elements[13] - ly) / this.scale;
   }
   /** Lowest terrain under a local rectangle, minus a margin: where foundations should start. */
   footing(x: number, z: number, w: number, d: number) {
@@ -213,6 +228,7 @@ export class Builder {
   private addCol(x: number, z: number, hx: number, hz: number, y0: number, y1: number, round: boolean, o: ColliderOpts) {
     if (this.lod !== 0) return this;
     const c = this.toWorld(x, 0, z), a = this.yaw() + (o.rot ?? 0);
+    const k = this.scale; hx *= k; hz *= k; y0 *= k; y1 *= k;
     const col: Collider = { x: c.x, z: c.z, hx, hz, cos: Math.cos(a), sin: Math.sin(a), y0: c.y + y0, y1: c.y + y1, slope: o.slope ?? 0, taper: o.taper ?? 1, round, solid: o.solid ?? true, walk: o.walk ?? true, surface: o.surface ?? this.sections[this.sec].surface, section: this.sec, enabled: true };
     this.colliders.push(col);
     const s = this.sections[this.sec]; const r = Math.max(hx, hz);
@@ -761,6 +777,7 @@ export class Builder {
     for (let i = 0; i < hs; i++) {
       const p = H(i), q = H(i + 1);
       this.quad([p[0], p[1], 0], [q[0], q[1], 0], [q[0], y1, 0], [p[0], y1, 0], [p[0], p[1], q[0], y1]);
+      if (p[1] !== q[1]) { const A = this.buf.a, o = this.buf.n - 6 * STRIDE; A[o + STRIDE + 10] = A[o + 4 * STRIDE + 10] = q[1]; }
       if (o.back) this.quad([q[0], q[1], -dep], [p[0], p[1], -dep], [p[0], y1, -dep], [q[0], y1, -dep]);
     }
     if (dep > 0) this.keep(() => {
