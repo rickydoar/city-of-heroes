@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { powerScale, MAX_LEVEL, type GameContext, type Entity, type Player, type Action, type PowerId, type GameEvents, type DamageInfo, type HeroAvatar, type MonsterInfo, type District } from '@/contracts';
 import { Person, preload } from '@/missions/assets';
 import { geo } from '@/missions/util';
+import { xpToNext } from '@/missions/world';
 import { SHORE_X, SHORE_Z, GROUND, PIER } from './stage';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -39,7 +40,7 @@ export function makeStubs(base: Pick<GameContext, 'scene' | 'camera' | 'render' 
     districtAt: (x, z) => districts.reduce((a, b) => (Math.hypot(a.center.x - x, a.center.z - z) < Math.hypot(b.center.x - x, b.center.z - z) ? a : b)),
     roadsNear: () => [],
     randomStreetPoint: (p, r) => { const a = Math.random() * 6.28, d = Math.random() * r; return V(Math.min(SHORE_X - 3, p.x + Math.cos(a) * d), GROUND, p.z + Math.sin(a) * d); },
-    getMapCanvas: () => document.createElement('canvas'), startPoint: V(SHORE_X - 14, GROUND, SHORE_Z),
+    getMapCanvas: () => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!; g.fillStyle = '#345'; g.fillRect(0, 0, 256, 256); return c; }, startPoint: V(SHORE_X - 14, GROUND, SHORE_Z),
   };
 
   // entities
@@ -128,9 +129,10 @@ export function makeStubs(base: Pick<GameContext, 'scene' | 'camera' | 'render' 
   ctx.powers = { defs: new Map(), synergies: [], owned: () => owned, grant: (id: PowerId) => { owned.push(id); emit('power:chosen', { powerId: id }); }, rank: () => 0, invested: () => 5, unlockedAbilities: () => [], activeSynergies: () => [], slots: () => [], runtime: () => null } as any;
 
   // monsters
-  const fams = ['Skitter Mite', 'Mire Lurker', 'Sporeback Hulk', 'Brine Crawler', 'Razorwing Shrike', 'Feral Mauler', 'Shardback Brute', 'Leech Stalker'];
-  const catalog: MonsterInfo[] = [];
-  for (let t = 1; t <= 6; t++) for (let i = 0; i < 3; i++) { const n = fams[(t * 3 + i) % fams.length]; catalog.push({ kind: `stub.${t}.${i}`, name: n, description: '', tier: t, minLevel: (t - 1) * 10 + 1, maxLevel: t * 10, weaknesses: ['fire'], resistances: [], tags: [i === 2 ? 'flying' : 'ground'], xp: 20 * t }); }
+  const roster: [string, string, string, number, number, number][] = [['stalker', 'Flayed Stalker', 'parasitic', 1, 1, 22], ['hound', 'Spineback Hound', 'mammal', 1, 1, 25], ['tarantula', 'Sewer Tarantula', 'arachnid', 1, 3, 28], ['crab', 'Wharf Crusher', 'crustacean', 2, 8, 35],
+    ['werewolf', 'Lycan Alpha', 'mammal', 3, 16, 45], ['rotstag', 'Blight Stag', 'fungal', 3, 18, 48], ['croc', 'Culvert Crocodile', 'reptile', 3, 18, 46], ['weaver', 'Gloom Weaver', 'arachnid', 4, 26, 55], ['brute', 'Twin-Skull Brute', 'parasitic', 4, 28, 58],
+    ['kraken', 'Tide Horror', 'abyssal', 4, 26, 55], ['pteranodon', 'Dusk Pteranodon', 'reptile', 3, 20, 60], ['golem', 'Geode Colossus', 'crystalline', 6, 46, 60], ['tyrant', 'Apex Tyrant', 'reptile', 6, 48, 60]];
+  const catalog: MonsterInfo[] = roster.map(([kind, name, fam, tier, minLevel, maxLevel]) => ({ kind, name, description: '', tier, minLevel, maxLevel, weaknesses: ['fire'], resistances: [], tags: [kind === 'pteranodon' ? 'flying' : 'ground', fam], xp: 10 }));
   const groups = new Map<Entity, { g: string; target?: THREE.Vector3; cd: number }>();
   const mgeo = new THREE.CapsuleGeometry(0.5, 0.8, 4, 8).translate(0, 0.9, 0);
   const spawn = (kind: string, p: THREE.Vector3, level: number, o: { elite?: boolean; group?: string; target?: THREE.Vector3; boss?: boolean } = {}) => {
@@ -144,19 +146,20 @@ export function makeStubs(base: Pick<GameContext, 'scene' | 'camera' | 'render' 
     return e;
   };
   const kill = (e: Entity) => { groups.delete(e); ctx.entities.remove(e); e.object.removeFromParent(); };
-  on('entity:killed', ({ target }: GameEvents['entity:killed']) => { if (groups.has(target)) { ctx.game.state.kills++; ctx.game.addXp(xpFor(ctx.game.state.level) * 0.04, 'kill'); kill(target); } });
+  const api = { external: false };
+  on('entity:killed', ({ target }: GameEvents['entity:killed']) => { if (groups.has(target)) { if (!api.external) { ctx.game.state.kills++; ctx.game.addXp(xpFor(ctx.game.state.level) / (6 + 0.34 * ctx.game.state.level), 'kill'); } kill(target); } });
   const pickKind = (l: number) => { const c = catalog.filter((m) => l >= m.minLevel && l <= m.maxLevel); return c[Math.floor(Math.random() * c.length)]?.kind ?? 'stub'; };
   ctx.monsters = {
     catalog, ambientSpawning: true,
     spawn: (k, p, o) => spawn(k, p, o.level, o),
-    spawnGroup: (p, level, budget, o) => Array.from({ length: Math.max(1, Math.round(budget)) }, (_, i) => spawn(o?.kinds?.[i % o.kinds.length] ?? pickKind(level), p.clone().add(V(Math.cos(i * 2.4) * 3, 0, Math.sin(i * 2.4) * 3)), level, o)),
+    spawnGroup: (p, level, budget, o) => Array.from({ length: Math.max(1, Math.round(budget / (1 + (level - 1) / 24))) }, (_, i) => spawn(o?.kinds?.[i % o.kinds.length] ?? pickKind(level), p.clone().add(V(Math.cos(i * 2.4) * 3, 0, Math.sin(i * 2.4) * 3)), level, o)),
     spawnBoss: (p, level, kind) => spawn(kind ?? 'boss', p, level, { boss: true, group: 'boss' }),
     alive: (g) => [...groups].filter(([e, m]) => e.alive && (!g || m.g === g)).map(([e]) => e),
     despawn: (g) => { for (const [e, m] of [...groups]) if (!g || m.g === g) { e.alive = false; kill(e); } },
   };
 
   // game
-  const xpFor = (l: number) => Math.round(100 * Math.pow(1.12, l - 1));
+  const xpFor = xpToNext;
   const lvl = Number(ctx.params.get('level') ?? 1);
   const state = { phase: 'boot', level: lvl, xp: 0, xpToNext: xpFor(lvl), talentPoints: 0, pendingPicks: 0, cityHealth: 1, kills: 0, objectives: [], stats: {} } as GameContext['game']['state'];
   let save = '';
@@ -171,7 +174,7 @@ export function makeStubs(base: Pick<GameContext, 'scene' | 'camera' | 'render' 
   };
   player.level = lvl; player.maxHealth = player.health = 100 * powerScale(lvl);
 
-  const auto = { move: null as THREE.Vector3 | null };
+  const auto = { move: null as THREE.Vector3 | null, fly: false };
   function update(dt: number) {
     const m = ctx.input.move;
     m.x = (down.has('right') ? 1 : 0) - (down.has('left') ? 1 : 0); m.y = (down.has('forward') ? 1 : 0) - (down.has('back') ? 1 : 0);
@@ -182,11 +185,11 @@ export function makeStubs(base: Pick<GameContext, 'scene' | 'camera' | 'render' 
       if (w.lengthSq() > 0) { w.normalize(); player.yaw = Math.atan2(-w.x, -w.z); }
       player.velocity.x = w.x * sp; player.velocity.z = w.z * sp;
       if (pressed.has('jump') && player.onGround && player.controlEnabled) { player.velocity.y = player.locomotion.jumpSpeed; player.onGround = false; }
-      player.velocity.y -= 20 * dt; player.position.addScaledVector(player.velocity, dt);
+      if (auto.fly) { player.velocity.set(0, 0, 0); } else { player.velocity.y -= 20 * dt; player.position.addScaledVector(player.velocity, dt); }
       player.position.x = Math.min(player.position.x, SHORE_X - 0.5);
       if (player.position.y <= GROUND) { player.position.y = GROUND; player.velocity.y = 0; player.onGround = true; }
       avatar.setLocomotion('run', Math.hypot(player.velocity.x, player.velocity.z));
-      if (pressed.has('primary')) ctx.combat.damageArea({ center: player.position, radius: 6, amount: 15 * powerScale(state.level), type: 'physical', source: player });
+      if (pressed.has('primary') && player.controlEnabled) ctx.combat.damageArea({ center: player.position, radius: 6, amount: 15 * powerScale(state.level), type: 'physical', source: player });
     }
     pobj.rotation.y = player.yaw;
     avatar.update(dt);
@@ -197,7 +200,7 @@ export function makeStubs(base: Pick<GameContext, 'scene' | 'camera' | 'render' 
       g.cd -= dt;
       if (l < 3 + e.radius && g.cd < 0 && tgt === player.position) { g.cd = 2; ctx.combat.damage(player, { amount: 3 * powerScale(e.level), type: 'physical', source: e }); }
     }
-    if (!player.alive) { emit('player:died'); player.alive = true; player.health = player.maxHealth; emit('player:respawned'); }
+    if (!player.alive && !api.external) { emit('player:died'); player.alive = true; player.health = player.maxHealth; emit('player:respawned'); }
   }
   function camera(dt: number) {
     const c = ctx.camera;
@@ -213,5 +216,5 @@ export function makeStubs(base: Pick<GameContext, 'scene' | 'camera' | 'render' 
     c.updateMatrixWorld();
     pressed.clear(); released.clear();
   }
-  return { ctx, update, camera, press, release, log, auto, owned };
+  return Object.assign(api, { ctx, update, camera, press, release, log, auto, owned });
 }

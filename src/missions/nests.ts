@@ -4,7 +4,7 @@ import type { GameContext, Vec3 } from '@/contracts';
 import { tex, propMesh } from './assets';
 import type { Family, FamilyId } from './families';
 import { Fx, shared, randDir } from './fx';
-import { V, rand, clamp, smooth, groundAt } from './util';
+import { V, rand, clamp, smooth, groundAt, safe } from './util';
 
 // ------------------------------------------------------------------ noise + geometry helpers
 let seed = 1;
@@ -124,27 +124,27 @@ function scan(k: Kit, name: string, m: THREE.Matrix4) { if (propMesh(name)) k.sc
 interface Surf { set: string; tint: number; scale?: number; rough?: number; wet?: number; bump?: number; pulse?: number; sss?: number; glow?: number; sat?: number; flat?: boolean; metal?: number; gain?: number }
 const SURF: Record<string, Surf> = {
   mud: { set: 'earth', tint: 0x9a8a78, scale: 0.45, rough: 1, bump: 1.4, sat: 0.6 },
-  clay: { set: 'cliff', tint: 0xb09a80, scale: 0.55, rough: 1, sat: 0.55, bump: 1.6 },
+  clay: { set: 'cliff', tint: 0xa89a88, scale: 0.55, rough: 1, sat: 0.3, bump: 1.6 },
   resin: { set: 'veins', tint: 0x7a5424, scale: 0.9, rough: 0.45, wet: 0.5, pulse: 0.015, sss: 0.5 },
   chitin: { set: 'scales', tint: 0x3a2c22, scale: 1.4, rough: 0.45, wet: 0.5, bump: 1.5 },
   grubs: { set: 'flesh', tint: 0x9a8a70, scale: 1.5, rough: 0.45, wet: 0.7, pulse: 0.04, sss: 0.8 },
   soil: { set: 'soil', tint: 0xb0a898, scale: 0.4, rough: 1, bump: 1.4 },
   stem: { set: 'bark', tint: 0xd8ccb8, scale: 1.0, rough: 0.85, sat: 0.15, bump: 0.8, gain: 2.2 },
-  cap: { set: 'veins', tint: 0x7a5a44, scale: 0.6, rough: 0.7, wet: 0.1, sss: 0.4, pulse: 0.01, bump: 1.3 },
+  cap: { set: 'veins', tint: 0x6e5a48, scale: 0.6, rough: 0.7, wet: 0.1, sss: 0.4, pulse: 0.01, bump: 1.3 },
   gills: { set: 'flesh', tint: 0x5a4a3c, scale: 2, rough: 0.9 },
   puff: { set: 'sponge', tint: 0x8e8270, scale: 1, rough: 0.9, pulse: 0.03, sss: 0.4 },
   root: { set: 'bark', tint: 0xb0a090, scale: 0.8, rough: 1, gain: 1.4 },
   reef: { set: 'seastone', tint: 0x8a9490, scale: 0.5, rough: 0.6, wet: 0.5, sat: 0.5 },
-  roe: { set: 'veins', tint: 0x56605a, scale: 1.3, rough: 0.3, wet: 0.8, pulse: 0.03, sss: 0.8, glow: 0x04161c },
+  roe: { set: 'veins', tint: 0x6a7468, scale: 1.3, rough: 0.3, wet: 0.8, pulse: 0.03, sss: 0.8, glow: 0x04161c },
   kelp: { set: 'veins', tint: 0x3e3a22, scale: 1, rough: 0.4, wet: 0.8 },
   barnacle: { set: 'coral', tint: 0xa8a498, scale: 1.4, rough: 0.9, sat: 0.25, bump: 1.5 },
   shellEgg: { set: 'scales', tint: 0x8e8270, scale: 2.2, rough: 0.6, wet: 0.15, sss: 0.4, bump: 0.6 },
   dirt: { set: 'earth', tint: 0xa89880, scale: 0.45, rough: 1, bump: 1.5, sat: 0.7 },
-  bone: { set: 'pitted', tint: 0xc8bca4, scale: 2, rough: 0.75, sat: 0.1, bump: 0.5, gain: 1.3 },
+  bone: { set: 'pitted', tint: 0xb0a48e, scale: 2, rough: 0.75, sat: 0.1, bump: 0.5, gain: 1.15 },
   twig: { set: 'bark', tint: 0xc0a888, scale: 1.2, rough: 1, gain: 1.6 },
   birdEgg: { set: 'veins', tint: 0x8a9088, scale: 3, rough: 0.55, sss: 0.3 },
   rubble: { set: 'rubble', tint: 0xa8a49c, scale: 0.5, rough: 1, bump: 1.4 },
-  asphalt: { set: 'cracked', tint: 0x6a6866, scale: 0.6, rough: 1, sat: 0.1, flat: true },
+  asphalt: { set: 'rubble', tint: 0x77736e, scale: 0.9, rough: 1, sat: 0.1, flat: true, bump: 1.5 },
   hole: { set: 'mud', tint: 0x100e0c, scale: 1, rough: 1 },
   geode: { set: 'cliff', tint: 0x77747c, scale: 0.5, rough: 0.9, sat: 0.15, bump: 1.5 },
   quartz: { set: 'veins', tint: 0x3c3450, scale: 0.7, rough: 0.18, wet: 1, flat: true, metal: 0.25, glow: 0x140c2a, bump: 0.5, sss: 0.6 },
@@ -205,7 +205,7 @@ function heave(k: Kit, n: number, r: number) {
     for (let i = 0; i < m; i++) { const t = (i / m) * 6.283, q = R(0.6, 1.1); i ? sh.lineTo(Math.cos(t) * q, Math.sin(t) * q * 0.8) : sh.moveTo(q, 0); }
     const g = new THREE.ExtrudeGeometry(sh, { depth: 0.22, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 1 }).rotateX(-Math.PI / 2);
     const d = r * R(0.9, 1.15);
-    k.add('asphalt', g, M(Math.cos(a) * d, 0.15, Math.sin(a) * d, R(0.8, 1.5), R(0.25, 0.6), Math.atan2(Math.cos(a), Math.sin(a))));
+    const q = R(0.45, 0.85); k.add('asphalt', g, M(Math.cos(a) * d, 0.05, Math.sin(a) * d, [q, 1.3, q], R(0.3, 0.7), Math.atan2(Math.cos(a), Math.sin(a))));
   });
 }
 function scatter(k: Kit, names: string[], n: number, r0: number, r1: number, s0: number, s1: number, y = 0.1) {
@@ -214,7 +214,7 @@ function scatter(k: Kit, names: string[], n: number, r0: number, r1: number, s0:
 
 const BUILD: Record<FamilyId, (k: Kit) => void> = {
   insect(k) {
-    mound(k, 'mud', 4, 0.8, 0.4); heave(k, 9, 3.9);
+    mound(k, 'mud', 4, 0.8, 0.4); heave(k, 15, 3.9);
     const spire = (x: number, z: number, r: number, h: number) => {
       const lean = R(-0.5, 0.5), ph = R(0, 6);
       k.add('clay', turned((t) => [r * (1 - t * 0.8) ** 1.2 * (1 + 0.1 * Math.sin(t * 17 + ph)) * (t > 0.9 ? Math.sqrt((1 - t) / 0.1) : 1), h * t - 0.3], 36, 36, r * 0.5, 1.8,
@@ -249,10 +249,10 @@ const BUILD: Record<FamilyId, (k: Kit) => void> = {
   marine(k) {
     mound(k, 'reef', 3.8, 0.7, 0.4);
     scan(k, 'coastrocks', M(0, 0.5, 0, [7, 9, 7], 0, R(0, 6)));
-    scan(k, 'rockface', M(-1.2, 1.0, -1.0, 3.2, 0, 0.8));
+    scan(k, 'boulder2', M(-1.6, 0.8, -1.4, [3, 3.5, 3], 0, 0.8));
     for (let i = 0; i < 34; i++) {
       const y = R(0, 1) ** 1.3, a = R(0, 6.28), r = (1 - y * 0.75) * 1.6 * Math.sqrt(R(0.3, 1)), s = R(0.28, 0.6) * (1 - y * 0.25);
-      k.add('roe', blob(8, 0.09, 2.2, (p) => { p.y *= 1.2; }), M(Math.cos(a) * r + 0.4, 0.8 + y * 2.2, Math.sin(a) * r + 0.3, s, R(-0.5, 0.5), a));
+      k.add('roe', blob(8, 0.09, 2.2, (p) => { p.y *= 1.2; }), M(Math.cos(a) * r + 0.4, 1.3 + y * 2.0, Math.sin(a) * r + 0.3, s * 1.15, R(-0.5, 0.5), a));
     }
     for (let i = 0; i < 46; i++) { const a = R(0, 6.28), r = R(1.7, 3.5), h = R(0.2, 0.5), c = Math.cos(a), s = Math.sin(a);
       k.add('barnacle', turned((t) => (t < 0.7 ? [0.4 - t * 0.3, (h * t) / 0.7] : [0.19 - (t - 0.7) * 0.6, h - (t - 0.7) * h]), 6, 12, 0.04, 5, (p, _t, an) => { const q = 1 + 0.12 * Math.sin(an * 6); p.x *= q; p.z *= q; }), M(c * r, R(0.2, 1.0) * (1.4 - r / 3.5), s * r, R(0.6, 1.6), s * 0.6, 0, -c * 0.6)); }
@@ -263,15 +263,20 @@ const BUILD: Record<FamilyId, (k: Kit) => void> = {
     k.add('dirt', turned((t) => [4.4 * (1 - t) + 0.01, 0.9 * Math.exp(-(((t - 0.45) / 0.22) ** 2)) + 0.3 * t - 0.25], 20, 56, 0.4, 1.3, (p, _t, a) => { const q = 1 + 0.15 * Math.sin(a * 3 + 1); p.x *= q; p.z *= q; }));
     for (let i = 0; i < 11; i++) { const a = i * 2.4, r = i ? 0.55 + i * 0.11 : 0; k.add('shellEgg', egg(10, 0.05), M(Math.cos(a) * r, 0.75 + (i ? R(-0.1, 0.15) : 0.45), Math.sin(a) * r, i ? R(0.5, 0.75) : 0.95, Math.sin(a) * 0.5 * (r / 1.5) + R(-0.2, 0.2), 0, -Math.cos(a) * 0.5 * (r / 1.5))); }
     // half-buried ribcage arching over one side
-    const spine = (t: number) => V(-3 + t * 5.5, 0.3 + Math.sin(t * Math.PI) * 0.5, -2.6 + t * 0.8);
-    k.add('bone', tendril([0, 0.25, 0.5, 0.75, 1].map(spine), 0.2, 0.1, 16, 8, 0.5));
-    for (let i = 0; i < 7; i++) { const b = spine(0.12 + i * 0.11), h = 1.8 + Math.sin((i / 6) * Math.PI) * 1.3 + R(-0.2, 0.2); k.add('bone', tendril([b, b.clone().add(V(0, h * 0.6, -0.5)), b.clone().add(V(0.1, h, 0.4)), b.clone().add(V(0.2, h * R(0.75, 0.95), R(1.0, 1.7)))], 0.11, 0.03, 12, 6, 0.25)); }
+    const spine = (t: number) => V(-3.2 + t * 6.4, 2.6 + Math.sin(t * Math.PI) * 1.0 - Math.max(0, t - 0.8) * 6 - Math.max(0, 0.15 - t) * 8, -0.6 + t * 0.6);
+    k.add('bone', tendril([0, 0.2, 0.4, 0.6, 0.8, 1].map(spine), 0.16, 0.1, 20, 8, 0.6));
+    for (let i = 0; i < 8; i++) for (const sd of [1, -1]) {
+      if (R() < 0.2) continue;
+      const b = spine(0.2 + i * 0.075), w = 1.6 + Math.sin((i / 7) * Math.PI) * 0.9, end = R(0.55, 1);
+      const pts = [0, 0.25, 0.5, 0.75, 1].filter((t) => t <= end + 0.01).map((t) => b.clone().add(V(t * 0.4, -t * t * b.y * 0.95 + Math.sin(t * 3) * 0.3, sd * Math.sin(t * 2.4) * w)));
+      k.add('bone', tendril(pts, 0.09, 0.04, 12, 6, 0.3));
+    }
     scatter(k, ['boulder2', 'slab', 'rock3'], 8, 2.8, 4, 1.2, 2.4);
     scan(k, 'trunk', M(2.6, 0.5, 1.5, 4.5, 0, 0.9, 0.1));
     roots(k, 'root', 6, 2.6, 2.2, 0.15, 0.4);
   },
   avian(k) {
-    mound(k, 'rubble', 3.6, 0.9, 0.5); heave(k, 7, 3.6);
+    mound(k, 'rubble', 3.6, 0.9, 0.5); heave(k, 13, 3.6);
     scan(k, 'stump', M(0, 0.9, 0, [3.6, 5, 3.6], 0, 1));
     const prof = (t: number): [number, number] => { const P = [[1.1, 1.0], [1.9, 1.5], [2.6, 2.1], [2.8, 2.7], [2.4, 2.95], [1.8, 2.5], [0.01, 2.3]]; const f = t * 6, i = Math.min(5, Math.floor(f)), u = f - i; return [P[i][0] + (P[i + 1][0] - P[i][0]) * u, P[i][1] + (P[i + 1][1] - P[i][1]) * u]; };
     k.add('twig', turned(prof, 24, 44, 0.4, 2.5));
@@ -285,20 +290,19 @@ const BUILD: Record<FamilyId, (k: Kit) => void> = {
     scatter(k, ['slab', 'rock3'], 6, 2.6, 3.6, 0.8, 1.5);
   },
   beast(k) {
-    mound(k, 'dirt', 4.4, 0.8, 0.5); heave(k, 6, 4.3);
+    mound(k, 'dirt', 4.4, 0.8, 0.5); heave(k, 12, 4.3);
     // a hollow under tumbled boulders
-    scan(k, 'boulder', M(-2.0, 1.1, 0.2, [3.6, 4.2, 4.4], 0, 0.3, -0.25));
-    scan(k, 'boulder', M(2.0, 1.0, 0.0, [3.6, 4.0, 4.2], 0, 2.6, 0.25));
-    scan(k, 'rockface', M(0, 1.4, -2.0, [5.5, 4.5, 4], 0, 0));
-    scan(k, 'boulder2', M(0, 2.9, 0.1, [6.5, 4.5, 6], 0.1, 0.2, 0.08));
-    k.add('hole', blob(10, 0.1), M(0, 0.9, -0.4, [1.7, 1.5, 1.4]));
+    scan(k, 'boulder', M(-1.7, 0.9, 0.2, [2.8, 3.2, 3.2], 0, 0.3, -0.2));
+    scan(k, 'boulder', M(1.7, 0.8, 0.0, [2.8, 3.0, 3.2], 0, 2.6, 0.2));
+    scan(k, 'rockface', M(0, 1.1, -1.6, [4, 3.4, 3], 0, 0));
+    scan(k, 'boulder2', M(0, 2.3, 0.0, [4.6, 3.6, 4.4], 0.1, 0.2, 0.08));
+    k.add('hole', blob(10, 0.1), M(0, 0.8, -0.4, [1.3, 1.2, 1.1]));
     for (let i = 0; i < 16; i++) { const x = R(-2.5, 2.5), z = R(2.2, 5), a = R(0, 6), L = R(0.4, 0.9), y = Math.max(0.08, 0.75 - (Math.hypot(x, z) - 1.5) * 0.25); k.add('bone', tendril([V(x, y, z), V(x + Math.cos(a) * L * 0.5, y + 0.08, z + Math.sin(a) * L * 0.5), V(x + Math.cos(a) * L, y, z + Math.sin(a) * L)], 0.05, 0.04, 4, 6, 0.6)); }
-    for (let i = 0; i < 5; i++) { const x = -1.2 + i * 0.3; k.add('bone', tendril([V(x, 0.5, 3.4), V(x, 1.1, 3.7), V(x + 0.1, 1.2, 4.2)], 0.05, 0.02, 8, 5)); }
     scan(k, 'trunk', M(2.8, 0.6, 2.6, 4, 0, 0.6, 0.15));
     for (let i = 0; i < 8; i++) { const a = Math.PI * 0.5 + 1 + i * 0.6; scan(k, i % 2 ? 'rock3' : 'slab', M(Math.cos(a) * 3.8, 0.3, Math.sin(a) * 3.6, R(1, 1.8), 0, a)); }
   },
   crystal(k) {
-    mound(k, 'geode', 3.8, 1.0, 0.6); heave(k, 10, 3.9);
+    mound(k, 'geode', 3.8, 1.0, 0.6); heave(k, 16, 3.9);
     k.add('quartz', crystal(0.6, 4.8), M(0, 0.3, 0, 1, 0.12, 0, 0.1));
     k.add('quartz', crystal(0.45, 3.6), M(0.5, 0.3, 0.3, 1, 0.35, 1, 0));
     for (let i = 0; i < 40; i++) {
@@ -308,7 +312,7 @@ const BUILD: Record<FamilyId, (k: Kit) => void> = {
     scatter(k, ['boulder2', 'slab', 'rock3'], 10, 2.2, 3.6, 1.2, 2.4, 0.1);
   },
   parasite(k) {
-    mound(k, 'creep', 4.2, 0.6, 0.4); heave(k, 8, 4.1);
+    mound(k, 'creep', 4.2, 0.6, 0.4); heave(k, 14, 4.1);
     const lobes = (p: THREE.Vector3) => { const a = Math.atan2(p.z, p.x); const q = 1 + 0.12 * Math.cos(a * 5 + p.y * 2); p.x *= q * (1 - p.y * 0.15); p.z *= q; p.y *= 1.25; };
     k.add('meat', blob(32, 0.2, 2.2, lobes), M(0, 1.6, 0, 1.4, 0.15, 0, 0.1));
     for (let i = 0; i < 9; i++) { const a = R(0, 6.28), r = R(1.3, 2.6), s = R(0.3, 0.8); k.add('meat', blob(12, 0.18, 2.4, lobes), M(Math.cos(a) * r, s * 0.8, Math.sin(a) * r, s, R(-0.6, 0.6), a)); }
@@ -358,7 +362,7 @@ diffuseColor.a*=smoothstep(0.95,0.6,pr+(pn-0.5)*0.9)*smoothstep(1.0,0.9,pr);`);
 const scanMats = new Map<string, THREE.Material>();
 function scanMat(n: string, cold: boolean) {
   const key = n + cold; let m = scanMats.get(key) as THREE.MeshStandardMaterial | undefined;
-  if (!m) { m = (propMesh(n)!.material as THREE.MeshStandardMaterial).clone(); m.color.multiplyScalar(0.8); if (cold) m.color.setRGB(0.5, 0.52, 0.62); scanMats.set(key, m); }
+  if (!m) { m = (propMesh(n)!.material as THREE.MeshStandardMaterial).clone(); m.color.setRGB(0.62, 0.66, 0.72); if (cold) m.color.setRGB(0.42, 0.46, 0.6); if (n === 'fern' || n === 'stump' || n === 'trunk') m.color.setScalar(0.8); scanMats.set(key, m); }
   return m;
 }
 
@@ -373,7 +377,9 @@ export class NestView {
     this.body.rotation.y = rand(0, 6.28);
     this.root.add(this.body);
     const b = build(family.id, Math.floor(rand(0, 2)));
-    for (const [m, g] of b.geos) { const mesh = new THREE.Mesh(g, surface(m, this.u)); mesh.castShadow = mesh.receiveShadow = true; this.body.add(mesh); }
+    const surf = safe(() => ctx.world.surfaceAt(at.x, at.z), 'concrete');
+    const paved = surf !== 'grass' && surf !== 'dirt' && surf !== 'foliage';
+    for (const [m, g] of b.geos) { if (m === 'asphalt' && !paved) continue; const mesh = new THREE.Mesh(g, surface(m, this.u)); mesh.castShadow = mesh.receiveShadow = true; this.body.add(mesh); }
     const byName = new Map<string, THREE.Matrix4[]>();
     for (const s of b.scans) byName.set(s.name, [...(byName.get(s.name) ?? []), s.m]);
     for (const [n, ms] of byName) {
@@ -421,7 +427,7 @@ export class NestView {
     const p = this.root.position, s = this.scale, id = this.family.id, fx = this.fx;
     const at = () => V(p.x + rand(-2.5, 2.5) * s, p.y + rand(0.5, 3) * s, p.z + rand(-2.5, 2.5) * s);
     if (id === 'fungal' || id === 'marine' || id === 'parasite')
-      fx.emit(2.5, dt, () => fx.puffs.add({ pos: at(), vel: V(rand(-0.3, 0.6), rand(0.4, 1.2), rand(-0.3, 0.3)), size: 1.3 * s, grow: 3, life: 5, color: this.family.haze, alpha: 0.16, drag: 0.5, rise: 0.1, floor: p.y }));
+      fx.emit(1.5, dt, () => fx.puffs.add({ pos: at(), vel: V(rand(-0.3, 0.6), rand(0.4, 1.2), rand(-0.3, 0.3)), size: 1.1 * s, grow: 2.6, life: 4, color: this.family.haze, alpha: 0.07, drag: 0.5, rise: 0.1, floor: p.y }));
     const mote = id === 'crystal' ? new THREE.Color(1.2, 0.9, 2.2) : id === 'fungal' ? new THREE.Color(1.1, 0.9, 0.55) : id === 'marine' ? new THREE.Color(0.3, 0.9, 1.2) : id === 'insect' ? new THREE.Color(0.5, 0.35, 0.12) : null;
     if (mote) fx.emit(id === 'insect' ? 14 : 8, dt, () => fx.sparks.add(at(), randDir().multiplyScalar(id === 'insect' ? 3 : 0.5).add(V(0, 0.5, 0)), mote, rand(1.5, 3.5), 0.025, -0.1, 0.2, 0.02));
   }

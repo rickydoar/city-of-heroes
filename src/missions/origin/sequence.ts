@@ -3,7 +3,7 @@ import type { GameContext, HeroAnim, SoundHandle, Vec3 } from '@/contracts';
 import { Person, CIVILIANS } from '../assets';
 import { Fx, randDir } from '../fx';
 import type { Overlay, Line } from '../overlay';
-import { V, clamp, lerp, smooth, ease, rand, pick, yawTo, angleLerp, dist2, sfx, safe, isOpen, damp } from '../util';
+import { V, clamp, lerp, smooth, ease, rand, pick, yawTo, angleLerp, dist2, sfx, safe, isOpen, damp, clearWalk, groundAt, openPoint } from '../util';
 import { ARC, type OriginSite } from './site';
 
 const VOSS = { who: 'Dr. Mara Voss', color: '#8fd0e8' };
@@ -22,7 +22,7 @@ export class OriginSequence {
   private extras: Extra[] = [];
   private voss!: Extra; private tech!: Extra;
   private camPos = V(); private camLook = V(); private shakeAmt = 0; private fov0: number;
-  private done!: () => void; promise: Promise<void>;
+  onEnd: () => void = () => {};
   private release: (() => void) | null = null;
   private saved: { run: number; sprint: number; jump: number; air: number; inv: boolean; ambient: boolean };
   private skipHold = 0; private keySkip = false; private finished = false;
@@ -36,33 +36,35 @@ export class OriginSequence {
   private onSkipClick = () => this.skip();
 
   constructor(private ctx: GameContext, private fx: Fx, private ui: Overlay, private site: OriginSite) {
-    this.promise = new Promise((r) => (this.done = r));
     const L = ctx.player.locomotion;
     this.saved = { run: L.runSpeed, sprint: L.sprintSpeed, jump: L.jumpSpeed, air: L.airJumps, inv: ctx.player.invulnerable, ambient: ctx.monsters?.ambientSpawning ?? true };
-    this.fov0 = ctx.camera.fov;
+    this.fov0 = (ctx.cam as any).baseFov ?? 60;
 
     // choose a clear walking lane along the quay
     const depth = this.laneDepth();
-    const score = (s: number) => { let n = 0; for (let x = 0; x <= 60; x += 5) if (isOpen(ctx, site.toWorld(s * x, -depth), 1)) n++; return n; };
-    this.side = score(1) >= score(-1) ? 1 : -1;
-    let reach = 10;
-    for (let x = 10; x <= 40; x += 5) { if (isOpen(ctx, site.toWorld(this.side * x, -depth), 1)) reach = x; else break; }
-    this.start = site.toWorld(this.side * reach, -depth);
-    this.meet = site.toWorld(this.side * 1.5, -Math.min(depth, 12));
+    const hub = site.toWorld(0, -depth);
+    const reachOf = (sd: number) => { let x = 0; while (x < 40 && clearWalk(ctx, site.toWorld(sd * x, -depth), site.toWorld(sd * (x + 4), -depth), 0.8)) x += 4; return x; };
+    const ra = reachOf(1), rb = reachOf(-1);
+    this.side = ra >= rb ? 1 : -1;
+    const reach = Math.max(ra, rb);
+    this.start = reach >= 16 ? site.toWorld(this.side * reach, -depth) : openPoint(ctx, site.toWorld(this.side * 20, -depth - 20), 15);
+    this.meet = site.toWorld(this.side * Math.min(1.5, reach), -depth);
     this.techAt = site.toWorld(-this.side * 1.2, -4.5);
-    this.landAt = site.toWorld(this.side * 1, -Math.max(depth + 3, 16));
-    if (!isOpen(ctx, this.landAt, 1)) this.landAt = this.meet.clone();
+    this.landAt = hub.clone();
+    for (const back of [6, 4, 2, 0]) { const q = site.toWorld(this.side * 1, -depth - back); if (isOpen(ctx, q, 1.5) && clearWalk(ctx, this.techAt, q)) { this.landAt = q; break; } }
     this.cast(depth);
     this.script();
     this.begin();
   }
 
   private laneDepth() {
-    for (const d of [13, 11, 16, 10, 20, 9]) {
+    let best = 10, bn = -1;
+    for (const d of [12, 11, 14, 10, 16, 9]) {
+      if (!isOpen(this.ctx, this.site.toWorld(0, -d), 1)) continue;
       let n = 0; for (let x = -40; x <= 40; x += 8) if (isOpen(this.ctx, this.site.toWorld(x, -d), 1)) n++;
-      if (n >= 9) return d;
+      if (n > bn) { bn = n; best = d; }
     }
-    return 12;
+    return best;
   }
 
   private W(x: number, y: number, z: number) { const p = this.site.toWorld(x * this.side, z, 0); p.y = this.site.frame.shore.y + y; return p; }
@@ -75,8 +77,16 @@ export class OriginSequence {
     this.ctx.scene.add(p.object);
     const l = this.site.toLocal(at);
     const flee = this.site.toWorld(l.x * 2.5 + rand(-20, 20), l.z - rand(50, 90));
+    this.clampRun(at, flee);
     const e = { p, home: at.clone(), flee, state, speed: rand(4.2, 6), delay: rand(0, 1.5), anim };
     this.extras.push(e); return e;
+  }
+
+  /** Shorten a run so extras stop before walls and water. */
+  private clampRun(a: Vec3, b: THREE.Vector3) {
+    const n = Math.ceil(dist2(a, b) / 4); let ok = 0;
+    for (let i = 1; i <= n; i++) { if (!isOpen(this.ctx, V(lerp(a.x, b.x, i / n), 0, lerp(a.z, b.z, i / n)), 0.3)) break; ok = i; }
+    if (ok < n) b.lerpVectors(a, b, ok / n);
   }
 
   private cast(depth: number) {
@@ -93,14 +103,12 @@ export class OriginSequence {
       const at = s.toWorld(this.side * rand(15, 60), -depth - rand(2, 6));
       if (!isOpen(this.ctx, at, 0.4)) continue;
       const e = this.extra(pick(CIVILIANS), at, 'walk');
-      e.state = 'stroll'; e.flee = s.toWorld(-this.side * 80, -depth - rand(2, 6)); e.speed = 1.3;
+      e.state = 'stroll'; e.flee = s.toWorld(this.side * rand(-10, 10), -depth - rand(1, 4)); e.speed = 1.3; this.clampRun(at, e.flee);
     }
     this.voss = this.extra('scientist', s.toWorld(this.side * 1.8, -6.2), 'talk', 'work');
     this.voss.p.object.rotation.y += Math.PI;
     this.tech = this.extra('hazmat', this.techAt, 'work', 'work');
-    this.extra('hazmat', s.toWorld(this.side * 8, -5), 'work', 'work');
-    this.extra('worker', s.toWorld(-this.side * 10.5, -5.2), 'idle', 'work');
-    this.extra('worker', s.toWorld(this.side * 13, -5.5), 'look', 'work');
+    for (const [k, x, z, an] of [['hazmat', 8, -5, 'work'], ['worker', -10.5, -5.2, 'idle'], ['worker', 13, -5.5, 'look']] as const) { const q = s.toWorld(this.side * x, z); if (isOpen(this.ctx, q, 0.4)) this.extra(k, q, an, 'work'); }
   }
 
   // ---------------------------------------------------------------- control helpers
@@ -108,7 +116,7 @@ export class OriginSequence {
     const pl = this.ctx.player;
     pl.controlEnabled = false;
     this.heroPos.copy(pl.position);
-    this.release ??= pl.addOverride({ id: 'missions.origin', priority: 10000, update: (_dt, p) => { p.position.copy(this.heroPos); p.velocity.set(0, 0, 0); return true; } });
+    this.release ??= pl.addOverride({ id: 'missions.origin', priority: 10000, update: (_dt, p) => { p.position.copy(this.heroPos); p.velocity.set(0, 0, 0); p.onGround = true; return true; } });
   }
   private unlock() {
     const pl = this.ctx.player;
@@ -129,6 +137,8 @@ export class OriginSequence {
     pl.object.rotation.y = pl.yaw;
   }
   private anim(a: HeroAnim, hold = true, duration?: number) { this.ctx.player.avatar.play(a, { hold, duration }); }
+  /** Use a richer clip when the hero module has one. */
+  private alt(a: string, fallback: HeroAnim): HeroAnim { const l = safe(() => (this.ctx.player.avatar as any).animations?.() as string[] | undefined, undefined); return l?.includes(a) ? a : fallback; }
   private cue(at: number, fn: () => void) { this.cues.push({ at, fn }); }
   private line(at: number, l: Line) { this.cue(at, () => this.ui.say(l, true)); }
   private sound(name: string, volume = 1, at?: Vec3, pitch?: number) { return sfx(this.ctx, name, { volume, at, pitch }); }
@@ -136,7 +146,7 @@ export class OriginSequence {
   private stopLoops(f = 0.5) { for (const l of this.loops) l?.stop(f); this.loops = []; }
   private panic() {
     for (const e of this.extras) if (e !== this.tech && e.state !== 'down') {
-      if (e.state === 'stroll') { const l = this.site.toLocal(e.p.object.position); e.flee = this.site.toWorld(l.x + this.side * 60, l.z - 60); e.speed = rand(4.5, 6); }
+      if (e.state === 'stroll') { const l = this.site.toLocal(e.p.object.position); e.flee = this.site.toWorld(l.x + this.side * 60, l.z - 60); e.speed = rand(4.5, 6); this.clampRun(e.p.object.position, e.flee); }
       e.state = 'flee';
     }
     safe(() => this.ctx.city.alarm(this.site.coreWorld, 250), undefined);
@@ -152,12 +162,13 @@ export class OriginSequence {
       name: 'establish', dur: 7,
       enter: () => {
         ui.fade(1); safe(() => ctx.audio.setMusic('calm'), undefined);
-        // keep the engine's golden hour when it is already evening; otherwise set it
-        const hr = ctx.render.timeOfDay;
-        const at = hr >= 16.5 && hr <= 19.5 ? hr : 18.7;
-        if (at !== hr) safe(() => ctx.render.setTimeOfDay(at), undefined);
-        const mins = Math.round(at * 60), clock = `${((Math.floor(mins / 60) + 11) % 12) + 1}:${String(mins % 60).padStart(2, '0')} PM`;
+        // Keep the engine's golden hour; only move the clock if a session left it somewhere else.
+        const r = ctx.render as GameContext['render'] & { setPreset?: (n: string) => void };
+        if (!ctx.params.has('time') && !(r.timeOfDay >= 15.5 && r.timeOfDay <= 21)) safe(() => (r.setPreset ? r.setPreset('golden') : r.setTimeOfDay(18.5)), undefined);
+        const mins = Math.round((r.timeOfDay || 18.7) * 60) % 1440, hh = Math.floor(mins / 60);
+        const clock = `${((hh + 11) % 12) + 1}:${String(mins % 60).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`;
         this.place(this.start, this.meet);
+        this.sound('amb.shiphorn', 0.5); this.loop('amb.crowd', 0.5, this.meet);
         this.cue(1.2, () => ui.card('San Francisco', 'The Embarcadero', `Tuesday, ${clock}`, 4.6));
         this.line(2.5, { ...JUNE, text: "Tell me you're at the waterfront. Halcyon's switching on that reactor ship tonight." });
       },
@@ -174,12 +185,12 @@ export class OriginSequence {
       name: 'walk', dur: 40, play: true,
       enter: () => {
         ui.fade(0);
-        ui.setGoal('The Embarcadero', 'Head to the Halcyon demonstration', 'WASD to walk  ·  Shift to jog');
+        this.goal('An ordinary evening', 'Head to the Halcyon demonstration', 'WASD to walk  ·  Shift to jog', this.meet);
         ui.say([{ ...JUNE, text: 'Free clean power for the whole city, apparently. Get close and send me a video.' }]);
         this.line(9, { ...PA, text: 'Ladies and gentlemen, the Lantern ignition begins in one minute. Please remain behind the barrier.' });
       },
       update: (t, dt) => {
-        ui.drawMarks([{ pos: this.meet.clone().setY(this.meet.y + 2.2), label: 'Demonstration', edge: true }]);
+        this.mark(this.meet.clone().setY(this.meet.y + 2.2), 'Demonstration');
         const moving = Math.hypot(ctx.input.move.x, ctx.input.move.y) > 0.1;
         this.idle = moving ? 0 : this.idle + dt;
         if (this.idle > 14 || t > 38) { this.place(this.meet, core); return true; }
@@ -194,8 +205,8 @@ export class OriginSequence {
         this.voss.p.play('talk');
         this.line(0.3, { ...VOSS, text: 'For forty years this city has bought its power from somewhere else.', dur: 3.6 });
         this.line(4, { ...VOSS, text: 'Tonight, we make our own. Ignite Lantern.', dur: 3 });
-        this.cue(6.5, () => { this.chargeTarget = 0.35; this.sound('charge', 1, core, 0.6); this.loop('beam.loop', 0.4, core); for (const e of this.extras) if (e.state === 'watch' && Math.random() < 0.5) e.p.play('cheer'); });
-        this.cue(9.3, () => { this.chargeTarget = 0.5; safe(() => ctx.audio.setMusic('tension'), undefined); this.shakeAmt = 0.3; this.sound('thunder', 0.6, core, 1.4); });
+        this.cue(6.5, () => { this.chargeTarget = 0.35; this.sound('power.charge', 1, core, 0.6); this.loop('world.hum', 0.8, core); this.sound('civilian.cheer', 0.6, this.meet); for (const e of this.extras) if (e.state === 'watch' && Math.random() < 0.5) e.p.play('cheer'); });
+        this.cue(9.3, () => { this.chargeTarget = 0.5; safe(() => ctx.audio.setMusic('tension'), undefined); this.shakeAmt = 0.3; this.sound('world.sparks', 1, core, 0.8); this.loop('origin.geiger', 0.6); });
         this.line(9.4, { ...OKAFOR, radio: true, text: 'Mara, the flux is climbing past the model. Way past.', dur: 2.4 });
       },
       shot: (t, _k, pos, look) => {
@@ -217,11 +228,11 @@ export class OriginSequence {
       name: 'failure', dur: 7,
       enter: () => {
         this.chargeTarget = 0.75;
-        this.loop('alarm', 0.5, core);
-        safe(() => ctx.render.setWeather({ overcast: 0.55, storm: 0.4, fog: 0.1 }, 6), undefined);
+        this.stopLoops(0.4); this.loop('world.alarm', 0.5, core); this.loop('origin.geiger', 0.8); this.sound('origin.meltdown', 0.9);
+        safe(() => ctx.render.setWeather({ overcast: 0.4, storm: 0.3 }, 6), undefined);
         this.line(0.2, { ...PA, text: 'Containment warning. Clear the pier immediately.', dur: 3 });
         this.cue(1.5, () => { site.blowPetal(2); site.blowPetal(5); this.blastFx(0.5); });
-        this.cue(2.2, () => this.panic());
+        this.cue(2.2, () => { this.panic(); this.sound('civilian.scream', 0.8, this.meet); });
         this.cue(3.6, () => { site.blowPetal(0); this.blastFx(0.6); this.tech.state = 'down'; this.tech.p.play('crouch', 0.2); fx.explosion(site.toWorld(-this.side * 9, -3.5).add(V(0, 1, 0)), 2.2, { floor: this.techAt.y, debris: 8 }); });
         this.line(3.8, { ...OKAFOR, radio: true, text: "My tech is still down there! Somebody get him out!", dur: 3 });
       },
@@ -239,14 +250,14 @@ export class OriginSequence {
       name: 'rescue', dur: 22, play: true,
       enter: () => {
         this.chargeTarget = 0.85; this.idle = 0;
-        ui.setGoal('Containment failure', 'Reach the trapped technician', 'Get to him before the core blows');
+        this.goal('Containment failure', 'Reach the trapped technician', 'Get to him before the core blows', this.techAt);
         this.line(6, { ...PA, text: 'Core breach imminent.', dur: 2.5 });
       },
       update: (t, dt) => {
         const left = 20 - t;
         ui.setMeter('Core stability', clamp(1 - t / 20) * 0.6 + 0.05, `${Math.max(0, Math.ceil(left))}s`, '#ff6a50');
         ui.vignette(0.35 + 0.25 * Math.sin(t * 6), 'rgba(120,10,0,.7)');
-        ui.drawMarks([{ pos: this.techAt.clone().setY(this.techAt.y + 1.6), label: 'Technician', color: '#ff8a70', edge: true }]);
+        this.mark(this.techAt.clone().setY(this.techAt.y + 1.6), 'Technician', '#ff8a70');
         if (Math.random() < dt * 0.8) { ctx.cam.shake(0.25, 0.4); }
         if (dist2(pl.position, this.techAt) < 3.2) {
           ui.setPrompt('Pull him to his feet', 'Hold', this.hold);
@@ -273,8 +284,8 @@ export class OriginSequence {
           this.tech.state = 'flee'; this.tech.delay = 0; this.tech.speed = 5;
           this.line(0.2, { ...OKAFOR, radio: true, text: "It's going critical. Everyone down!", dur: 2.4 });
         }
-        this.chargeTarget = 1; this.sound('charge', 1, core, 0.4);
-        this.cue(1.4, () => this.anim('castForward', true));
+        this.chargeTarget = 1; this.sound('power.riser', 1);
+        this.cue(1.4, () => this.anim(this.alt('block', 'castForward'), true));
         this.cue(3.5, () => { this.stopLoops(0.1); safe(() => ctx.audio.setMusic('none'), undefined); });
       },
       update: (t) => { this.shakeAmt = 0.2 + t * 0.12; if (t > 3.6) { site.charge = 0.2; } },
@@ -298,13 +309,13 @@ export class OriginSequence {
         this.charging = this.chargeTarget = 0;
         const fxs = ctx.render.fx;
         fxs.flash(0xd8ffe0, 0.6, 0.5); fxs.shockwave(core, 1, 1.6, 200); fxs.chromatic(0.8, 2); fxs.slowMo(0.4, 1.4);
-        this.sound('explosion.large', 1, core, 0.7); this.sound('thunder', 1, core, 0.6);
-        safe(() => ctx.destruction.impact({ point: site.toWorld(0, -2), radius: 18, power: 30, type: 'radiation' }), undefined);
+        this.sound('origin.blast', 1); this.sound('explosion.huge', 0.8, core);
+        safe(() => ctx.destruction.impact({ point: site.toWorld(0, -4), radius: 14, power: 20, type: 'radiation' }), undefined);
         safe(() => ctx.destruction.debris(site.toWorld(0, -3), 'concrete', 40, 25), undefined);
         this.shakeAmt = 1.4;
         pl.avatar.stop(); this.anim('hit', false, 0.6);
         this.cue(0.25, () => this.anim('fall', true));
-        this.cue(1.95, () => { pl.avatar.stop(); this.anim('landHard', true); fx.dust(this.landAt, 2.5, 10); });
+        this.cue(1.95, () => { pl.avatar.stop(); this.anim('dead', true); fx.dust(this.landAt, 2.5, 10); });
         for (const e of this.extras) e.p.object.visible = false;
         ctx.events.emitAny('missions:originBlast', { point: core.clone() });
         site.blast.mesh.position.copy(core);
@@ -330,7 +341,7 @@ export class OriginSequence {
         }
         const a = (t - 2.4) / 3.1;
         pos.lerpVectors(this.W(80, 5, -22), this.W(90, 9, -26), a);
-        look.copy(core); look.y += lerp(8, 40, ease(a));
+        look.copy(core); look.y += lerp(6, 26, ease(a));
         return 60;
       },
     });
@@ -340,8 +351,8 @@ export class OriginSequence {
       enter: () => {
         ui.fade(1); site.blast.intensity = 0; site.beam = 0.55;
         this.place(this.landAt, core); pl.avatar.stop(); this.anim('dead', true);
-        this.loop('heartbeat', 0.8);
-        safe(() => ctx.render.setWeather({ overcast: 0.6, storm: 0.35, fog: 0.25 }, 0.5), undefined);
+        this.loop('player.heartbeat', 0.8);
+        safe(() => ctx.render.setWeather({ overcast: 0.45, storm: 0.25, fog: 0.1 }, 0.5), undefined);
         this.line(0.8, { ...PA, who: 'Emergency broadcast', text: '…multiple incidents reported across the city. Remain indoors…', dur: 3.4 });
         // pre-warm the smoke column
         fx.clear();
@@ -355,9 +366,9 @@ export class OriginSequence {
       enter: () => {
         ui.fade(0); ui.eyelids(0);
         ctx.render.fx.desaturate(0.5, 3.5);
-        this.loop('fire.loop', 0.5, core); this.loop('siren.distant', 0.4);
+        this.loop('fire.burn', 0.7, core); this.loop('world.siren', 0.25);
         safe(() => ctx.audio.setMusic('tension'), undefined);
-        this.cue(4.6, () => { pl.avatar.stop('dead'); this.anim('landHard', true); });
+        this.cue(5.2, () => { const up = this.alt('getUp', ''); pl.avatar.stop('dead'); if (up) this.anim(up, false, 2.6); else this.anim('landHard', false, 2.4); });
         this.line(5, { ...OKAFOR, radio: true, text: "Is anyone on this channel? You were at ground zero. You shouldn't be alive.", dur: 3.4 });
       },
       update: (t) => {
@@ -383,15 +394,16 @@ export class OriginSequence {
       name: 'rise', dur: 8.5,
       enter: () => {
         ui.eyelids(1); pl.avatar.setVisible(true); this.stopLoops(1.5);
-        pl.avatar.stop(); this.anim('powerUp', true);
-        this.sound('charge', 0.9, pl.position, 0.8);
+        pl.avatar.stop(); this.anim(this.alt('transform', 'powerUp'), false, 7);
+        this.sound('origin.awaken', 1);
         pl.avatar.setAura(null, 0x7dffa0, 0.6);
-        this.line(0.6, { ...OKAFOR, radio: true, text: 'The pulse changed everything it touched. The gulls. The things in the bay. You.', dur: 4 });
-        this.cue(3, () => { ctx.render.fx.shockwave(pl.position, 0.6, 1, 20); fx.dust(pl.position, 4, 18); this.sound('impact.heavy', 0.8, pl.position); this.shakeAmt = 0.5; });
+        this.line(0.6, { ...OKAFOR, radio: true, text: 'Whatever was in that core got into the air. It is changing the strays, the things in the bay… and you.', dur: 4 });
+        this.cue(3, () => { ctx.render.fx.shockwave(pl.position, 0.6, 1, 20); fx.dust(pl.position, 4, 18); this.sound('radiation.pulse', 0.8, pl.position); this.shakeAmt = 0.5; });
         this.line(4.8, { ...OKAFOR, radio: true, text: "Whatever is waking up inside you… this city is going to need it.", dur: 3.6 });
       },
       update: (t, dt) => {
         const k = smooth(0, 3, t), chest = pl.avatar.socketWorld('chest'), h0 = this.landAt;
+        ctx.events.emitAny('hero:charge', { amount: k * 0.7, color: 0x7dffa0 });
         this.auraLight ??= fx.light(chest, 0x70ffa0, 0.3, 8, Infinity);
         this.auraLight?.position.copy(chest).add(V(0, 0.3, 0)).addScaledVector(V().subVectors(core, chest).setY(0).normalize(), 0.8);
         fx.emit(40 * k, dt, () => { const a = rand(0, 6.28), r = rand(0.3, 0.9); fx.sparks.add(V(h0.x + Math.cos(a) * r, h0.y + rand(0, 1.6), h0.z + Math.sin(a) * r), V(-Math.sin(a) * 1.5, rand(0.8, 2), Math.cos(a) * 1.5), new THREE.Color(0.8, 3, 1.3), rand(0.8, 1.6), 0.012, -0.5, 0.5, 0.08); });
@@ -416,7 +428,7 @@ export class OriginSequence {
   private blastFx(s: number) {
     this.shakeAmt = s * 1.5;
     this.ctx.render.fx.flash(0xcfffdc, s * 0.3, 0.4); this.ctx.render.fx.chromatic(s, 0.6);
-    this.sound('explosion.small', s * 1.5, this.site.coreWorld, 0.8);
+    this.sound('explosion.medium', s * 1.5, this.site.coreWorld);
   }
 
   // ---------------------------------------------------------------- run
@@ -432,6 +444,7 @@ export class OriginSequence {
     this.charging = 0.1;
     ctx.events.emitAny('missions:origin', { state: 'start' });
     if (ctx.params.has('skipOrigin')) { queueMicrotask(() => this.skip()); return; }
+    this.unhook = safe(() => ctx.kit.addModifier({ id: 'missions.origin', priority: 2000, before: (e) => { if (e.move !== 'jump' && e.move !== 'land' && e.move !== 'sprint') e.cancelled = true; } }), () => {});
     this.next();
   }
 
@@ -440,18 +453,37 @@ export class OriginSequence {
     const b = this.beats[this.i];
     this.ui.setGoal(); this.ui.setPrompt(); this.ui.setMeter(); this.ui.drawMarks([]);
     if (!b) return this.finish(false);
+    const st = this.ctx.game.state;
+    if (this.ui.hosted) st.objectives = [];
     if (b.play) {
+      this.ui.hideCard();
+      this.phase('intro'); this.ctx.input.enabled = true;
       this.unlock(); this.ui.cinematic(false);
       const tgt = b.name === 'walk' ? this.meet : this.techAt, p = this.ctx.player.position;
       this.ctx.cam.yaw = yawTo(tgt.x - p.x, tgt.z - p.z);
     } else {
+      this.phase('origin');
       this.lock(); this.ui.cinematic(true); this.ui.hideCard();
       this.ctx.player.avatar.setLocomotion('idle', 0);
-      this.ctx.cam.setCinematic((_dt, cam) => this.drive(cam));
+      this.ctx.cam.setCinematic(this.camFn);
     }
     b.enter?.();
     this.ctx.events.emitAny('missions:origin', { state: 'beat', beat: b.name });
   }
+
+  private camFn = (_dt: number, cam: THREE.PerspectiveCamera) => this.drive(cam);
+  /** 'intro' while the player walks, 'origin' during directed shots. */
+  private phase(p: 'intro' | 'origin') {
+    const g = this.ctx.game;
+    if (g.state.phase !== p && (g.state.phase === 'intro' || g.state.phase === 'origin')) g.setPhase(p);
+    this.ctx.player.invulnerable = true;
+    if (this.ctx.monsters) this.ctx.monsters.ambientSpawning = false;
+  }
+  private goal(k: string, h: string, s: string, at: Vec3) {
+    if (this.ui.hosted) this.ctx.game.state.objectives = [{ id: 'origin', title: k, description: h, position: at.clone(), kind: 'main' }];
+    else this.ui.setGoal(k, h, s);
+  }
+  private mark(pos: Vec3, label: string, color?: string) { if (!this.ui.hosted) this.ui.drawMarks([{ pos, label, color, edge: true }]); }
 
   get beat() { return this.beats[this.i]?.name ?? 'done'; }
 
@@ -459,8 +491,15 @@ export class OriginSequence {
     const b = this.beats[this.i];
     if (!b?.shot) return;
     const fov = b.shot(this.t, clamp(this.t / b.dur), this.camPos, this.camLook) || 50;
-    const gy = this.ctx.world.isWater(this.camPos.x, this.camPos.z) ? this.ctx.world.seaLevel : this.ctx.world.groundHeight(this.camPos.x, this.camPos.z);
+    const w = this.ctx.world;
+    const gy = w.isWater(this.camPos.x, this.camPos.z) ? w.seaLevel : groundAt(this.ctx, this.camPos.x, this.camPos.z);
     if (this.camPos.y < gy + 0.3) this.camPos.y = gy + 0.3;
+    // pull in front of any building between subject and lens
+    const dir = V().subVectors(this.camPos, this.camLook), len = dir.length();
+    if (len > 0.5) {
+      const hit = safe(() => w.raycast(this.camLook, dir.divideScalar(len), len), null);
+      if (hit && hit.dist > 1) this.camPos.copy(this.camLook).addScaledVector(dir, Math.max(1, hit.dist - 0.6));
+    }
     cam.position.copy(this.camPos);
     cam.up.set(0, 1, 0);
     cam.lookAt(this.camLook);
@@ -502,7 +541,7 @@ export class OriginSequence {
           else {
             d.divideScalar(len);
             o.position.addScaledVector(d, e.speed * dt);
-            o.position.y = damp(o.position.y, this.ctx.world.groundHeight(o.position.x, o.position.z), 10, dt);
+            o.position.y = damp(o.position.y, groundAt(this.ctx, o.position.x, o.position.z), 10, dt);
             o.rotation.y = angleLerp(o.rotation.y, yawTo(d.x, d.z), 1 - Math.exp(-8 * dt));
             e.p.move(e.speed);
           }
@@ -520,9 +559,13 @@ export class OriginSequence {
     }
   }
 
+  private unhook = () => {};
   skip() { if (!this.finished) this.finish(true); }
+  /** Tear down without staging the aftermath (run reset). */
+  abort() { if (!this.finished) this.finish(true, true); }
 
-  private finish(skipped: boolean) {
+  private finish(skipped: boolean, aborted = false) {
+    this.unhook();
     this.finished = true;
     const { ctx, ui, site } = this, pl = ctx.player;
     removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKey);
@@ -530,10 +573,12 @@ export class OriginSequence {
     this.stopLoops(0.8);
     for (const e of this.extras) e.p.dispose();
     this.auraLight?.release();
+    ctx.events.emitAny('hero:charge', 0);
     site.blast.intensity = 0;
-    if (skipped) {
+    if (this.ui.hosted) ctx.game.state.objectives = [];
+    if (skipped && !aborted) {
       site.setWrecked();
-      safe(() => ctx.render.setWeather({ overcast: 0.6, storm: 0.35, fog: 0.25 }, 1), undefined);
+      safe(() => ctx.render.setWeather({ overcast: 0.45, storm: 0.25, fog: 0.1 }, 1), undefined);
       ctx.game.state.stats['origin.rescuedTech'] ??= 0;
     }
     site.beam = 0.35;
@@ -548,8 +593,9 @@ export class OriginSequence {
     if (ctx.monsters) ctx.monsters.ambientSpawning = this.saved.ambient;
     ui.reset();
     // brief fade back in, handed to the fx clock so it survives this object
+    if (aborted) { safe(() => ctx.render.setWeather({}, 0.5), undefined); this.onEnd(); return; }
     this.fx.run(1.2, (k) => ui.fade((1 - k) * 0.85, skipped ? '#000' : '#e8fff0'), () => ui.fade(0));
     ctx.events.emitAny('missions:origin', { state: 'end', skipped });
-    this.done();
+    this.onEnd();
   }
 }

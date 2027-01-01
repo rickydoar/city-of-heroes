@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { powerScale, type Entity, type GameContext, type PowerId, type Vec3 } from '@/contracts';
 import { CIVILIANS, makeMats, model } from './assets';
-import { chooseFamily, type Family, type FamilyId } from './families';
+import { catalogFor, chooseFamily, unitCost, type Family, type FamilyId } from './families';
 import { Fx, glowSprite, shared } from './fx';
 import { NestView } from './nests';
 import type { Mark, Overlay } from './overlay';
@@ -46,29 +46,36 @@ export abstract class Activity {
     this.scale = spec.scale ?? 1;
     const coastal = [0, 1, 2, 3, 4, 5].some((i) => this.ctx.world.isWater(this.at.x + Math.cos(i) * 150, this.at.z + Math.sin(i) * 150));
     ({ family: this.family, kinds: this.kinds } = chooseFamily(this.ctx, this.level, spec.family, coastal));
+    this.cost = unitCost(this.ctx, this.level, this.kinds);
     this.set = new Dressing(this.ctx, this.fx);
     if (spec.limit) this.timeLeft = spec.limit;
   }
   get player() { return this.ctx.player; }
   get tier() { return Math.ceil(this.level / 10); }
-  /** Monster budget scaled gently with level. */
-  n(base: number) { return Math.max(1, Math.round(base * this.scale * (1 + this.level / 60) * (this.spec.gentle ? 0.7 : 1))); }
+  cost = 1;
+  /** Head count for `base` basic monsters; heavier late-game creatures come in smaller numbers. */
+  n(base: number) { return Math.max(1, Math.round((base * this.scale * (1 + this.level / 40) * (this.spec.gentle ? 0.7 : 1)) / Math.pow(this.cost, 0.75))); }
 
   // ---- spawning
-  group(p: Vec3, budget: number, target?: Vec3): Entity[] {
+  group(p: Vec3, count: number, target?: Vec3): Entity[] {
+    const budget = Math.max(1, Math.round(count * this.cost));
     const list = safe(() => this.ctx.monsters.spawnGroup(p.clone(), this.level, budget, { group: this.id, alert: true, kinds: this.kinds }), [] as Entity[]);
     let out = (list ?? []).filter(Boolean);
     if (!out.length && this.kinds) out = (safe(() => this.ctx.monsters.spawnGroup(p.clone(), this.level, budget, { group: this.id, alert: true }), []) ?? []).filter(Boolean);
-    for (const e of out) { this.mobs.push(e); if (target) this.lure.set(e, target); }
+    out.forEach((e, i) => { this.mobs.push(e); if (target) { this.lure.set(e, target); if (i % 3 === 0) this.raiders.add(e); } });
     return out;
   }
   elite(p: Vec3, target?: Vec3, hpMul = 1): Entity | null {
     const cat = this.ctx.monsters.catalog ?? [];
-    const kind = this.kinds ? pick(this.kinds) : cat.filter((m) => !m.kind.startsWith('boss') && !m.tags?.includes('boss') && this.level >= m.minLevel - 2 && this.level <= m.maxLevel + 2).sort(() => Math.random() - 0.5)[0]?.kind ?? cat[0]?.kind;
+    // champions are the heaviest ground creature available
+    const pool = (this.kinds ? cat.filter((m) => this.kinds!.includes(m.kind)) : catalogFor(this.ctx, this.level, 2)).slice();
+    const ground = pool.filter((m) => !m.tags?.includes('flying'));
+    const ranked = (ground.length ? ground : pool).sort((a, b) => (b.tier - a.tier) || ((b.xp || 0) - (a.xp || 0)));
+    const kind = ranked.length ? pick(ranked.slice(0, 2)).kind : undefined;
     let e: Entity | null = kind ? safe(() => this.ctx.monsters.spawn(kind, p.clone(), { level: this.level, elite: true, group: this.id, alert: true, target: target?.clone() }), null) : null;
     if (!e) e = this.group(p, 3, target)[0] ?? null; else { this.mobs.push(e); if (target) this.lure.set(e, target); }
     if (e) {
-      const floor = 40 * 5 * powerScale(this.level) * hpMul;
+      const floor = 40 * 5 * Math.sqrt(this.cost) * powerScale(this.level) * hpMul;
       if (e.maxHealth < floor) { e.maxHealth = e.health = floor; }
       else if (hpMul > 1) { e.maxHealth *= hpMul; e.health = e.maxHealth; }
     }
@@ -76,23 +83,40 @@ export abstract class Activity {
   }
   /** Monsters we steer toward an objective while the player keeps away. */
   lure = new Map<Entity, Vec3>();
+  /** Raiders ignore the hero and go for the objective until the hero engages them up close. */
+  raiders = new Set<Entity>();
+  onHurt(e: Entity) { this.raiders.delete(e); }
   private steer(dt: number) {
     for (const [e, to] of this.lure) {
-      if (!e.alive || e.team !== 'monster') { this.lure.delete(e); continue; }
+      if (!e.alive || e.team !== 'monster') { this.lure.delete(e); this.raiders.delete(e); continue; }
       if (e.statuses.has('held') || e.statuses.has('stun') || e.statuses.has('freeze') || e.statuses.has('root') || e.statuses.has('lift')) continue;
       const dp = dist2(e.position, this.player.position), d = dist2(e.position, to);
-      if (dp < 14 || d < 3 + e.radius) continue;
+      if (this.raiders.has(e) && dp < 7) this.raiders.delete(e);
+      const raid = this.raiders.has(e);
+      if ((!raid && dp < 14) || d < 2.5 + e.radius) continue;
+      if (raid) {
+        const k = Math.min(d, (5 + this.tier * 0.4) * dt) / d, q = V(e.position.x + (to.x - e.position.x) * k, e.position.y + 0.5, e.position.z + (to.z - e.position.z) * k);
+        if (!e.tags.has('flying') && safe(() => this.ctx.world.collide(q, Math.min(e.radius, 1.2), 1.5), false)) { this.raiders.delete(e); continue; }
+        e.position.x = q.x; e.position.z = q.z;
+        if (!e.tags.has('flying')) e.position.y = groundAt(this.ctx, q.x, q.z);
+        continue;
+      }
       // Only nudge monsters whose own AI is idling; never fight an active chase.
-      const sp = Math.hypot(e.velocity.x, e.velocity.z);
-      if (sp > 1.5 && dp < 60) continue;
+      const last = this.seen.get(e) ?? { x: e.position.x, z: e.position.z, idle: 0 };
+      const moved = Math.hypot(e.position.x - last.x, e.position.z - last.z) / Math.max(dt, 1e-3);
+      last.idle = moved < 1 ? last.idle + dt : Math.max(0, last.idle - dt * 2);
+      last.x = e.position.x; last.z = e.position.z; this.seen.set(e, last);
+      if (last.idle < 0.6) continue;
       const k = Math.min(d, (4.5 + this.tier * 0.4) * dt) / d;
       const nx = e.position.x + (to.x - e.position.x) * k, nz = e.position.z + (to.z - e.position.z) * k;
       const q = V(nx, e.position.y + 0.5, nz);
       if (!e.tags.has('flying') && safe(() => this.ctx.world.collide(q, Math.min(e.radius, 1.5), 1.5), false)) continue;
-      e.position.x = nx; e.position.z = nz;
+      e.position.x = nx; e.position.z = nz; last.x = nx; last.z = nz;
       if (!e.tags.has('flying')) e.position.y = groundAt(this.ctx, nx, nz);
+      e.object.rotation.y = yawTo(to.x - nx, to.z - nz);
     }
   }
+  private seen = new Map<Entity, { x: number; z: number; idle: number }>();
   near(p: Vec3, r: number) { let n = 0; for (const e of this.mobs) if (e.alive && dist2(e.position, p) < r + e.radius) n++; return n; }
   nearestMob(p: Vec3 = this.player.position) { let b: Entity | null = null, bd = 1e9; for (const e of this.mobs) { const d = dist2(e.position, p); if (e.alive && d < bd) { bd = d; b = e; } } return b; }
   markMobs(max = 6) { if (this.mobs.length <= max) for (const e of this.mobs) this.env.marks.push({ pos: V(e.position.x, e.position.y + e.height + 1.6, e.position.z), color: '#ff7a66', hideNear: 18 }); }
@@ -161,7 +185,7 @@ class Defend extends Activity {
   start() {
     this.need = this.spec.gentle ? 35 : 45 + this.tier * 3;
     const n = this.spec.count ?? 5;
-    for (let i = 0; i < n; i++) this.civs.push(this.npc(pick(CIVILIANS), this.around(rand(1, 3.5), i * 1.3), pick(['crouch', 'crouch', 'nervous', 'panic'])));
+    for (let i = 0; i < n; i++) this.civs.push(this.npc(pick(CIVILIANS), this.around(rand(2, 4.5), i * 1.3), pick(['crouch', 'crouch', 'nervous', 'panic'])));
     this.npc('firefighter', this.around(4.5, 0.4), 'wave');
     for (let i = 0; i < 6; i++) { const a = i * 1.047 + 0.3, p = V(this.at.x + Math.cos(a) * 7, 0, this.at.z + Math.sin(a) * 7); if (isOpen(this.ctx, p, 0.8)) { p.y = groundAt(this.ctx, p.x, p.z); this.set.prop('barrier2', p, 1, -a + Math.PI / 2); } }
     this.set.flare(this.around(5.5, 2)); this.set.flare(this.around(5.5, 5));
@@ -173,23 +197,23 @@ class Defend extends Activity {
     const alive = this.civs.filter((c) => !c.down);
     this.progress = alive.length;
     if (alive.length < Math.ceil(this.civs.length / 2)) return this.lose('Too many civilians were lost.');
-    const pressure = this.near(this.at, 12);
+    const pressure = this.near(this.at, 12) * Math.sqrt(this.cost);
     this.evac += dt * (pressure > 2 ? 0.5 : 1);
     this.env.meter(pressure > 2 ? 'Evacuation stalled · clear the zone' : 'Evacuation arriving', this.evac / this.need, `${Math.round((this.evac / this.need) * 100)}%`, pressure > 2 ? '#ff8a50' : '#7fc8e8');
     if (this.evac >= this.need) { this.bonus = 0.7 + 0.5 * (alive.length / this.civs.length); return this.win(); }
-    if ((this.waveT -= dt) <= 0 || (this.mobs.length < 2 && this.waveT < 9)) {
+    if ((this.waveT -= dt) <= 0 || (this.mobs.length < Math.min(2, this.n(2)) && this.waveT < 9)) {
       this.waveT = 13;
       if (this.mobs.length < 10) {
         const a = rand(0, 6.28);
-        this.group(this.around(38, a), this.n(3), this.at);
-        if (this.evac > this.need * 0.5 && !this.spec.gentle && Math.random() < 0.5) this.elite(this.around(40, a + 3), this.at);
-        else this.group(this.around(38, a + 3), this.n(2), this.at);
+        this.group(this.around(40, a), this.n(3), pick(alive).pos);
+        if (this.evac > this.need * 0.5 && !this.spec.gentle && Math.random() < 0.5) this.elite(this.around(36, a + 3), this.at);
+        else this.group(this.around(40, a + 3), this.n(2), pick(alive).pos);
       }
     }
     for (const c of alive) {
-      const k = this.near(c.pos, 3.5);
+      const k = this.near(c.pos, 4);
       if (k) {
-        c.health -= dt * 0.07 * Math.min(k, 3) * (this.spec.gentle ? 0.6 : 1);
+        c.health -= dt * 0.045 * Math.min(1 + (k * Math.sqrt(this.cost) - 1) * 0.4, 2) * (this.spec.gentle ? 0.6 : 1);
         c.p.play('panic', 0.2);
         this.env.marks.push({ pos: V(c.pos.x, c.pos.y + 2.4, c.pos.z), label: 'Under attack', color: '#ff6a50' });
         if (c.hurtT <= 0) { c.hurtT = rand(4, 8); sfx(this.ctx, 'civilian.scream', { at: c.pos, volume: 0.6 }); }
@@ -276,7 +300,7 @@ class Nests extends Activity {
       if (d < bd) { bd = d; best = r; }
       if ((r.cd -= dt) <= 0) {
         r.cd = rand(14, 20);
-        if (d < 70 && this.mobs.length < 4 + this.n(4)) { this.group(ringPoint(this.ctx, r.t.position, 5), this.n(1.5)); r.v.hit(0.5); sfx(this.ctx, 'monster.spawn', { at: r.t.position }); }
+        if (d < 70 && this.mobs.length < 2 + this.n(6)) { this.group(ringPoint(this.ctx, r.t.position, 5), this.n(1.5)); r.v.hit(0.5); sfx(this.ctx, 'monster.spawn', { at: r.t.position }); }
       }
     }
     this.progress = dead;
@@ -288,7 +312,7 @@ class Nests extends Activity {
 
 // ------------------------------------------------------------------ holdout waves around a relay
 class Holdout extends Activity {
-  wave = 0; waves = 3; gap = 3; relay!: { health: number; maxHealth: number }; obj!: THREE.Object3D;
+  wave = 0; waves = 3; gap = 3; waveClock = 0; relay!: { health: number; maxHealth: number }; obj!: THREE.Object3D;
   start() {
     this.waves = this.spec.count ?? 3;
     this.obj = this.set.model('pylon', this.at, 1.3, 0, 0x60c0ff);
@@ -302,12 +326,18 @@ class Holdout extends Activity {
   }
   tick(dt: number) {
     const r = this.relay;
-    const k = this.near(this.at, 6);
-    if (k) r.health -= r.maxHealth * (this.spec.gentle ? 0.008 : 0.012) * Math.min(4, k) * dt;
+    const k = this.near(this.at, 7);
+    if (k) r.health -= r.maxHealth * (this.spec.gentle ? 0.008 : 0.012) * Math.min(4, k * Math.sqrt(this.cost)) * dt;
     if (r.health <= 0) { this.fx.explosion(this.at.clone().setY(this.at.y + 2), 3, { floor: this.at.y }); return this.lose('The relay was destroyed.'); }
     this.env.meter('Relay integrity', r.health / r.maxHealth, `Wave ${Math.max(1, this.wave)}/${this.waves}`, r.health / r.maxHealth < 0.35 ? '#ff6a50' : '#7fc8e8');
     (this.obj.userData.mats.glow as THREE.MeshStandardMaterial).emissiveIntensity = 1.5 + Math.sin(this.t * 4);
-    if (this.mobs.length) { this.markMobs(4); return; }
+    if (this.mobs.length) {
+      this.markMobs(4); this.waveClock += dt;
+      // stragglers that wandered off or got stuck are brought back so a wave can't stall
+      if (this.waveClock > 45) for (const e of this.mobs) if (dist2(e.position, this.at) > 60) { e.position.copy(this.around(25)); this.raiders.add(e); this.lure.set(e, this.at); }
+      return;
+    }
+    this.waveClock = 0;
     if (this.wave >= this.waves) { this.progress = this.waves; this.bonus = 0.8 + 0.4 * (r.health / r.maxHealth); return this.win(); }
     this.progress = this.wave;
     const before = Math.ceil(this.gap); this.gap -= dt;
@@ -389,32 +419,36 @@ class Hunt extends Activity {
 
 // ------------------------------------------------------------------ traversal race adapted to owned powers
 export interface RaceStyle { id: string; name: string; verb: string; mode: 'air' | 'ground' | 'roofs' | 'hops'; speed: number; spacing: number; gates: number; radius: number; alt: [number, number]; color: number }
+/** Fastest sustained ground speed seen this session; lets par follow movement that bypasses locomotion params. */
+export const pace = { top: 0 };
+
 export function raceStyle(ctx: GameContext): RaceStyle {
   const owned = safe(() => ctx.powers.owned(), [] as PowerId[]);
-  const inv = (p: PowerId) => (owned.includes(p) ? 1 + safe(() => ctx.powers.invested(p), 0) : 0);
-  const L = ctx.player.locomotion, run = Math.max(8, L.sprintSpeed || 11);
-  const m = (p: PowerId) => clamp(inv(p) / 30);
-  const has = (p: PowerId) => owned.includes(p);
+  const inv = (p: PowerId) => safe(() => ctx.powers.invested(p), 0);
+  const L = ctx.player.locomotion, run = clamp(L.sprintSpeed || 11, 8, 80);
+  const m = (p: PowerId) => clamp(inv(p) / 40);
   const S = (id: string, name: string, verb: string, mode: RaceStyle['mode'], speed: number, spacing: number, gates: number, radius: number, alt: [number, number], color: number): RaceStyle => ({ id, name, verb, mode, speed, spacing, gates, radius, alt, color });
-  // the most invested traversal power decides the course
-  const order = (['flight', 'speed', 'lightning', 'gravity', 'shadow', 'strength', 'fire', 'ice', 'telekinesis', 'energy', 'earth', 'radiation'] as PowerId[]).filter(has);
-  const pri = (p: PowerId) => inv(p) + (p === 'flight' ? 100 : p === 'speed' ? 90 : 0);
-  const top = order.sort((a, b) => pri(b) - pri(a))[0];
-  switch (top) {
-    case 'flight': { const k = m(top); return S(top, 'Skyline Slalom', 'Fly', 'air', 28 + 50 * k, 110 + 120 * k, 10, 11 + 5 * k, [25, 90 + 80 * k], 0x8fd0ff); }
-    case 'speed': { const k = m(top); return S(top, 'Redline Sprint', 'Sprint', 'ground', Math.max(run, 22 + 45 * k), 90 + 110 * k, 10, 8 + 4 * k, [0, 0], 0xffc860); }
-    case 'lightning': { const k = m(top); return S(top, 'Live Wire Circuit', 'Surge', 'hops', Math.max(run, 14 + 22 * k), 70 + 60 * k, 9, 8, [0, 14 * k], 0x9fc0ff); }
-    case 'gravity': { const k = m(top); return L.canHover || k > 0.3 ? S(top, 'Low Orbit Run', 'Drift', 'air', 16 + 20 * k, 80 + 50 * k, 9, 10, [12, 40 + 40 * k], 0xb8a0ff) : S(top, 'Freefall Steps', 'Bound', 'hops', Math.max(run, 13), 60, 8, 8, [4, 14], 0xb8a0ff); }
-    case 'shadow': { const k = m(top); return S(top, 'Night Courier', 'Slip', 'hops', Math.max(run, 13 + 14 * k), 60 + 50 * k, 9, 8, [0, 10], 0xa890d0); }
-    case 'strength': { const k = m(top); return S(top, 'Fault Line Leap', 'Leap', 'hops', Math.max(run, 13 + 16 * k), 60 + 70 * k, 8, 9, [0, 6 + 20 * k], 0xff9a60); }
-    case 'fire': { const k = m(top); return L.canHover || k > 0.4 ? S(top, 'Afterburner Run', 'Rocket', 'air', 20 + 25 * k, 90 + 60 * k, 9, 10, [15, 60], 0xff8a40) : S(top, 'Flashover Dash', 'Blaze', 'ground', Math.max(run, 13 + 8 * k), 60, 8, 8, [0, 0], 0xff8a40); }
-    case 'ice': { const k = m(top); return S(top, 'Glacier Run', 'Glide', 'ground', Math.max(run, 13 + 14 * k), 70 + 40 * k, 9, 8, [0, 0], 0xa0e4ff); }
-    case 'telekinesis': { const k = m(top); return L.canHover ? S(top, 'Mind over Matter', 'Levitate', 'air', 14 + 16 * k, 70, 8, 10, [10, 45], 0xe0a0ff) : S(top, 'Rooftop Relay', 'Vault', 'roofs', Math.max(run, 12), 55, 8, 9, [0, 0], 0xe0a0ff); }
-    case 'energy': { const k = m(top); return L.canHover ? S(top, 'Photon Lane', 'Jet', 'air', 20 + 25 * k, 90, 9, 10, [15, 70], 0xfff0a0) : S(top, 'Photon Dash', 'Boost', 'ground', Math.max(run, 13 + 10 * k), 65, 8, 8, [0, 0], 0xfff0a0); }
-    case 'earth': return S(top, 'Seismic Survey', 'Charge', 'ground', Math.max(run, 12 + 6 * m(top)), 60, 8, 8, [0, 0], 0xd0a070);
-    case 'radiation': return S(top, 'Half-Life Run', 'Race', 'ground', Math.max(run, 12 + 8 * m(top)), 60, 8, 8, [0, 0], 0x90e0a0);
-    default: return S('foot', 'Street Sprint', 'Run', 'ground', run, 55, 8, 7, [0, 0], 0xffd890);
-  }
+  if (owned.includes('flight')) { const k = m('flight'); return S('flight', 'Skyline Slalom', 'Fly', 'air', 24 + 36 * k, 100 + 100 * k, 10, 12 + 4 * k, [25, 80 + 80 * k], 0x8fd0ff); }
+  if (owned.includes('speed')) { const k = m('speed'); return S('speed', 'Redline Sprint', 'Sprint', 'ground', 26 + 34 * k, 110 + 110 * k, 10, 9 + 4 * k, [0, 0], 0xffc860); }
+  const top = owned.slice().sort((a, b) => inv(b) - inv(a))[0];
+  // Everything else is paced from what the hero can really do right now.
+  const sp = clamp(Math.max(run, Math.min(pace.top * 0.8, run * 1.6)), 8, 60);
+  const lift = clamp(((L.jumpSpeed || 10) ** 2) / (2 * (L.gravity || 26)) * (1 + Math.min(2, L.airJumps || 0)) - 3, 0, 30);
+  const gap = 45 + sp * 1.5;
+  const T: Partial<Record<PowerId, [string, string, string, number, RaceStyle['mode']]>> = {
+    lightning: ['Live Wire Circuit', 'Surge', 'Stormfront Run', 0x9fc0ff, 'hops'], gravity: ['Freefall Steps', 'Bound', 'Low Orbit Run', 0xb8a0ff, 'hops'],
+    shadow: ['Night Courier', 'Slip', 'Night Courier', 0xa890d0, 'hops'], strength: ['Fault Line Leap', 'Leap', 'Fault Line Leap', 0xff9a60, 'hops'],
+    fire: ['Flashover Dash', 'Blaze', 'Afterburner Run', 0xff8a40, 'ground'], ice: ['Glacier Run', 'Glide', 'Whiteout Run', 0xa0e4ff, 'ground'],
+    telekinesis: ['Crosstown Relay', 'Race', 'Mind over Matter', 0xe0a0ff, 'roofs'], energy: ['Photon Dash', 'Boost', 'Photon Lane', 0xfff0a0, 'ground'],
+    earth: ['Seismic Survey', 'Charge', 'Seismic Survey', 0xd0a070, 'ground'], radiation: ['Half-Life Run', 'Race', 'Half-Life Run', 0xd8d070, 'ground'],
+  };
+  const t = top && T[top];
+  if (!t) return S('foot', 'Street Sprint', 'Run', 'ground', sp, gap, 8, 7, [0, 0], 0xffd890);
+  if (L.canHover) return S(top, t[2], 'Fly', 'air', 15, 70, 8, 10, [12, 45], t[3]);
+  const big = top === 'strength' && inv(top) >= 2;
+  const hi = big ? Math.max(lift, 12 + 25 * m(top)) : lift;
+  const mode = t[4] === 'hops' && hi < 3 ? 'ground' : t[4] === 'roofs' && hi < 8 ? 'ground' : t[4];
+  return S(top, t[0], t[1], mode, big ? Math.max(sp, 14 + 10 * m(top)) : sp, big ? gap * 1.4 : gap, 8, mode === 'ground' ? 7 : 9, [0, mode === 'hops' ? hi * 0.7 : 0], t[3]);
 }
 
 function gateMesh(color: number, r: number) {
@@ -457,10 +491,9 @@ class Race extends Activity {
         let clear = top;
         for (let k = 1; k < 6; k++) { const x = p.x + ((q.x - p.x) * k) / 6, z = p.z + ((q.z - p.z) * k) / 6; clear = Math.max(clear, safe(() => w.floorHeight(x, z, g + 600), g)); }
         q.y = Math.max(g + alt, Math.min(clear, g + 320) + s.radius + 6);
-      } else if (s.mode === 'roofs' && top - g > 5 && top - g < 30 && i % 2) q.y = top + 3;
+      } else if (s.mode === 'roofs' && top - g > 5 && top - g < 14 && i % 2) q.y = top + 3;
       else {
-        if (s.mode === 'ground') q = this.streetAhead(p, a, s.spacing) ?? openPoint(this.ctx, q, 40, 2);
-        else q = openPoint(this.ctx, q, 30, 2);
+        q = this.streetAhead(i ? V(p.x, groundAt(this.ctx, p.x, p.z), p.z) : p, a, s.spacing) ?? this.clearAhead(p, a, s.spacing) ?? openPoint(this.ctx, q, 40, 2);
         a = Math.atan2(q.z - p.z, q.x - p.x);
         q.y += s.mode === 'hops' ? 2.5 + (i % 3 === 2 ? rand(s.alt[0], s.alt[1]) : 0) : 2.5;
       }
@@ -470,7 +503,7 @@ class Race extends Activity {
       const d = model('drone', makeMats(s.color)); d.scale.setScalar(s.mode === 'air' ? 1.6 : 0.8); d.position.copy(q).y += s.radius + 1; this.set.root.add(d);
       this.gates.push({ p: q, m, d }); p = q;
     }
-    this.par = (len / s.speed) * (s.mode === 'air' ? 1.25 : 1.45) + 4;
+    this.par = (len / s.speed) * (s.mode === 'air' ? 1.3 : 1.5) + 4;
     this.timeLeft = undefined; this.total = n; this.progress = 0; this.leash = 1e9;
     this.desc = `${s.verb} through the checkpoints`; this.focus.copy(this.gates[0].p);
     this.prev.copy(this.player.position);
@@ -478,18 +511,34 @@ class Race extends Activity {
   }
   /** Prefer following a real road so ground courses stay runnable. */
   streetAhead(p: Vec3, a: number, d: number): THREE.Vector3 | null {
-    const roads = safe(() => this.ctx.world.roadsNear(V(p.x + Math.cos(a) * d * 0.6, p.y, p.z + Math.sin(a) * d * 0.6), d * 0.7), []);
-    let best: Vec3 | null = null, bs = -1e9;
+    const roads = safe(() => this.ctx.world.roadsNear(V(p.x + Math.cos(a) * d * 0.5, p.y, p.z + Math.sin(a) * d * 0.5), d * 0.8), []);
+    const c: { q: Vec3; sc: number }[] = [];
     for (const r of roads) {
       if (r.kind === 'rail') continue;
+      if (r.kind === 'highway') continue;
       for (let i = 0; i < r.points.length; i++) {
-        const q = r.points[i], L = dist2(p, q); if (L < d * 0.6 || L > d * 1.4) continue;
+        const q = r.points[i], L = dist2(p, q); if (L < d * 0.55 || L > d * 1.5) continue;
         let da = Math.abs(Math.atan2(q.z - p.z, q.x - p.x) - a) % (Math.PI * 2); if (da > Math.PI) da = Math.PI * 2 - da;
-        const sc = -da * 2 - Math.abs(L - d) / d + (r.kind === 'major' ? 0.4 : 0);
-        if (sc > bs && da < 1.3) { bs = sc; best = q; }
+        if (da < 1.9) c.push({ q, sc: -da * 2 - Math.abs(L - d) / d + (r.kind === 'major' ? 0.5 : 0) });
       }
     }
-    return best ? V(best.x, Number.isFinite(best.y) && best.y !== 0 ? best.y : groundAt(this.ctx, best.x, best.z), best.z) : null;
+    c.sort((x, y) => y.sc - x.sc);
+    for (const { q } of c.slice(0, 40)) if (Math.abs(q.y - groundAt(this.ctx, q.x, q.z)) < 2 && this.sight(p, q)) return q.clone();
+    return null;
+  }
+  private sight(a: Vec3, b: Vec3) {
+    const o = V(a.x, a.y + 1.5, a.z), d = V(b.x - a.x, b.y - a.y, b.z - a.z), L = d.length();
+    return L < 1 || !safe(() => this.ctx.world.raycast(o, d.divideScalar(L), L), null);
+  }
+  private clearAhead(p: Vec3, a: number, d: number) {
+    const o = V(p.x, groundAt(this.ctx, p.x, p.z), p.z);
+    for (let i = 0; i < 16; i++) {
+      const b = a + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.35, q = V(p.x + Math.cos(b) * d, 0, p.z + Math.sin(b) * d);
+      if (!isOpen(this.ctx, q, 2)) continue;
+      q.y = groundAt(this.ctx, q.x, q.z);
+      if (this.sight(o, q)) return q;
+    }
+    return null;
   }
   show() { this.gates.forEach((g, i) => { const k = i - this.i; g.m.visible = g.d.visible = k >= 0 && k < 3; g.m.material.uniforms.uI.value = k === 0 ? 1.3 : 0.35 / k; }); }
   tick(dt: number) {
@@ -579,7 +628,7 @@ class Recover extends Activity {
     for (let i = 0; i < n; i++) {
       const a = a0 + (i / n) * 6.28, d = rand(40, 110);
       let p = V(this.at.x + Math.cos(a) * d, 0, this.at.z + Math.sin(a) * d);
-      const g = w.groundHeight(p.x, p.z), top = safe(() => w.floorHeight(p.x, p.z, g + 500), g);
+      const g = groundAt(this.ctx, p.x, p.z), top = safe(() => w.floorHeight(p.x, p.z, g + 500), g);
       if (vertical && i % 2 && top - g > 8 && top - g < 150) p.y = top; else p = openPoint(this.ctx, p, 40);
       const o = this.set.model('canister', p, 1.5, undefined, 0xffa040);
       const gl = glowSprite(new THREE.Color(1, 0.6, 0.25), 0.2); gl.material.uniforms.uSize.value = 3; gl.position.copy(p).y += 1; this.set.root.add(gl);
@@ -614,15 +663,15 @@ class Recover extends Activity {
 class Purge extends Activity {
   goal = 12; cd = 0; dry = 0;
   start() {
-    this.goal = this.spec.count ?? this.n(12);
-    this.total = this.goal; this.progress = 0; this.timeLeft ??= 40 + this.goal * 5;
+    this.goal = Math.max(4, this.spec.count ?? this.n(12));
+    this.total = this.goal; this.progress = 0; this.timeLeft ??= 50 + this.goal * 5 * Math.sqrt(this.cost);
     this.desc = this.spec.text ?? `Cull ${this.goal} of the ${this.family.brood} before time runs out`;
     this.set.flare(this.at, 0xffa040);
   }
   tick(dt: number) {
     this.progress = Math.min(this.goal, this.killed);
     if (this.killed >= this.goal) { this.bonus = 1 + clamp((this.timeLeft ?? 0) / 60, 0, 0.5); return this.win(); }
-    if ((this.cd -= dt) <= 0 && this.mobs.length < 5) {
+    if ((this.cd -= dt) <= 0 && this.mobs.length < Math.max(2, this.n(5))) {
       this.cd = 2;
       const left = this.goal - this.killed - this.mobs.length;
       if (left > 0 && !this.group(this.around(rand(22, 35)), Math.min(left, this.n(4))).length && ++this.dry > 3) this.win();
@@ -640,4 +689,4 @@ export function createActivity(env: Env, spec: ActSpec): Activity {
 }
 
 /** Fraction of a level each activity pays. */
-export const ACT_XP: Record<ActKind, number> = { clear: 0.35, defend: 0.55, rampage: 0.6, nests: 0.55, holdout: 0.7, hunt: 0.6, race: 0.4, rescue: 0.5, recover: 0.45, purge: 0.5 };
+export const ACT_XP: Record<ActKind, number> = { clear: 0.3, defend: 0.45, rampage: 0.5, nests: 0.45, holdout: 0.55, hunt: 0.5, race: 0.4, rescue: 0.45, recover: 0.4, purge: 0.4 };

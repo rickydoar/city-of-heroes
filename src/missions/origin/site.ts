@@ -4,7 +4,7 @@ import { model, prop, makeMats, tex, type ModelMats } from '../assets';
 import { Fx, Volume, glowSprite, scorchDecal, GAMMA, shared, randDir, lightScale } from '../fx';
 
 export const ARC = new THREE.Color(0.8, 3.2, 1.3);
-import { V, rand, smooth, groundAt, isOpen, damp, safe, openPoint } from '../util';
+import { V, rand, smooth, groundAt, isOpen, damp, safe, openPoint, clearWalk, dist2 } from '../util';
 
 export interface SiteFrame { shore: THREE.Vector3; out: THREE.Vector3; along: THREE.Vector3; water: boolean; gap: number }
 
@@ -12,60 +12,82 @@ export interface SiteFrame { shore: THREE.Vector3; out: THREE.Vector3; along: TH
  *  The hull footprint (plus margin) is probed densely so it never overlaps piers or breakwaters. */
 export function findSite(ctx: GameContext): SiteFrame {
   const w = ctx.world, s = w.startPoint, sea = w.seaLevel ?? 0;
+  const marks = (w.landmarks ?? []).filter((l) => l.radius > 0 && l.radius <= 150 && /ferry|pier|bridge|tower|pyramid|salesforce|transamerica|coit|oracle|alcatraz/i.test(l.id + ' ' + l.name));
+  const nearMark = (x: number, z: number, pad: number) => marks.some((l) => Math.hypot(l.position.x - x, l.position.z - z) < l.radius + pad);
   const wet = (x: number, z: number) => {
     if (!w.isWater(x, z)) return false;
-    // piers and decks may sit over water without being flagged as land
-    const top = safe(() => w.floorHeight(x, z, sea + 60), -Infinity);
+    // decks and bridges may sit over water without being flagged as land
+    const top = safe(() => w.floorHeight(x, z, sea + 80), -Infinity);
     return !(top > sea + 0.4);
   };
   const SHIP_OFF = 15; // hull centre lies 15 m along -X from the rig
   const fits = (c: Vec3, out: Vec3, step: number) => {
     const ax = out.z, az = -out.x;
-    for (let i = -42; i <= 42; i += step) for (let j = -11; j <= 11; j += step > 4 ? 11 : 3.5) {
-      const u = i - SHIP_OFF;
-      if (!wet(c.x + ax * u + out.x * j, c.z + az * u + out.z * j)) return false;
+    for (let i = -42; i <= 42; i += step) for (let j = -12; j <= 12; j += step > 4 ? 12 : 4) {
+      const u = i - SHIP_OFF, x = c.x + ax * u + out.x * j, z = c.z + az * u + out.z * j;
+      if (!wet(x, z) || nearMark(x, z, 10)) return false;
     }
     return true;
   };
-  let best: SiteFrame | null = null, bestScore = 1e9;
+  // sample shoreline points on a grid around the start
   const cands: { shore: THREE.Vector3; d: THREE.Vector3; hit: number }[] = [];
-  for (let k = 0; k < 64; k++) {
-    const a = (k / 64) * Math.PI * 2, d = V(Math.cos(a), 0, Math.sin(a));
-    for (let r = 3; r < 600; r += 3) {
-      if (!w.isWater(s.x + d.x * r, s.z + d.z * r)) continue;
-      let lo = r - 3, hi = r;
-      for (let i = 0; i < 5; i++) { const m = (lo + hi) / 2; if (w.isWater(s.x + d.x * m, s.z + d.z * m)) hi = m; else lo = m; }
-      cands.push({ shore: V(s.x + d.x * lo, 0, s.z + d.z * lo), d, hit: r });
+  const G = 16, R = 800;
+  for (let gx = -R; gx <= R; gx += G) for (let gz = -R; gz <= R; gz += G) {
+    const x = s.x + gx, z = s.z + gz, hit = Math.hypot(gx, gz);
+    if (hit > R || w.isWater(x, z)) continue;
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2, d = V(Math.cos(a), 0, Math.sin(a));
+      if (!w.isWater(x + d.x * G, z + d.z * G)) continue;
+      let lo = 0, hi = G;
+      for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (w.isWater(x + d.x * m, z + d.z * m)) hi = m; else lo = m; }
+      cands.push({ shore: V(x + d.x * lo, 0, z + d.z * lo), d, hit });
       break;
     }
   }
   cands.sort((p, q) => p.hit - q.hit);
-  for (const { shore, d, hit } of cands.slice(0, 28)) {
-    if (hit > bestScore) break;
+  let best: SiteFrame | null = null, bestScore = 1e9, tried = 0;
+  const seen: Vec3[] = [];
+  for (const c0 of cands) {
+    const { d, hit } = c0; let shore = c0.shore;
+    if (hit * 0.25 > bestScore || tried > 400) break;
+    if (seen.some((q) => dist2(q, shore) < 24)) continue;
+    seen.push(shore); tried++;
     const n = V();
-    for (let i = 0; i < 24; i++) {
-      const b = (i / 24) * Math.PI * 2;
-      for (const r of [15, 30, 50]) { const sg = w.isWater(shore.x + Math.cos(b) * r, shore.z + Math.sin(b) * r) ? 1 : -1; n.x += Math.cos(b) * sg; n.z += Math.sin(b) * sg; }
+    for (let i = 0; i < 16; i++) {
+      const b = (i / 16) * Math.PI * 2;
+      for (const r of [10, 25, 45]) { const sg = w.isWater(shore.x + Math.cos(b) * r, shore.z + Math.sin(b) * r) ? 1 : -1; n.x += Math.cos(b) * sg; n.z += Math.sin(b) * sg; }
     }
     if (n.lengthSq() < 1e-3) n.copy(d);
     n.normalize();
-    for (const tw of [0, 0.35, -0.35]) {
+    for (const tw of [0, 0.3, -0.3, 0.6, -0.6]) {
       const o = n.clone().applyAxisAngle(V(0, 1, 0), tw);
-      for (let gap = 20; gap <= 110; gap += 6) {
-        const c = shore.clone().addScaledVector(o, gap);
+      // step inland past any sloped bank until the ground is properly above the waterline
+      shore = c0.shore.clone(); let bank = 0;
+      const inland = groundAt(ctx, shore.x - o.x * 25, shore.z - o.z * 25), want = Math.min(sea + 1.6, Math.max(sea + 0.8, inland - 0.6));
+      while (bank < 24 && groundAt(ctx, shore.x - o.x, shore.z - o.z) < want) { shore.addScaledVector(o, -1); bank++; }
+      const at = (u: number, v: number) => V(shore.x + o.z * u + o.x * v, 0, shore.z - o.x * u + o.z * v);
+      const quay = at(0, -10);
+      if (!isOpen(ctx, quay, 2) || !isOpen(ctx, at(0, -4), 1.5) || nearMark(quay.x, quay.z, 15)) continue;
+      if (Math.abs(groundAt(ctx, quay.x, quay.z) - groundAt(ctx, at(0, -4).x, at(0, -4).z)) > 2) continue;
+      for (let gap = 18; gap <= 60; gap += 6) {
+        const c = at(0, gap);
+        // the stretch between quay and hull must be open water
+        let clear = true;
+        for (let r = bank + 6; r < gap - 8; r += 5) { const q = at(0, r); if (!wet(q.x, q.z)) { clear = false; break; } }
+        if (!clear) break;
         if (!fits(c, o, 12) || !fits(c, o, 4)) continue;
         let open = 0;
-        for (const u of [-30, -15, 0, 15, 30]) if (isOpen(ctx, shore.clone().addScaledVector(o, -12).add(V(o.z * u, 0, -o.x * u)), 1.5)) open++;
-        // prefer a clear line of sight from the quay to the rig
-        let blocked = 0;
-        for (let r = 6; r < gap - 10; r += 6) if (!wet(shore.x + o.x * r, shore.z + o.z * r)) blocked++;
-        const score = hit + gap * 1.5 + (5 - open) * 25 + blocked * 15 + Math.abs(tw) * 20;
-        if (score < bestScore) { bestScore = score; best = { shore, out: o, along: V(o.z, 0, -o.x), water: true, gap }; }
+        for (const u of [-36, -24, -12, 12, 24, 36]) for (const v of [-6, -14]) if (isOpen(ctx, at(u, v), 1.2)) open++;
+        if (isOpen(ctx, at(0, -20), 1.5)) open += 2;
+        const lane = Math.max(...[1, -1].map((sd) => (clearWalk(ctx, quay, at(sd * 30, -12)) ? 1 : 0)));
+        let bay = 0; for (const u of [-60, -20, 20, 60]) { const q = at(u, gap + 50); if (w.isWater(q.x, q.z)) bay++; }
+        const score = hit * 0.25 + gap * 3 + (14 - open) * 15 + (4 - bay) * 25 + (lane ? 0 : 100) + Math.abs(tw) * 30;
+        if (score < bestScore) { bestScore = score; best = { shore: shore.clone(), out: o, along: V(o.z, 0, -o.x), water: true, gap }; }
         break;
       }
     }
   }
-  if (best) { best.shore.y = groundAt(ctx, best.shore.x - best.out.x * 3, best.shore.z - best.out.z * 3); return best; }
+  if (best) { best.shore.y = groundAt(ctx, best.shore.x - best.out.x * 4, best.shore.z - best.out.z * 4); return best; }
   // No usable water: stage the rig on land near the start point.
   const out = V(1, 0, 0);
   const c = openPoint(ctx, V(s.x + 34, 0, s.z), 60, 6);
@@ -185,7 +207,9 @@ export class OriginSite {
 
     this.scorch = scorchDecal(16);
     const sp = this.toWorld(0, -8);
-    this.scorch.position.set(sp.x, sp.y + 0.06, sp.z); this.scorch.visible = false;
+    this.scorch.position.set(sp.x, sp.y + 0.08, sp.z); this.scorch.visible = false;
+    const pa = this.scorch.geometry.attributes.position;
+    for (let i = 0; i < pa.count; i++) pa.setY(i, Math.max(-1, Math.min(1.5, groundAt(ctx, sp.x + pa.getX(i), sp.z + pa.getZ(i)) - sp.y)));
     fx.root.add(this.scorch);
     this.light = fx.light(this.coreWorld, GAMMA, 1, 60, Infinity);
     this.setCharge(0.1);
@@ -267,12 +291,12 @@ export class OriginSite {
       place(prop('crate'), s * 15.3, -4.6, -0.2);
       for (let i = 0; i < 4; i++) place(prop(i % 2 ? 'barrel' : 'barrel2'), s * (19 + (i % 2) * 0.7), -3.5 - (i >> 1) * 0.7, i);
       place(prop('storage'), s * 7, -4.5, 0.5);
-      const c = place(model('lab', this.shipMats), s * 26, -6, 0.1 * s);
+      const c = isOpen(this.ctx, this.toWorld(s * 26 + 3, -6), 1.5) && isOpen(this.ctx, this.toWorld(s * 26 - 3, -6), 1.5) ? place(model('lab', this.shipMats), s * 26, -6, 0.1 * s) : null;
       if (c) c.rotation.y = s > 0 ? Math.PI : 0;
     }
     place(prop('radio', 1.3), -6.2, -5.6, 2.6);
     place(prop('cart'), 6.5, -5.8, 0.2);
-    if (f.water) for (const x of [-30, -14, 14, 30]) place(model('bollard'), x, -1.2, 0, true);
+    if (f.water) for (const x of [-30, -14, 14, 30]) place(model('bollard'), x, -1.5);
     // mooring lines and power umbilicals from quay to ship
     if (f.water) {
       const sea = this.ctx.world.seaLevel ?? 0;
@@ -330,9 +354,11 @@ export class OriginSite {
     }
     for (const [x, y, z, s] of [[0, 3.5, 0, 2.4], [3.5, 1.5, 2, 1.8], [-3, 2, -2.5, 2], [6.5, 0.5, -3, 1.8], [-6.5, 0.5, 3, 1.8], [11.8, 2.8, 2.6, 1.6], [-8.5, 5.2, 0, 1.5]] as const)
       this.fires.push({ p: V(x, y, z), s });
-    for (const f of this.fires) for (let i = 0; i < 3; i++) {
-      const lp = f.p.clone().add(V(rand(-1, 1) * f.s * 0.7, -0.4, rand(-1, 1) * f.s * 0.7)), wp = V();
-      this.fx.flip('flame', { pos: wp, size: f.s * rand(1.3, 2.1), life: Infinity, loop: true, gain: 2.2, follow: () => (this.root.parent ? this.rig.localToWorld(wp.copy(lp)) : null) });
+    for (const f of this.fires) for (let i = 0; i < 4; i++) {
+      const lp = f.p.clone().add(V(rand(-1, 1) * f.s, -0.6, rand(-1, 1) * f.s)), wp = V();
+      const follow = () => (this.root.parent ? this.rig.localToWorld(wp.copy(lp)) : null);
+      if (i < 2) this.fx.flip('flame', { pos: wp, size: f.s * rand(1.6, 2.6), life: Infinity, loop: true, gain: 1.8, follow });
+      else { lp.y += f.s * 0.6; this.fx.flip('fireball', { pos: wp, size: f.s * rand(0.9, 1.4), life: Infinity, loop: true, gain: 2.2, rot: rand(-3, 3), follow }); }
     }
     this.scorch.visible = true;
     this.rigMats.lamp.emissiveIntensity = 0; this.shipMats.lamp.emissiveIntensity = 0.3;
@@ -390,7 +416,7 @@ export class OriginSite {
     shared.uGlowR.value = 30 + this.beam * 60;
 
     // column
-    this.column.intensity = damp(this.column.u.uI.value, this.beam * 1.3, 6, dt);
+    this.column.intensity = damp(this.column.u.uI.value, this.beam * 1.1, 6, dt);
     this.column.mesh.position.set(cw.x, cw.y + 258, cw.z);
     this.column.u.uFill.value = 0.45 + this.beam * 0.35;
 
@@ -450,7 +476,7 @@ export class OriginSite {
             size: f.s * rand(0.8, 1.2), grow: 3, life: rand(3, 5), color: 0x24211f, alpha: 0.55, heat: 0.7, cool: 1.2, drag: 0.4, rise: 1, floor: -1e4 }));
         }
         fx.emit(7, dt, () => fx.puffs.add({ pos: cw.clone().add(V(rand(-6, 6), 3, rand(-4, 4))), vel: V(rand(1.5, 3.5), rand(6, 10), rand(0.5, 2)),
-          size: rand(4, 6), grow: 5, life: rand(9, 14), color: 0x3a3633, alpha: 0.75, floor: -1e4, drag: 0.15, rise: 0.4, heat: 0.5, cool: 0.5, spin: rand(-0.15, 0.15) }));
+          size: rand(4, 6), grow: 5, life: rand(9, 14), color: 0x4a4540, alpha: 0.6, floor: -1e4, drag: 0.15, rise: 0.4, heat: 0.5, cool: 0.5, spin: rand(-0.15, 0.15) }));
         fx.emit(14, dt, () => fx.sparks.add(cw.clone().add(V(rand(-5, 5), 0, rand(-5, 5))), V(rand(-1, 3), rand(3, 8), rand(-1, 2)), new THREE.Color(5, 1.8, 0.4), rand(2, 4), 0.06, -0.5, 0.3, 0.03));
         if (this.beam > 0.1 && Math.random() < dt * 6 * this.beam) {
           const a = cw.clone().add(V(0, rand(5, 120), 0));

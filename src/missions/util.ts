@@ -46,20 +46,37 @@ export function sfx(ctx: GameContext, name: string, opts?: Parameters<GameContex
   return safe(() => ctx.audio.play(name, opts), null);
 }
 
-/** Ground-level walkable height. */
+/** Ground-level walkable height, including pier decks that stand over the sea bed. */
 export function groundAt(ctx: GameContext, x: number, z: number): number {
-  const g = ctx.world.groundHeight(x, z);
-  const f = safe(() => ctx.world.floorHeight(x, z, g + 2.5), g);
+  const w = ctx.world, g = w.groundHeight(x, z), sea = w.seaLevel ?? 0;
+  const f = safe(() => w.floorHeight(x, z, g < sea + 1 ? Math.max(g + 2.5, sea + 8) : g + 2.5), g);
   return Number.isFinite(f) ? Math.max(f, g) : g;
 }
 
 export function isOpen(ctx: GameContext, p: Vec3, r = 1.5): boolean {
-  if (ctx.world.isWater(p.x, p.z)) return false;
-  const g = ctx.world.groundHeight(p.x, p.z);
-  const top = safe(() => ctx.world.floorHeight(p.x, p.z, g + 500), g);
+  const w = ctx.world;
+  if (w.isWater(p.x, p.z)) return false;
+  if (w.buildings?.at(p.x, p.z)) return false;
+  const g = groundAt(ctx, p.x, p.z);
+  if (g < (w.seaLevel ?? 0) - 0.5) return false;
+  const top = safe(() => w.floorHeight(p.x, p.z, g + 500), g);
   if (top - g > 3) return false;
   const q = V(p.x, g + 0.3, p.z);
-  return !safe(() => ctx.world.collide(q, r, 2), false);
+  return !safe(() => w.collide(q, r, 2), false);
+}
+
+/** True when a straight walk between two points stays on open ground. */
+export function clearWalk(ctx: GameContext, a: Vec3, b: Vec3, r = 0.6): boolean {
+  const n = Math.max(1, Math.ceil(dist2(a, b) / 3));
+  let prev = groundAt(ctx, a.x, a.z);
+  for (let i = 1; i <= n; i++) {
+    const q = V(lerp(a.x, b.x, i / n), 0, lerp(a.z, b.z, i / n));
+    if (!isOpen(ctx, q, r)) return false;
+    const g = groundAt(ctx, q.x, q.z);
+    if (Math.abs(g - prev) > 1.5) return false;
+    prev = g;
+  }
+  return true;
 }
 
 /** Find an open street-level point near p. */

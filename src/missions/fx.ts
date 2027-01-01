@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext, Vec3 } from '@/contracts';
 import { tex, propMesh } from './assets';
-import { V, rand, qualityScale, clamp, smooth as smoothstep } from './util';
+import { V, rand, qualityScale, clamp, smooth as smoothstep, groundAt } from './util';
 
 export const GAMMA = new THREE.Color(0.28, 1.0, 0.42);
 
@@ -206,7 +206,7 @@ class Flips {
           vec3 c=t.rgb*t.a*vC.rgb*vF.y*m*(1.0-vFog*0.7); gl_FragColor=vec4(c,0.0);
         #else
           float hot=clamp((t.r-t.b)*3.0+max(0.0,t.g-0.6)*2.0,0.0,1.0);
-          vec3 lit=t.rgb*(uAmb*1.6+uSunCol*0.9);
+          vec3 lit=(t.rgb+0.03)*(uAmb*2.2+uSunCol*1.1);
           vec3 c=mix(lit,t.rgb*vC.rgb*vF.y,hot); c=mix(c,uFog,vFog*(1.0-hot*0.6));
           float a=t.a*m; gl_FragColor=vec4(c*a,a);
         #endif
@@ -455,12 +455,13 @@ export class Volume {
             float y=p.y*0.5+0.5; float r=length(p.xz);
             if(r>1.0) continue;
             float sw=y*14.0-tm*1.5; vec2 cs=vec2(cos(sw),sin(sw));
-            vec3 q=vec3(p.x*3.0,y*16.0-tm*4.0,p.z*3.0)+uSeed;
-            float n=F(q);
+            vec2 wob=vec2(sin(y*23.0-tm*2.0),cos(y*17.0-tm*1.7))*0.08*(0.3+y*3.0);
+            vec3 q=vec3((p.x+wob.x)*4.0,y*28.0-tm*5.0,(p.z+wob.y)*4.0)+uSeed;
+            float n=F(q); float r2=length(p.xz+wob);
             float fil=pow(1.0-abs(N(vec3(p.x*5.0+cs.x,y*6.0-tm*3.0,p.z*5.0+cs.y))*2.0-1.0),6.0);
             float w=uFill*(0.28+0.45*exp(-y*30.0)+0.25*y);
-            d=clamp((w-r)*5.0+(n-0.5)*3.0,0.0,1.0)*smoothstep(1.0,0.5,y)*smoothstep(1.0,0.8,r);
-            heat=clamp((1.0-r/max(w,0.02))*0.8+fil*0.9+(n-0.5)*1.5,0.0,1.3);
+            d=clamp((w-r2)*4.0+(n-0.5)*4.5,0.0,1.0)*smoothstep(1.0,0.4,y)*smoothstep(1.0,0.8,r);
+            heat=clamp((1.0-r2/max(w,0.02))*0.7+fil*1.2+(n-0.5)*2.2,0.0,1.3);
           #endif
           if(d<=0.0) continue;
           vec3 c=mix(uCol*0.5,mix(uCol,vec3(1.0),0.6),smoothstep(0.7,1.3,heat));
@@ -618,16 +619,16 @@ export class Fx {
 
   /** Cluster of large simulated fireballs rolling upward into a smoke cap. */
   fireball(p: Vec3, size: number, tint?: THREE.Color) {
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 7; i++) {
       const d = randDir(); d.y = Math.abs(d.y) * 0.8;
       const r = i ? rand(0.5, 1.1) : 0;
       this.flip('blast', { pos: p.clone().addScaledVector(d, size * r), vel: d.clone().multiplyScalar(size * 0.5).add(V(0, size * 0.5, 0)), size: size * (i ? rand(1.1, 1.7) : 2.4), grow: 1.5,
         life: rand(3.5, 5), delay: i * 0.07 + rand(0, 0.1), color: i % 4 === 1 ? tint : undefined, gain: 3.2, rot: rand(-0.6, 0.6) });
     }
-    for (let i = 0, n = this.n(30); i < n; i++) {
+    for (let i = 0, n = this.n(14); i < n; i++) {
       const d = randDir(); d.y = d.y * 0.6 + 0.5;
       this.puffs.add({ pos: p.clone().addScaledVector(d, size * 0.6), vel: d.clone().multiplyScalar(size * 1.5).add(V(0, size, 0)),
-        size: size * rand(0.5, 0.8), grow: 2.2, life: rand(6, 9), color: 0x2e2a27, alpha: 0.7, drag: 1.5, rise: size * 0.3, heat: 0.6, cool: 0.4, floor: -1e4 });
+        size: size * rand(0.5, 0.8), grow: 2.2, life: rand(5, 8), color: 0x4a443e, alpha: 0.5, drag: 1.5, rise: size * 0.3, heat: 0.6, cool: 0.4, floor: -1e4 });
     }
   }
 
@@ -657,7 +658,7 @@ export class Fx {
     if (this.tasks.length) this.tasks = this.tasks.filter((t) => t(dt));
     const cam = this.ctx.camera.position;
     const w = this.ctx.world;
-    shared.uFloor.value = w.isWater(cam.x, cam.z) ? w.seaLevel : w.groundHeight(cam.x, cam.z);
+    shared.uFloor.value = w.isWater(cam.x, cam.z) ? w.seaLevel : groundAt(this.ctx, cam.x, cam.z);
     this.puffs.update(dt, cam); for (const b of this.books.values()) b.update(dt); this.sparks.update(dt); this.arcs.update(dt, cam);
     for (const d of this.debris) d.update(dt, this);
   }

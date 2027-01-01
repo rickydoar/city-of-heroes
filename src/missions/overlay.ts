@@ -52,7 +52,7 @@ const CSS = `
 /* Hosted by the game UI: it draws subtitles, prompts, letterbox and skip; we sit beneath it. */
 .mx-host{z-index:auto}
 .mx-host .mx-bar,.mx-host .mx-skip,.mx-host .mx-sub,.mx-host .mx-prompt{display:none!important}
-.mx-host .mx-meter{top:15vh;width:min(320px,50vw)}
+.mx-host .mx-meter{top:auto;bottom:27vh;width:min(280px,40vw);padding:6px 10px 8px;background:linear-gradient(90deg,transparent,rgba(8,10,12,.55),transparent)}
 .mx-host .mx-goal{top:auto;bottom:22vh;left:2.4vw}
 @keyframes mx-blink{50%{opacity:.25}}
 `;
