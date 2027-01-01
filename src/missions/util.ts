@@ -121,3 +121,16 @@ export function safeZone(ctx: GameContext, p: Vec3, level: number, r = 60, margi
   }
   return true;
 }
+
+type Weather = Parameters<GameContext['render']['setWeather']>[0];
+const layers = new WeakMap<object, (back?: number) => void>();
+/** Set or clear (null) the one weather change owned by missions, leaving other modules' weather alone. */
+export function setWeather(ctx: GameContext, w: Weather | null, t: number) {
+  const r = ctx.render as GameContext['render'] & { pushWeather?: (w: Weather, t: number) => (back?: number) => void };
+  safe(() => {
+    if (!r.pushWeather) { r.setWeather(w ?? {}, t); return; }
+    const prev = layers.get(r);
+    if (w) layers.set(r, r.pushWeather(w, t)); else layers.delete(r);
+    prev?.(t);
+  }, undefined);
+}

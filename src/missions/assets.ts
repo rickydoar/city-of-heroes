@@ -169,16 +169,19 @@ export function prop(name: string, scale = 1): THREE.Group {
   const root = new THREE.Group();
   const g = getGLTF(`props/${name}.glb`);
   if (!g) return root;
-  const c = g.scene.clone(true);
   let box = g.userData.box as THREE.Box3 | undefined;
   if (!box) {
     g.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (mesh.isMesh) mesh.castShadow = mesh.receiveShadow = true;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = mesh.receiveShadow = true;
+      // A single transmissive material makes three.js render the whole opaque scene twice.
+      const m = mesh.material as THREE.MeshPhysicalMaterial;
+      if (m.transmission > 0) { m.opacity = Math.min(m.opacity, 1 - m.transmission * 0.6); m.transmission = 0; m.transmissionMap = null; m.transparent = true; m.depthWrite = false; mesh.castShadow = false; }
     });
     box = g.userData.box = new THREE.Box3().setFromObject(g.scene);
-    c.traverse((o) => { o.castShadow = o.receiveShadow = true; });
   }
+  const c = g.scene.clone(true);
   const ctr = box.getCenter(new THREE.Vector3());
   c.position.set(-ctr.x, -box.min.y, -ctr.z);
   const inner = new THREE.Group();

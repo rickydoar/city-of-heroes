@@ -33,7 +33,7 @@ await p.evaluate(() => {
 });
 await p.waitForTimeout(3000);
 // [beat, start at (s), record for (s)]
-const cut = [['establish', 0.6, 5], ['walk', 1.5, 3], ['countdown', 0.4, 3.4], ['countdown', 6.5, 4.2], ['failure', 1.2, 4.6], ['rescue', 0, 3.5], ['brink', 0.8, 3.5], ['blast', 0, 7.5], ['wake', 1.8, 6.3], ['rise', 0.4, 7.6]];
+const cut = [['establish', 0.8, 4.6], ['walk', 1.5, 2.6], ['countdown', 0.4, 3.2], ['countdown', 6.5, 3.8], ['failure', 1.3, 4.2], ['rescue', 0, 3.2], ['brink', 1.2, 3.1], ['blast', 0, 7.5], ['wake', 2, 6.1], ['rise', 0.5, 6.5]];
 const only = process.env.ONLY?.split(',');
 const segs = [];
 let n = 0, cur = '';

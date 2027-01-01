@@ -3,7 +3,7 @@ import type { GameContext, HeroAnim, SoundHandle, Vec3 } from '@/contracts';
 import { Person, CIVILIANS } from '../assets';
 import { Fx, randDir } from '../fx';
 import type { Overlay, Line } from '../overlay';
-import { V, clamp, lerp, smooth, ease, rand, pick, yawTo, angleLerp, dist2, sfx, safe, isOpen, damp, clearWalk, groundAt, openPoint } from '../util';
+import { V, clamp, lerp, smooth, ease, rand, pick, yawTo, angleLerp, dist2, sfx, safe, isOpen, damp, clearWalk, groundAt, openPoint, setWeather } from '../util';
 import { ARC, isDry, type OriginSite } from './site';
 
 const VOSS = { who: 'Dr. Mara Voss', color: '#8fd0e8' };
@@ -229,7 +229,7 @@ export class OriginSequence {
       enter: () => {
         this.chargeTarget = 0.75;
         this.stopLoops(0.4); this.loop('world.alarm', 0.5, core); this.loop('origin.geiger', 0.8); this.sound('origin.meltdown', 0.9);
-        safe(() => ctx.render.setWeather({ overcast: 0.4, storm: 0.3 }, 6), undefined);
+        setWeather(ctx, { overcast: 0.4, storm: 0.3 }, 6);
         this.line(0.2, { ...PA, text: 'Containment warning. Clear the pier immediately.', dur: 3 });
         this.cue(1.5, () => { site.blowPetal(2); site.blowPetal(5); this.blastFx(0.5); });
         this.cue(2.2, () => { this.panic(); this.sound('civilian.scream', 0.8, this.meet); });
@@ -352,7 +352,7 @@ export class OriginSequence {
         ui.fade(1); site.blast.intensity = 0; site.beam = 0.55;
         this.place(this.landAt, core); pl.avatar.stop(); this.anim('dead', true);
         this.loop('player.heartbeat', 0.8);
-        safe(() => ctx.render.setWeather({ overcast: 0.45, storm: 0.25, fog: 0.1 }, 0.5), undefined);
+        setWeather(ctx, { overcast: 0.45, storm: 0.25, fog: 0.1 }, 0.5);
         this.line(0.8, { ...PA, who: 'Emergency broadcast', text: '…multiple incidents reported across the city. Remain indoors…', dur: 3.4 });
         // pre-warm the smoke column
         fx.clear();
@@ -578,7 +578,7 @@ export class OriginSequence {
     if (this.ui.hosted) ctx.game.state.objectives = [];
     if (skipped && !aborted) {
       site.setWrecked();
-      safe(() => ctx.render.setWeather({ overcast: 0.45, storm: 0.25, fog: 0.1 }, 1), undefined);
+      setWeather(ctx, { overcast: 0.45, storm: 0.25, fog: 0.1 }, 1);
       ctx.game.state.stats['origin.rescuedTech'] ??= 0;
     }
     site.beam = 0.35;
@@ -593,7 +593,7 @@ export class OriginSequence {
     if (ctx.monsters) ctx.monsters.ambientSpawning = this.saved.ambient;
     ui.reset();
     // brief fade back in, handed to the fx clock so it survives this object
-    if (aborted) { safe(() => ctx.render.setWeather({}, 0.5), undefined); this.onEnd(); return; }
+    if (aborted) { setWeather(this.ctx, null, 0.5); this.onEnd(); return; }
     this.fx.run(1.2, (k) => ui.fade((1 - k) * 0.85, skipped ? '#000' : '#e8fff0'), () => ui.fade(0));
     ctx.events.emitAny('missions:origin', { state: 'end', skipped });
     this.onEnd();

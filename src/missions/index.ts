@@ -9,7 +9,7 @@ import { OriginSite, findSite } from './origin/site';
 import { OriginSequence } from './origin/sequence';
 import { CHAPTERS, lines, type BossDef, type Place, type Say, type Step } from './story';
 import { Dressing, Npc, reward } from './world';
-import { V, clamp, dist2, geo, isOpen, openPoint, overLevel, pick, rand, ringPoint, safe, safeZone, sfx } from './util';
+import { V, clamp, dist2, geo, isOpen, openPoint, overLevel, pick, rand, ringPoint, safe, safeZone, sfx, setWeather } from './util';
 
 interface Offer { id: string; kind: ActKind; title: string; blurb: string; at: THREE.Vector3; level: number; family: FamilyId; set?: Dressing; obj: Objective }
 interface WorldEvent { id: string; kind: ActKind; title: string; at: THREE.Vector3; level: number; family: FamilyId; ttl: number; act: Activity | null; obj: Objective; set: Dressing }
@@ -145,7 +145,7 @@ class Missions implements MissionSystem, Env {
     this.running = false;
     this.clearWorld(); this.dropOrigin();
     this.save = this.fresh(); this.victoryT = 0; pace.top = 0;
-    if (this.weatherT > 0) { this.weatherT = 0; safe(() => this.ctx.render.setWeather({}, 1), undefined); }
+    if (this.weatherT > 0) { this.weatherT = 0; setWeather(this.ctx, null, 1); }
     this.fx.clear(); this.fx.tasks = [];
     for (const b of this.fx.books.values()) b.list = [];
     this.ui.reset();
@@ -398,7 +398,7 @@ class Missions implements MissionSystem, Env {
     this.pay(Math.max(B.level, Math.min(this.L, B.level + 3)), this.L > B.level + 1 ? 0.5 : 1.2, 'story.' + B.kind, title);
     this.say(B.done, B, true);
     this.ctx.events.emitAny('missions:bossDefeated', { kind: B.kind, chapter: this.save.ch });
-    if (final) { this.ui.banner(`${title} has fallen`, 'San Francisco stands', 'The outbreak is over.'); safe(() => this.ctx.render.setWeather({}, 4), undefined); }
+    if (final) { this.ui.banner(`${title} has fallen`, 'San Francisco stands', 'The outbreak is over.'); setWeather(this.ctx, null, 4); }
     safe(() => this.ctx.game.save(), undefined);
   }
 
@@ -581,7 +581,7 @@ class Missions implements MissionSystem, Env {
     if (phase !== 'playing') { if (phase !== 'dead') { this.ui.drawMarks([]); this.ui.setMeter(); this.ui.setPrompt(); } return; }
     if (!this.loaded) return;
 
-    if (this.weatherT > 0 && (this.weatherT -= dt) <= 0) safe(() => this.ctx.render.setWeather({}, 20), undefined);
+    if (this.weatherT > 0 && (this.weatherT -= dt) <= 0) setWeather(this.ctx, null, 20);
     this.marks = []; this.meterSet = false;
     const v = this.ctx.player.velocity, hs = Math.hypot(v.x, v.z);
     this.fastT = hs > pace.top && hs < 120 ? this.fastT + dt : 0;
