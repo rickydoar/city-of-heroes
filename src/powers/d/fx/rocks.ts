@@ -10,6 +10,7 @@ export type RockShape = 'chunk' | 'boulder' | 'spike' | 'slab' | 'pillar' | 'cli
 const scans = new Map<string, THREE.BufferGeometry>();
 let loading: Promise<void> | null = null;
 export function loadScans() {
+  if (typeof document === 'undefined') return Promise.resolve();
   return (loading ??= new GLTFLoader().loadAsync(assetUrl('rocks.glb')).then((g) => {
     g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.computeBoundingBox(); scans.set(m.name, m.geometry); } });
   }).catch((e) => { console.warn('[powers-d] rock scans failed to load', e); }));
@@ -229,7 +230,7 @@ normal = normalize(normal + mat3(viewMatrix) * dpert * 0.7);`);
 if (vGlow.r + vGlow.g + vGlow.b > 0.001) {
   vec3 gw = abs(normalize(vON)); gw /= gw.x + gw.y + gw.z; vec3 gp = vOP * 0.35;
   float lv = (texture2D(tLava, gp.zy).r * gw.x + texture2D(tLava, gp.xz).r * gw.y + texture2D(tLava, gp.xy).r * gw.z);
-  totalEmissiveRadiance += vGlow.rgb * (lv * lv * 3.0 + lv * 0.4);
+  totalEmissiveRadiance += vGlow.rgb * smoothstep(0.25, 1.0, lv) * 1.2;
 }`);
     sh.fragmentShader = f;
   };
@@ -390,7 +391,7 @@ export class Rocks {
     r.quat.setFromUnitVectors(Y, up).multiply(Q.setFromAxisAngle(Y, o.yaw ?? rnd(0, 6.283)));
     if (o.glow !== undefined) r.glow.copy(col(o.glow));
     if (o.tint) r.tint = o.tint;
-    const g0 = o.glowAmt ?? (o.glow !== undefined ? 1.5 : 0);
+    const g0 = o.glow !== undefined ? o.glowAmt ?? 1.5 : 0;
     const rise = o.rise ?? 0.22, hold = o.hold ?? 1.5, sink = o.sink ?? 0.7, delay = o.delay ?? 0;
     const base = p.clone();
     const half = shape === 'roadslab' ? 0.3 : shape === 'plate' ? 0.25 : shape === 'slab' ? 0.4 : 0.65;

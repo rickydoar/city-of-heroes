@@ -30,6 +30,10 @@ export function col(c: Col): THREE.Color {
   return k;
 }
 
+/** Exposure compensation for emissive output; shared by every effect in the pack. */
+export const uEmit = { value: 1 };
+export const KEEP_ALPHA = { blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
+
 export const QUALITY: Record<Quality, number> = { low: 0.35, medium: 0.6, high: 1, ultra: 1.4 };
 
 export function seeded(seed: number) {
@@ -58,7 +62,7 @@ function loadTex() {
   const pending: Promise<unknown>[] = [];
   const load = (f: string, srgb = false, repeat = true, flip = true) => {
     let done!: () => void; pending.push(new Promise<void>((r) => (done = r)));
-    const t = L.load(assetUrl(f), () => done(), undefined, () => done());
+    const t = typeof document === 'undefined' ? (done(), new THREE.Texture()) : L.load(assetUrl(f), () => done(), undefined, () => done());
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.flipY = flip; t.anisotropy = 4;

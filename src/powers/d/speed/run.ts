@@ -23,7 +23,7 @@ export class SpeedRun {
   private wish = v3(); private n = v3(); private ghostT = 0; private wasSprint = false; private grace = 0;
   private baseDist: number | null = null;
   forced = false; // harness/ability autopilot
-  private resume = 0;
+  private resume = 0; private stopSpeed = 0;
   private yieldT = 0; private lastTick = 0;
   /** Engine extras, absent in stubs. */
   private get eng() { return this.k.p as Player & { sprinting?: boolean; drive?: unknown; canAct?: boolean }; }
@@ -33,7 +33,7 @@ export class SpeedRun {
     const order: HeroSocket[] = ['footL', 'footR', 'handL', 'handR', 'chest', 'head'];
     for (let i = 0; i < count; i++) {
       const s = order[i], body = s === 'chest';
-      const t = k.fx.trail({ follow: () => k.sock(s), width: body ? 0.55 : s === 'head' ? 0.12 : 0.07 + k.m * 0.05, life: lerp(0.18, 0.5, k.m) * (body ? 0.7 : 1), color: body ? this.pal.mid : this.pal.core, color2: this.pal.edge, hdr: body ? 0.7 : 2.6, style: body ? 'wind' : 'energy', minStep: 0.4 });
+      const t = k.fx.trail({ follow: () => k.sock(s), width: body ? 0.5 : s === 'head' ? 0.06 : 0.05 + k.m * 0.03, life: lerp(0.12, 0.25, k.m) * (body ? 0.8 : 1), color: this.pal.mid, color2: this.pal.edge, hdr: body ? 0.35 : 1.1, style: body ? 'wind' : 'energy', minStep: 0.4 });
       t.intensity = 0; this.trails.push(t);
     }
     k.rt.onDispose(k.p.addOverride({ id: 'speed.run', priority: 10, update: (dt, p) => this.update(dt, p) }));
@@ -47,7 +47,7 @@ export class SpeedRun {
       if (k.now - this.lastTick > 0.25 || !this.k.p.alive) this.release(true); // preempted by another override
     });
   }
-  setPalette(p: Palette) { this.pal = p; this.trails.forEach((t, i) => { t.c = col(i === 4 ? p.mid : p.core); t.c2 = col(p.edge); }); }
+  setPalette(p: Palette) { this.pal = p; this.trails.forEach((t) => { t.c = col(p.mid); t.c2 = col(p.edge); }); }
   get top() { return (lerp(38, 95, this.k.m) + (this.flags.topBonus ?? 0)) * this.boost; }
   get frac() { return clamp(this.speed / this.top); }
 
@@ -67,7 +67,7 @@ export class SpeedRun {
     if (this.baseDist === null && this.eng.sprinting === undefined) this.baseDist = this.k.ctx.cam.distance;
     const fx = this.k.fx;
     fx.dust(p.position, 6, 5, 0.7, { dir: dirOf(this.heading).negate(), spread: 0.6 });
-    fx.fov(8, 0.5); fx.sound('whoosh', p.position, 0.7, 1.2);
+    fx.fov(8, 0.5); fx.sound('speed.dash', p.position, 0.7);
     for (const f of this.onStart) f(this);
   }
   release(silent = false) {
@@ -103,10 +103,11 @@ export class SpeedRun {
     }
     this.wasSprint = sprint;
     if (!go) {
+      if (this.grace === 0) this.stopSpeed = this.speed;
       this.grace += dt;
       if (this.mode === 'air' && this.grace < 3 && this.speed > 15) { /* carry momentum through the air */ }
       else if (this.grace > 0.12) {
-        const sp = this.speed; this.release();
+        const sp = (this.speed = Math.max(this.speed, this.stopSpeed)); this.release();
         p.velocity.multiplyScalar(this.flags.brake ? 0 : 0.35);
         if (sp > 25) { k.fx.dust(p.position, 8, 6, 0.8, { dir: dirOf(this.heading), spread: 0.7 }); k.fx.sparks(v3(p.position.x, p.position.y + 0.1, p.position.z), this.pal, 10, 8, { dir: dirOf(this.heading), spread: 0.5 }); }
         return false;
@@ -272,7 +273,7 @@ export class SpeedRun {
     const n = fx.n(dt * 50 * f);
     for (let i = 0; i < n; i++) {
       const a = rnd(0, 6.283), r = rnd(1.5, 7);
-      fx.p({ x: pos.x + dir.x * 25 - dir.z * Math.cos(a) * r, y: pos.y + 1 + Math.abs(Math.sin(a)) * r * 0.7, z: pos.z + dir.z * 25 + dir.x * Math.cos(a) * r, vx: -dir.x * 30, vz: -dir.z * 30, life: 0.5, size: 0.015, size1: 0.015, stretch: 0.12, spr: 'streak', color: 0xfff4e6, hdr: 0.8, alpha: 0.5 });
+      fx.p({ x: pos.x + dir.x * 25 - dir.z * Math.cos(a) * r, y: pos.y + 1 + Math.abs(Math.sin(a)) * r * 0.7, z: pos.z + dir.z * 25 + dir.x * Math.cos(a) * r, vx: -dir.x * 30, vz: -dir.z * 30, life: 0.5, size: 0.012, size1: 0.012, stretch: 0.08, spr: 'streak', color: 0xfff4e6, hdr: 0.5, alpha: 0.35 });
     }
     this.ghostT -= dt;
     if (this.ghostT <= 0 && f > 0.55 && k.m > 0.15) { this.ghostT = lerp(0.16, 0.07, k.m); fx.ghost(p.avatar.object, { color: this.pal.mid, life: 0.22 + k.m * 0.15, alpha: 0.35, hdr: 1.4 }); }
@@ -287,5 +288,5 @@ export function sonicBoom(k: K, at: V3, dir: V3, s: number, pal: Palette = PAL.s
   fx.vapor(at, 24 * s, 16 * s, 1.2 * s, { life: [0.5, 1] });
   const g = fx.ground(at); if (at.y - g.y < 6) fx.dustRing(g, 8 * s, 24, 1.3 * s);
   fx.shake(0.35 * s, 0.4); fx.fov(14, 0.6); fx.screen?.shockwave(at, 0.8, 0.6, 12 * s); fx.screen?.chromatic(0.5, 0.4);
-  fx.sound('thunder', at, 0.8, 1.3); fx.sound('explosion.large', at, 0.5, 1.4);
+  fx.sound('flight.sonicboom', at, 0.8); fx.sound('explosion.large', at, 0.5, 1.4);
 }

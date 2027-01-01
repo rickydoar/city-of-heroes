@@ -48,19 +48,33 @@ float cav(vec3 q){
   float ww = w * (1.0 - t * 0.75) + rough * w * 0.45;
   return min(ww - abs(x), D - q.y);
 }
+#ifdef PROJECTED
+float groundAt(float s){ float fi = clamp(s / uLen, 0.0, 1.0) * (uBox.z - 1.0); int i0 = int(floor(fi)); int i1 = min(i0 + 1, int(uBox.z) - 1); return mix(texelFetch(tHeights, ivec2(i0, 0), 0).r, texelFetch(tHeights, ivec2(i1, 0), 0).r, fract(fi)); }
+#endif
 void main(){
 #ifdef PROJECTED
   vec2 suv = gl_FragCoord.xy / uRes; float dz = textureLod(tDepth, suv, 0.0).r;
-  if (dz >= 1.0) discard;
-  vec4 wp = uInvVP * vec4(suv * 2.0 - 1.0, dz * 2.0 - 1.0, 1.0); vW = wp.xyz / wp.w; vSide = uSide;
+  vec4 wp = uInvVP * vec4(suv * 2.0 - 1.0, min(dz, 0.99999) * 2.0 - 1.0, 1.0); vW = wp.xyz / wp.w; vSide = uSide;
   vec3 gn = normalize(cross(dFdx(vW), dFdy(vW)));
-  vec3 rel = vW - uA; float ps = dot(rel, vec3(uSide.z, 0.0, -uSide.x)); float pa = dot(rel, uSide);
+  vec3 fw = vec3(uSide.z, 0.0, -uSide.x);
+  vec3 rel = vW - uA; float ps = dot(rel, fw); float pa = dot(rel, uSide);
+  float dy = vW.y - groundAt(ps);
+  if (dz >= 1.0 || dy < -0.6) {
+    // The world cut a real hole here (or a crater): shade the opening where the view ray crosses the street plane.
+    vec3 rd = normalize(vW - cameraPosition);
+    if (rd.y > -0.01) discard;
+    float h = uA.y; vec3 hit = cameraPosition;
+    for (int i = 0; i < 3; i++) { hit = cameraPosition + rd * ((h - cameraPosition.y) / rd.y); h = groundAt(dot(hit - uA, fw)); }
+    if (dot(hit - cameraPosition, rd) < 0.0) discard;
+    vW = hit; rel = vW - uA; ps = dot(rel, fw); pa = dot(rel, uSide); dy = 0.0; gn = vec3(0.0, 1.0, 0.0);
+    // Only fill the opening itself; leave the surroundings to whatever was drawn.
+    vInfo = vec4(pa, ps, uBox.x, ps / uLen);
+    if (ps < 0.0 || ps > uLen || abs(pa - centre(ps)) > halfW(ps) * 1.6 + 0.3) discard;
+  }
   if (ps < 0.0 || ps > uLen || abs(pa) > uBox.y) discard;
-  float fi = ps / uLen * (uBox.z - 1.0); int i0 = int(floor(fi)); int i1 = min(i0 + 1, int(uBox.z) - 1);
-  float gy0 = mix(texelFetch(tHeights, ivec2(i0, 0), 0).r, texelFetch(tHeights, ivec2(i1, 0), 0).r, fract(fi));
-  float dy = vW.y - gy0; float tol = 0.45 + abs(pa) * 0.12;
-  // Only ground receives the opening: curbs and craters do, bodies and walls standing over it don't.
-  if (dy > tol || dy < -6.0) discard;
+  float tol = 0.45 + abs(pa) * 0.12;
+  // Only ground receives the opening: curbs do, bodies and walls standing over it don't.
+  if (dy > tol) discard;
   if (dy > 0.12 && abs(gn.y) < 0.6) discard;
   vInfo = vec4(pa, ps, uBox.x, ps / uLen);
 #endif
@@ -99,7 +113,7 @@ void main(){
   float e = 0.3;
   vec3 n = normalize(vec3(cav(p + vec3(e,0,0)) - cav(p - vec3(e,0,0)), cav(p + vec3(0,e,0)) - cav(p - vec3(0,e,0)), cav(p + vec3(0,0,e)) - cav(p - vec3(0,0,e))) + 1e-5);
   vec2 uv = vec2(p.z, p.y) * 0.3 + (p.x > centre(p.z) ? 0.5 : 0.0);
-  vec3 alb = textureGrad(tRock, uv, gx, gy).rgb;
+  vec3 alb = textureGrad(tRock, uv, gx, gy).rgb; alb = mix(vec3(dot(alb, vec3(0.33))), alb, 0.6);
   vec3 nm = textureGrad(tRockN, uv, gx, gy).xyz * 2.0 - 1.0;
   // road cross-section: asphalt crust, gravel bed, then earth and rock
   float crust = 1.0 - smoothstep(0.25, 0.4, p.y + nm.x * 0.1);
@@ -113,7 +127,8 @@ void main(){
   float sh = 0.0; for (int i = 1; i <= 4; i++) { vec3 sp = p + n * 0.2 + L * (float(i) * w * 0.35); sh += (sp.y < 0.0 ? 1.0 : smoothstep(-0.3, 0.5, cav(sp))) * 0.25; }
   sh *= 1.0 - smoothstep(0.1, 0.6, depthF);
   float ao = pow(1.0 - depthF, 3.0) * 0.8;
-  vec3 c = alb * (uAmb * ao * 0.9 + uSunCol * max(dot(n, L), 0.0) * sh * 1.6);
+  alb = mix(vec3(dot(alb, vec3(0.33))), alb, 0.55);
+  vec3 c = alb * (uAmb * ao * 0.9 + uSunCol * max(dot(n, L), 0.0) * sh * 1.1 * smoothstep(0.1, 0.45, uSun.y));
   if (uHeat > 0.0) { vec3 lv = texture2D(tLava, uv * 0.7 + vec2(uTime * 0.02, 0.0)).rgb; c += uGlow * (lv.r * 2.0 + 0.15) * smoothstep(0.15, 0.9, depthF) * uHeat + uGlow * 0.12 * depthF * uHeat; }
   gl_FragColor = vec4(c, uFade);
   #include <tonemapping_fragment>
@@ -124,7 +139,9 @@ export interface Chasm { open: number; front: number; len: number; width: number
 /** The engine's optional post hook (see engine notes). */
 export interface PostCtx { renderer: THREE.WebGLRenderer; camera: THREE.Camera; target: THREE.WebGLRenderTarget; depth: THREE.Texture; width: number; height: number }
 export type AddPostHook = (stage: 'afterOpaque' | 'afterFog', fn: (c: PostCtx) => void) => () => void;
-interface Rec { c: Chasm; u: Record<string, THREE.IUniform>; t: number; life: number; closing: number; closeT: number; speed: number; heights?: THREE.Texture }
+export interface GroundCut { id: string; x: number; z: number; r: number; scorch?: number; duration: number }
+let cutSeq = 0;
+interface Rec { cuts: GroundCut[]; nextCut: number; c: Chasm; u: Record<string, THREE.IUniform>; t: number; life: number; closing: number; closeT: number; speed: number; heights?: THREE.Texture }
 
 export class Chasms {
   group = new THREE.Group();
@@ -132,7 +149,7 @@ export class Chasms {
   private proj = new THREE.Scene();
   private pu = { tDepth: { value: null as THREE.Texture | null }, uInvVP: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() } };
   private unhook: (() => void) | null = null;
-  constructor(private shared: Shared, private ground: (p: V3) => V3, addHook?: AddPostHook) {
+  constructor(private shared: Shared, private ground: (p: V3) => V3, addHook?: AddPostHook, private cut?: (c: GroundCut) => void) {
     // With scene depth available the opening is projected onto whatever ground was actually drawn.
     if (addHook) this.unhook = addHook('afterOpaque', (c) => {
       if (!this.list.length) return;
@@ -182,7 +199,7 @@ export class Chasms {
       const m = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: HEAD + BODY, side: THREE.DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, uniforms });
       mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 6; this.group.add(mesh);
     }
-    const rec: Rec = { c: null as unknown as Chasm, u, t: 0, life: o.life ?? 14, closing: 0, closeT: 0, speed: o.manual ? 0 : o.speed ?? 40, heights };
+    const rec: Rec = { c: null as unknown as Chasm, u, t: 0, life: o.life ?? 14, closing: 0, closeT: 0, speed: o.manual ? 0 : o.speed ?? 40, heights, cuts: [], nextCut: width * 2 };
     const c: Chasm = { open: 1, front: 0, len, width, pts, mesh,
       close: (sec = 1.5) => { if (!rec.closing) { rec.closing = sec; rec.closeT = 0; } },
       at: (s) => { const f = clamp(s / len) * segs, i = Math.min(segs - 1, Math.floor(f)); return v3().lerpVectors(pts[i], pts[i + 1], f - i); } };
@@ -190,11 +207,20 @@ export class Chasms {
     if (this.list.length > 10) this.drop(0);
     return c;
   }
-  private drop(i: number) { const r = this.list[i]; r.c.mesh.removeFromParent(); r.c.mesh.geometry.dispose(); (r.c.mesh.material as THREE.Material).dispose(); r.heights?.dispose(); this.list.splice(i, 1); }
+  private drop(i: number) { const r = this.list[i]; r.c.mesh.removeFromParent(); r.c.mesh.geometry.dispose(); (r.c.mesh.material as THREE.Material).dispose(); r.heights?.dispose(); this.uncut(r); this.list.splice(i, 1); }
+  private uncut(r: Rec) { for (const c of r.cuts) this.cut?.({ ...c, r: 0, duration: 0 }); r.cuts = []; }
   update(dt: number) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const r = this.list[i]; r.t += dt;
       if (r.speed) r.c.front = Math.min(r.c.len + 6, r.c.front + r.speed * dt);
+      // Ask the destruction module for real holes. The world has 24 slots in total, so use few.
+      const w = r.c.width;
+      if (this.cut && w >= 1.2 && !r.closing) while (r.nextCut <= Math.min(r.c.front, r.c.len - w * 2)) {
+        if (this.list.reduce((n, o) => n + o.cuts.length, 0) >= 8) break;
+        const p = r.c.at(r.nextCut); const c = { id: `powersD.${++cutSeq}`, x: p.x, z: p.z, r: w * 0.8, scorch: r.u.uHeat.value ? 1 : 0.3, duration: Math.max(1, r.life - r.t) };
+        r.cuts.push(c); this.cut(c); r.nextCut += Math.max(w * 1.6, r.c.len / 5);
+      }
+      if (r.closing && r.cuts.length) this.uncut(r);
       if (r.t > r.life) r.c.close(2);
       let k = easeOut(r.t / 0.5);
       if (r.closing) { r.closeT += dt; k *= 1 - easeOut(r.closeT / r.closing); if (r.closeT >= r.closing) { this.drop(i); continue; } }

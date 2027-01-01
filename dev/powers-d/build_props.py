@@ -1,7 +1,7 @@
 """Blender: pack Poly Haven props for the harness into one GLB each. blender -b -P build_props.py -- <src> <out>"""
 import bpy, sys, glob, os
 src, out = sys.argv[sys.argv.index('--') + 1:]
-for name, budget in [('concrete_road_barrier', 3000), ('Barrel_01', 1500), ('wooden_crate_01', 2500), ('covered_car', 8000), ('old_tyre', 1200), ('cement_bag', 800)]:
+for name, budget in [('concrete_road_barrier', 3000), ('Barrel_01', 1500), ('wooden_crate_01', 2500), ('covered_car', 8000)]:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=glob.glob(f'{src}/**/{name}_1k.gltf', recursive=True)[0])
     ms = [o for o in bpy.data.objects if o.type == 'MESH']

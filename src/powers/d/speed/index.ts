@@ -26,7 +26,7 @@ export function strike(k: K, e: Entity, dmg: number, o: Parameters<K['hit']>[2] 
   const c = k.chest(e); const d = flat(v3().subVectors(e.position, k.pos));
   const P = (k.s.run as SpeedRun | undefined)?.pal ?? k.s.pal ?? PAL.speed;
   k.fx.slash(c.clone().addScaledVector(d, -0.6), d, 1.1 + s * 0.5, P);
-  k.fx.impact(c, P, s, { dir: d, quiet: s < 1.5 });
+  if (P === PAL.shadow) k.fx.burst(c, { n: 5, speed: 4, size: 0.6, smoke: true, spr: 'wisp', color: 0x0c0a10, alpha: 0.7, life: 0.8 }); else k.fx.impact(c, P, s, { dir: d, quiet: s < 1.5 });
   return k.hit(e, dmg, { tags: ['melee'], ...o });
 }
 export function gust(k: K, from: V3, dir: V3, range: number, s = 1) {
@@ -116,7 +116,7 @@ export const speed = definePower({
       if (k.driving) return; e.cancelled = true;
       const d = e.dir && e.dir.lengthSq() > 0.01 ? flat(e.dir) : k.fwd(); const from = k.pos.clone(); const len = k.lv(9, 16);
       k.fx.ghost(k.p.avatar.object, { color: pal(k).mid, life: 0.4, alpha: 0.5, hdr: 1.5 });
-      k.emit('speed.dodgeStart'); k.s.iframes = k.now + 0.3; k.fx.fov(6, 0.25); k.fx.sound('whoosh', from, 0.6, 1.5);
+      k.emit('speed.dodgeStart'); k.s.iframes = k.now + 0.3; k.fx.fov(6, 0.25); k.fx.sound('speed.dash', from, 0.6, 1.2);
       k.dash(from.clone().addScaledVector(d, len), 90, { done: () => { k.fx.smear(from.clone().setY(from.y + 1), k.chest(), pal(k), 8, 0.5); k.fx.dust(k.pos, 4, 4, 0.5); k.emit('speed.dodge', from, k.pos.clone()); } });
     });
     k.hurt((i) => { if (k.now < (k.s.iframes ?? 0)) { k.emit('speed.evaded', i); return null; } });
@@ -130,13 +130,13 @@ export const speed = definePower({
   abilities: [
     { id: 'barrage', name: 'Hundred Punches', desc: 'Throw a storm of punches so fast your arms blur, battering everything in front of you and finishing with a blow that blasts them away.', icon: 'fist', cd: 7, cost: 20, range: 6, slot: 'slot1', anim: 'punch',
       cast(k) {
-        k.p.faceAim(); const n = Math.round(k.lv(10, 28)); const dir = k.aimDir(); let i = 0;
+        k.p.faceAim(); k.fx.sound('speed.flurry', k.pos); const n = Math.round(k.lv(10, 28)); const dir = k.aimDir(); let i = 0;
         const reach = k.use('airBarrage') ? 22 : 4.5;
         k.every(0.05, () => {
           i++; const from = k.chest().add(v3(rnd(-0.5, 0.5), rnd(-0.4, 0.4), rnd(-0.5, 0.5)));
           const to = from.clone().addScaledVector(dir, reach * rnd(0.6, 1)).add(v3(rnd(-1, 1), rnd(-0.6, 0.6), rnd(-1, 1)).multiplyScalar(reach * 0.15));
-          k.fx.line(from, to, { color: pal(k).core, color2: pal(k).edge, width: 0.12, life: 0.12, hdr: 3 });
-          k.fx.p({ x: to.x, y: to.y, z: to.z, size: 0.5, size1: 1.1, life: 0.12, color: pal(k).mid, hdr: 2 });
+          k.fx.line(from, to, { color: pal(k).core, color2: pal(k).edge, width: 0.1, life: 0.12, hdr: 1.6 });
+          k.fx.p({ x: to.x, y: to.y, z: to.z, size: 0.25, size1: 0.6, life: 0.1, color: pal(k).mid, hdr: 1.2 });
           if (i % 3 === 0) { k.anim(i % 2 ? 'punch' : 'punchAlt', 0.12, 4); k.fx.ghost(k.p.avatar.object, { color: pal(k).mid, life: 0.15, alpha: 0.4, at: k.pos.clone().add(v3(rnd(-0.6, 0.6), 0, rnd(-0.6, 0.6))) }); k.fx.sound('whoosh', from, 0.3, 2); }
           if (i % 2 === 0) { for (const e of k.coneHit(reach + 1, 0.6, 3.2, { kb: 1, status: ['stun', 0.3], tags: ['melee'] }, dir)) k.fx.sparks(k.chest(e), pal(k), 5, 10, { dir }); k.fx.shake(0.08, 0.08); }
           if (reach > 10 && i % 4 === 0) k.fx.distort('wave', to, { size: 0.5, size1: 3, life: 0.25 });
@@ -253,7 +253,8 @@ function speedPreview(ctx: GameContext, at: V3) {
         const a = u * 7, r = lerp(7, 3.5, easeOut(u / 3)); head.set(c.x + Math.cos(a) * r, c.y, c.z + Math.sin(a) * r);
         tr.forEach((x) => (x.intensity = 1));
         fx.dust(head, dt * 30, 4, 0.6, { life: [0.8, 1.5] }); fx.sparks(v3(head.x, head.y + 0.2, head.z), p, dt * 50, 8);
-        if (u > 1.5 && !vx) vx = api.keep(fx.vortex(c, 4.5, 14, { glow: p }));
+        if (ctx.player?.avatar && Math.random() < dt * 14) fx.ghost(ctx.player.avatar.object, { at: head, yaw: yawOf(v3(-Math.sin(a), 0, Math.cos(a))) - ctx.player.yaw, color: p.mid, life: 0.4, alpha: 0.6, hdr: 1.5 });
+        if (u > 1.2 && !vx) vx = api.keep(fx.vortex(c, 4.5, 14));
       } else if (tr[0].intensity) {
         tr.forEach((x) => (x.intensity = 0)); vx?.end(); vx = null;
         const m = v3(c.x, c.y + 1.5, c.z); fx.wave(m, 12, 0.7, 1.3); fx.impact(m, p, 3, { quiet: true });
