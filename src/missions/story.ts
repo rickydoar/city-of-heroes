@@ -113,7 +113,7 @@ export const CHAPTERS: Chapter[] = [
     title: 'The Chimera Files', summary: "Halcyon wasn't only studying mutations. In hidden labs on the west side, it was designing them.",
     steps: [
       { id: '5a', title: 'Loose in the Richmond', kind: 'rampage', level: 41, at: P('the Richmond', 37.7800, -122.4644, 'richmond'), family: 'reptile', scale: 1.2, text: 'Bring down the escaped chimera in the Richmond',
-        brief: [['reyes', 'One of Halcyon\'s designer monsters broke out and is flattening its way down Clement Street.']],
+        brief: [['reyes', 'One of Halcyon\'s designer monsters broke out and is smashing its way down Clement Street.']],
         done: [['okafor', 'Serial number seven branded on its flank. There were at least nine.']] },
       { id: '5b', title: 'Glasshouse', kind: 'nests', level: 43, at: P('Golden Gate Park', 37.7699, -122.4661, 'golden gate park'), family: 'fungal', count: 4, text: 'Purge the engineered growths in Golden Gate Park',
         brief: [['june', 'Halcyon was growing feedstock for its chimeras inside the park. It has taken over the meadows.']],

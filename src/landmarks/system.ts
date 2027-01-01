@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext, GameModule, ImpactInfo, Landmark, LandmarkSystem, RayHit, Vec3 } from '@/contracts';
+import { collapseEnabled } from '@/destruction/config';
 import { Builder, M, T, rng, type Collider, type LightPoint, type Section } from './kit';
 import { CollisionWorld } from './collision';
 import { createMaterial, createShared, MAX_HOLES, MAX_SECTIONS, type LandmarkMaterial, type Shared } from './material';
@@ -118,11 +119,14 @@ export async function buildLandmarks(ctx: GameContext, DEFS: LandmarkDef[]): Pro
   const secRow = (I: Inst, id: number, row: number) => (row * MAX_SECTIONS + id) * 4;
   const setLights = (I: Inst, id: number, on: boolean) => I.lights.forEach((l, i) => { if (l.section === id) lights.set(I.lightBase + i, on); });
 
+  const canCollapse = collapseEnabled(ctx.params);
   function addHole(I: Inst, p: THREE.Vector3, r: number, through: boolean, info: ImpactInfo) {
+    const cap = canCollapse ? 40 : 12 * (I.def.hitScale ?? 1);
+    r = Math.min(r, cap);
     const u = I.lm.u, lp = tmp.copy(p).applyMatrix4(I.inv);
     let slot = -1;
     for (let i = 0; i < u.uHoleN.value; i++) { const h = u.uHoles.value[i]; if (Math.hypot(h.x - lp.x, h.y - lp.y, h.z - lp.z) < Math.max(h.w, r) * 0.6) { slot = i; break; } }
-    if (slot >= 0) { const h = u.uHoles.value[slot]; h.w = Math.min(Math.max(h.w, r) * 1.12, 40); }
+    if (slot >= 0) { const h = u.uHoles.value[slot]; h.w = Math.min(Math.max(h.w, r) * 1.12, cap); }
     else { slot = I.holes++ % MAX_HOLES; u.uHoles.value[slot].set(lp.x, lp.y, lp.z, r); u.uHoleK.value[slot].set(0, 0, 0, 0); u.uHoleN.value = Math.min(MAX_HOLES, Math.max(u.uHoleN.value, slot + 1)); }
     const k = u.uHoleK.value[slot], t = info.type;
     const hot = t === 'fire' || t === 'energy' || t === 'electric' || t === 'radiation';
@@ -216,6 +220,7 @@ export async function buildLandmarks(ctx: GameContext, DEFS: LandmarkDef[]): Pro
         // contract: 80+ topples a tower
         const dmg = info.power >= 80 && id === primary ? s.maxHp : pw * f * (pw < 12 ? 0.15 : pw < 30 ? 0.6 : 1.25);
         s.hp -= dmg;
+        if (!canCollapse) s.hp = Math.max(s.hp, s.maxHp * 0.01);
         I.lm.sec[secRow(I, id, 2) + 2] = Math.min(0.6, (1 - s.hp / s.maxHp) * 0.6);
         if (s.hp <= 0) {
           if (I.anim.size === 0) { ctx.audio?.play?.('collapse', { at: info.point, volume: 1 }); }

@@ -68,14 +68,13 @@ function strain(k: Kit, b: Body, seed = 0, a = 0.5) {
   h.seen = fx.time;
   if (a >= 0.6 || (a >= 0.5 && seed % 3 === 1)) airstream(fx, k.sock(seed % 2 ? 'handR' : 'handL'), k.center(b), 0.25 + r * 0.2, a, seed);
 }
-/** Rip a piece out of whatever is under the crosshair: wall or street. */
+/** Rip a piece out of the street under the crosshair, or at the foot of the wall aimed at. */
 function tear(k: Kit, size: number, at?: THREE.Vector3, quiet = false): Grip | null {
-  let p: THREE.Vector3, kind = 'slab';
   const { origin, dir } = k.p.aimRay();
   const w = at ? null : k.ctx.world.raycast(origin, dir, 45);
-  if (w && w.normal.y < 0.6) { p = w.point.clone().addScaledVector(w.normal, size * 0.8); kind = 'rubble'; k.smash(w.point, size * 1.5, 10 + size * 8); k.fx.crackWall(w.point, w.normal, size * 2); k.fx.debris(w.point, 10, 6, 0.25, { dir: w.normal }); k.fx.smokePuff(w.point, size, 5, 0x857c72, { speed: 3 }); }
-  else { p = k.ground(at ?? w?.point ?? k.pos.clone().addScaledVector(k.fwd(), 5)); k.smash(p, size * 1.5, 8 + size * 6); if (quiet) { k.fx.dust(p, size * 1.2, 3, undefined, { size: Math.min(3, size), alpha: 0.35 }); k.fx.ejecta(p, size, 20); k.fx.debris(p, 5, 7, 0.2); } else crash(k, p, size * 1.5); p.y += size * 0.4; }
-  const q = k.spawnProp(kind, p, size);
+  const p = k.ground(at ?? (w && w.normal.y < 0.6 ? w.point.clone().addScaledVector(w.normal, size + 0.5) : w?.point) ?? k.pos.clone().addScaledVector(k.fwd(), 5));
+  k.smash(p, size * 1.5, 8 + size * 6); if (quiet) { k.fx.dust(p, size * 1.2, 3, undefined, { size: Math.min(3, size), alpha: 0.35 }); k.fx.ejecta(p, size, 20); k.fx.debris(p, 5, 7, 0.2); } else crash(k, p, size * 1.5); p.y += size * 0.4;
+  const q = k.spawnProp('slab', p, size);
   return q ? k.grip(q, { stiff: 6, maxTime: 14 }) : null;
 }
 /** Grit and dust lifting off the ground beneath a suspended body. */
@@ -190,7 +189,7 @@ const storm: Act = {
 
 const upheaval: Act = {
   id: 'upheaval', name: 'Upheaval', icon: 'up', cd: 60, cost: 70, range: 80, anim: 'powerUp', slot: 'slot4',
-  desc: 'Tear an entire intersection out of the ground, with its cars, its enemies and chunks of the surrounding buildings. Hold it overhead, then bring it all down at once.',
+  desc: 'Tear an entire intersection out of the ground, along with its cars and its enemies. Hold it overhead, then bring it all down at once.',
   cast(k) {
     const fx = k.fx, g = k.aimGround(80, 15), R = k.lv(18, 32), lift = 2.6;
     k.play('powerUp', 1.5); fx.sound('collapse', g, 1, 0.8); fx.screen?.slowMo(0.5, 0.4);
@@ -205,7 +204,8 @@ const upheaval: Act = {
       const o = g.clone().add(V(0, rand(6, 20), 0)), w = k.ctx.world.raycast(o, ringDir(i * 2.4 + rand(0, 1)), R * 2.2);
       if (!w) return;
       k.smash(w.point, city ? 12 : 7, city ? 70 : 45); fx.crackWall(w.point, w.normal, 6); fx.debris(w.point, 14, 8, 0.6, { dir: w.normal, radius: 3 }); if (i % 2 === 0) fx.billow(w.point, 4, 1);
-      const q = k.spawnProp('rubble', w.point.clone().addScaledVector(w.normal, 3), city ? rand(5, 8) : rand(3.5, 5)); if (q) add(k.grip(q), 6);
+      // The mass comes from the street; the walls only crack.
+      const q = k.spawnProp('rubble', k.ground(g.clone().add(ringDir(i * 2.4 + 1).multiplyScalar(R * rand(0.3, 0.8)))).add(V(0, 2, 0)), city ? rand(5, 8) : rand(3.5, 5)); if (q) add(k.grip(q), rand(10, 16));
     });
     const top = g.clone().add(V(0, 22, 0));
     const clump = city;
@@ -275,7 +275,7 @@ export const telekinesis = tree({
   branches: [
     { id: 'grip', name: 'Grip', desc: 'Lift heavier things, and more of them.', nodes: [
       ['cars', 'Deadlift', 'car', 'Your grab is strong enough to lift and throw cars and heavy enemies.', (k) => k.stats((s) => { s.maxLiftMass = Math.max(s.maxLiftMass, 3000); s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 2000); })],
-      ['quarry', 'Quarry', 'rock', 'Grab at bare ground or a wall and you tear a slab out of it to throw.', (k) => {
+      ['quarry', 'Quarry', 'rock', 'Grab at bare ground and you tear a slab out of it to throw.', (k) => {
         const t = trig(k, 0.8);
         // The engine skips `after` hooks for an empty grab, so claim it in `before`.
         k.pre('grab', (e) => {
@@ -341,7 +341,7 @@ export const telekinesis = tree({
         k.st.rend = true;
         k.onThrow((b) => { const d = k.aimAt(50).sub(b.position); const L = Math.min(40, d.length()); wave(k, b.position, d, L, 3, 40, (p) => { k.fx.debris(p, 3, 7, 0.25); k.fx.dust(p, 2, 1); }, (e) => { if (e !== b) k.hit(e, 12, { up: 10, kb: 4 }); }); });
       }],
-      ['colossus', 'Atlas Grip', 'crown', 'Nothing loose is too heavy. Each throw also rips a mass of the street and nearby facades loose and hurls it alongside.', (k) => {
+      ['colossus', 'Atlas Grip', 'crown', 'Nothing loose is too heavy. Each throw also rips a mass of the street loose and hurls it alongside.', (k) => {
         k.stats((s) => { s.maxLiftMass = Math.max(s.maxLiftMass, 1e7); s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 1e6); s.grabRange = Math.max(s.grabRange, 90); });
         const t = trig(k, 3);
         k.onThrow(() => {
@@ -384,7 +384,7 @@ export const telekinesis = tree({
         k.onMove('melee', () => { const f = k.foes(k.pos, 60).find((e) => (e.tags.has('flying') || e.position.y - k.ctx.world.groundHeight(e.position.x, e.position.z) > 4) && k.movable(e, 6000)); if (!f || !t()) return; const g = k.grip(f); k.hit(f, 8, { tags: ['antiAir'] }); k.slamDown(g, 20, (p) => crash(k, p, 4), 4); });
       }],
       ['bulldoze', 'Bulldoze', 'grid', 'Repulse keeps going down the street as a rolling front that rips up pavement and flattens what it meets.', null],
-      ['cataclysm', 'Open Hand', 'crown', 'Every third time you use Repulse or a finisher, you sweep one enormous push across the whole block, levelling walls in its path.', (k) => {
+      ['cataclysm', 'Open Hand', 'crown', 'Every third time you use Repulse or a finisher, you sweep one enormous push across the whole block, blasting holes in the walls in its path.', (k) => {
         let n = 0; const t = trig(k, 6);
         const go = () => { if (!t()) return false; const d = k.fwd(); front(k, k.chest(), d, 60, 22, 0.7); k.fx.shake(0.9, 1);
           wave(k, k.pos, d, 70, 16, 70, (p) => { k.smash(p, 16, 70, d); k.fx.dust(p, 12, 6); k.fx.debris(p, 10, 14, 0.5, { radius: 10, dir: d }); k.shoveProps(p.clone().addScaledVector(d, -6), 16, 40, 14, 1e6, 8); }, (e) => k.hit(e, 50, { kb: d.clone().multiplyScalar(40), up: 14 }), 8); return true; };
@@ -456,18 +456,18 @@ export const telekinesis = tree({
       ['constrict', 'Constrict', 'fist', 'You squeeze suspended enemies, damaging them and leaving them vulnerable.', null],
       ['trigger', 'Hand Cannon', 'missile', 'Attacking during Debris Storm fires one orbiting object at your target immediately.', null],
       ['abduct', 'Abduction', 'up', 'Debris Storm widens, grinds through walls and sweeps nearby enemies into the ring to be thrown with the rest.', null],
-      ['topple', 'Topple', 'wall', 'Finishers near a building wrench its face down onto the enemies below.', (k) => {
+      ['topple', 'Wall Slam', 'wall', 'Finishers near a building rip up the pavement at its foot and hurl it through the enemies below.', (k) => {
         const t = trig(k, 4);
         k.onMove('finisher', (e) => {
           const c = (e.targets[0] ?? k.nearest(k.pos, 30)[0])?.position.clone() ?? k.ground(k.aimAt(30));
           for (let i = 0; i < 8; i++) { const w = k.ctx.world.raycast(c.clone().add(V(0, 8, 0)), ringDir(i * 0.785), 30); if (!w || w.normal.y > 0.6) continue; if (!t()) return;
             k.smash(w.point, 6, 40); k.fx.billow(w.point, 4, 2);
-            for (let j = 0; j < 4; j++) { const q = k.spawnProp('rubble', w.point.clone().addScaledVector(w.normal, 2).add(V(rand(-2, 2), j, rand(-2, 2))), 2); if (q) k.grip(q).hurl(c.clone().add(V(rand(-2, 2), 0, rand(-2, 2))), 35, 14, { radius: 5, onHit: (p) => crash(k, p, 4) }); }
+            for (let j = 0; j < 4; j++) { const q = k.spawnProp('rubble', k.ground(w.point.clone().addScaledVector(w.normal, 3).add(V(rand(-2, 2), 0, rand(-2, 2)))).add(V(0, 1 + j, 0)), 2); if (q) k.grip(q).hurl(c.clone().add(V(rand(-2, 2), 0, rand(-2, 2))), 35, 14, { radius: 5, onHit: (p) => crash(k, p, 4) }); }
             return; }
         });
       }],
       ['upheave', 'Upheaval', 'up', 'New ultimate: Upheaval. Tear up an intersection and bring it down.', upheaval],
-      ['skyline', 'Skyline Breaker', 'crown', 'Upheaval rips whole sections from the surrounding towers, packs everything into one mass overhead and drops it as a single blow.', null],
+      ['skyline', 'Bedrock Breaker', 'crown', 'Upheaval rips far more and far heavier masses out of the ground, packs everything into one mass overhead and drops it as a single blow.', null],
     ] },
   ],
   preview(fx, _at, s) {

@@ -63,6 +63,8 @@ class Missions implements MissionSystem, Env {
     this.off.push(
       ev.on('entity:killed', ({ target, info }) => this.onKilled(target, info?.source)),
       ev.on('world:destroyed', (e) => { if (this.running && ctx.game.state.phase === 'playing') this.city(e.kind === 'building' ? (e.byPlayer ? -0.0015 : -0.003) : e.kind === 'vehicle' || e.kind === 'buildingPart' ? -0.0002 : 0); }),
+      // A heavily damaged building that stays standing costs the city what a collapse would.
+      ev.onAny('building:damaged', (e) => { if (e?.heavy && this.running && ctx.game.state.phase === 'playing') this.city(e.byPlayer ? -0.0015 : -0.003); }),
       ev.on('player:died', () => this.onDeath()),
       ev.on('entity:damaged', ({ target, info }) => { if (info?.source === ctx.player) for (const a of this.debug.activities()) a.onHurt(target); }),
       ev.on('level:up', () => { if (this.running && this.gated) this.planMain(); }),

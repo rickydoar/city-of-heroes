@@ -287,7 +287,7 @@ class Rampage extends Activity {
     if (dist2(b.position, to) < 8) this.leg++;
     this.wreck = Math.min(1, this.wreck + dt / ((engaged ? 400 : 110) * (1 + this.level / 100)));
     this.env.meter('District damage', this.wreck, `${Math.round(this.wreck * 100)}%`, '#ff7a50');
-    if (this.wreck >= 1) return this.lose('The rampage levelled the district.');
+    if (this.wreck >= 1) return this.lose('The rampage wrecked the district.');
     if ((this.smashT -= dt) <= 0) {
       this.smashT = rand(3, 5);
       const p = b.position.clone();

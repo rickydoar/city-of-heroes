@@ -484,7 +484,7 @@ const T = tree([
       boom(k, k.chest(), 9, 30, { kb: 25, up: 8, stun: 2, tags: ['aoe', 'proc'] });
       k.own(() => k.fx.shell('shield', { p: k.chest(), c: E.mid, c2: E.deep, s: 1.6, dur: 8, t: 0, follow: () => k.chest() }));
     })]],
-    [['novaN', 'Nova', 'Unlocks Nova: gather all your energy and release it in a blast that levels the block around you.', (k) => k.proc('novaN'), { grants: 'energy.nova' }]],
+    [['novaN', 'Nova', 'Unlocks Nova: gather all your energy and release it in a blast that devastates the block around you.', (k) => k.proc('novaN'), { grants: 'energy.nova' }]],
     [['supernova', 'Supernova', 'Nova lifts you into the air, sends out three widening shockwaves and leaves you overcharged.', null, { capstone: true }]],
   ]),
 ], {

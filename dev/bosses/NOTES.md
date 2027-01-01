@@ -47,5 +47,5 @@ No extra runtime dependencies. Optional contract additions worth having: `Monste
 ## Known gaps
 - Balance was measured against the lightning and radiation pack only.
 - Feet have no per-leg IK; bodies tilt to follow slopes.
-- Bosses below level 40 are blocked by buildings until destruction removes them.
+- Bosses below level 40 are blocked by buildings. Larger bosses move through buildings, which stay standing unless `?collapse` is on.
 - Poison and bleed on the player are ticked by this module, since the engine does not tick them.

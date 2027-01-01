@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import type { DamageType, Quality, SurfaceKind } from '@/contracts';
 
+/**
+ * Master switch for structural failure: building collapses, corners, roof sections and overhangs
+ * breaking off, and landmark sections falling. Off, buildings only take holes and surface damage.
+ * `?collapse` turns it on for one session. Bridge collapses ignore it.
+ */
+export const BUILDING_COLLAPSE = false;
+export const collapseEnabled = (params?: URLSearchParams) => (params?.has?.('collapse') ? params.get('collapse') !== '0' : BUILDING_COLLAPSE);
+
 export interface Budget {
   dust: number; fire: number; sparks: number; chunks: number; shards: number;
   decals: number; buildings: number; pieces: number; fires: number; lights: number;

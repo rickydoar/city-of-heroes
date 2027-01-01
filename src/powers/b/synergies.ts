@@ -147,7 +147,7 @@ export const synergies: SynergyDef[] = [
     k.rt.onDispose(() => { tr.alive = false; k.ctx.render?.fx.speedLines(0); });
   } } }),
 
-  synergy('cosmicCollapse', 'Cosmic Collapse', ['telekinesis', 'gravity', 'energy'], 'star', 'Tear up everything around the target, crush it inside a black hole, overcharge the core with energy and let the whole mass go supernova.', COSMIC, 'energy', { pts: 10, act: { cd: 90, cost: 80, anim: 'powerUp', cast(k) {
+  synergy('cosmicCollapse', 'Cosmic Collapse', ['telekinesis', 'gravity', 'energy'], 'star', 'Tear up the street around the target, crush it inside a black hole, overcharge the core with energy and let the whole mass go supernova.', COSMIC, 'energy', { pts: 10, act: { cd: 90, cost: 80, anim: 'powerUp', cast(k) {
     const fx = k.fx, g = k.aimGround(90, 25), c = g.clone().add(V(0, 24, 0)), dur = 7, R = 55;
     k.play('powerUp', 2); fx.screen?.slowMo(0.3, 0.8); k.dim(dur + 0.5); fx.sound('charge', c, 1, 0.3);
     const bh = own(k, blackHole(fx, c, COSMIC, 3, dur, { inflow: 40 }));

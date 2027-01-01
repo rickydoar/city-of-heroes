@@ -32,7 +32,7 @@ Traffic, parked cars, street props and pedestrians are built from `ctx.world.roa
 - `city.density` scales traffic and crowds (0-2). `city.clear` removes traffic, people, props and fires in a radius.
 - Extras on `ctx.city`: `cheer(point, radius)`, `fx` (the effects service), `debug`.
 - Destroyed street furniture returns after 60 s when the player is over 90 m away.
-- Building collapse and rubble are left to `src/destruction`. Only when `world.buildings` is absent does this module add collapse dust and rubble on `world:destroyed`.
+- Building damage and rubble are left to `src/destruction`. A collapsed or heavily damaged building (`building:damaged` with `collapsed` or `heavy`) alarms the neighbourhood. Only when `world.buildings` is absent does this module add collapse dust and rubble on `world:destroyed`.
 
 ## Player collision
 `city.collide(pos, radius): boolean` has the same shape as `nature.collide`. It moves `pos` horizontally out of vehicles and large solid props and returns true when it did. Chain it in `src/main.ts`:

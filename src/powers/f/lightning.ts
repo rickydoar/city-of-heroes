@@ -349,7 +349,7 @@ const ARC: Tal[] = [
       explosion(k.fx, c, 2.5, pal(k), e.position.y);
       k.near(c, 20, 4).forEach((n, i) => k.after(0.05 + i * 0.06, () => zap(k, n, 12, c, 1)));
     }) },
-  { id: 'judgement', name: 'Gigavolt', tier: 6, cap: true, req: ['overload', 'aftershock'], desc: 'Every fifth bolt draws a massive lightning strike onto the same spot. A fully charged Lance draws an even larger one that can level a building.',
+  { id: 'judgement', name: 'Gigavolt', tier: 6, cap: true, req: ['overload', 'aftershock'], desc: 'Every fifth bolt draws a massive lightning strike onto the same spot. A fully charged Lance draws an even larger one that can blast a huge hole in a building.',
     on: (k) => {
       k.hook('bolt', (p: Vec3) => { if (k.s.shots % 5 === 0) { k.log('judgement'); strike(k, k.ground(p), 3.5, 45, { destr: 45 }); k.fx.shake(0.6, 0.5); k.fx.sfx?.flash(pal(k).hot, 0.3, 0.3); } });
       k.hook('lance', (_a: Vec3, _b: Vec3, hits: Entity[], c: number) => { if (c < 0.9) return; k.log('judgement'); const g = k.ground(hits[0]?.position ?? k.aimGround(80)); k.after(0.4, () => { strike(k, g, 5, 70, { destr: 70, height: 120 }); k.fx.shake(0.9, 0.8); }); });
@@ -566,11 +566,11 @@ function preview(ctx: GameContext, at: Vec3) {
 
 export const lightning: PowerDef = {
   id: 'lightning', name: 'Electrical Blast', tagline: 'Become the storm.',
-  description: 'Hurl chaining lightning, ride bolts across the skyline and turn the city itself, its bay, cars and cable car rails, into a conductor. Masters call down thunderstorms that flatten blocks.',
+  description: 'Hurl chaining lightning, ride bolts across the skyline and turn the city itself, its bay, cars and cable car rails, into a conductor. Masters call down thunderstorms that batter whole blocks.',
   color: '#3d8bff', color2: '#b48cff', damageType: 'electric', icon: icon(I.bolt),
   branches: [
     { id: 'arc', name: 'Arc', description: 'Chaining, forking and piercing bolts.' },
-    { id: 'storm', name: 'Tempest', description: 'Ball lightning and city-levelling storms.' },
+    { id: 'storm', name: 'Tempest', description: 'Ball lightning and city-shaking storms.' },
     { id: 'grid', name: 'Conduction', description: 'Weaponize water, metal and the power grid.' },
     { id: 'body', name: 'Dynamo', description: 'Electrified melee, movement and defense.' },
   ],

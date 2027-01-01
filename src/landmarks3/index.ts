@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext, GameModule, ImpactInfo, Landmark, LandmarkSystem, RayHit, Vec3 } from '@/contracts';
+import { collapseEnabled } from '@/destruction/config';
 import { Builder, rng, inPoly, type ChunkDef, type LightDef, type P2 } from './builder';
 import { ColliderSet, type Col } from './collision';
 import { DamageState, MAX_HITS, loadShared, makeDepthMaterial, makeMaterial, type Shared } from './materials';
@@ -199,10 +200,11 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
     const u = s.dmg!.u; u.uHitN.value = s.hits.length;
     s.hits.forEach((h, i) => { u.uHits.value[i].set(h.p.x, h.p.y, h.p.z, h.r); u.uHitK.value[i].set(h.hole, h.scorch, h.frost, 0); });
   }
+  const canCollapse = collapseEnabled(ctx.params);
   function addHit(s: Site, p: THREE.Vector3, r: number, hole: number, scorch: number, frost: number) {
     const near = s.hits.find((h) => h.p.distanceTo(p) < Math.max(h.r, r) * 0.6);
     if (near) {
-      near.r = Math.min(Math.max(near.r, r) * 1.1, 30); near.hole = Math.min(Math.max(near.hole, hole) + hole * 0.25, 14);
+      near.r = Math.min(Math.max(near.r, r) * 1.1, 30); near.hole = Math.min(Math.max(near.hole, hole) + hole * 0.25, canCollapse ? 14 : 7);
       near.scorch = Math.max(near.scorch, scorch); near.frost = Math.max(near.frost, frost);
     } else {
       if (s.hits.length >= MAX_HITS) { let k = 0; s.hits.forEach((h, i) => { if (h.r + h.hole < s.hits[k].r + s.hits[k].hole) k = i; }); s.hits.splice(k, 1); }
@@ -301,7 +303,7 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
       const pw = i.power * (s.def.fragility ?? 1);
       const hot = i.type === 'fire' || i.type === 'energy' || i.type === 'electric' || i.type === 'radiation' || i.type === 'shadow';
       const scorchR = Math.min(25, Math.max(1.2, R * 0.8 + i.power * 0.06));
-      const hole = i.power >= 12 ? Math.min(10, 0.6 + i.power * 0.07 + R * 0.15) : 0;
+      const hole = i.power >= 12 ? Math.min(canCollapse ? 10 : 5, 0.6 + i.power * 0.07 + R * 0.15) : 0;
       if (i.power >= 3) addHit(s, _p, Math.max(scorchR, hole * 1.8), hole, i.type === 'cold' ? 0 : hot ? 1 : 0.55, i.type === 'cold' ? 1 : 0);
       let first: Chunk | undefined;
       for (const [id, d] of best) {
@@ -310,6 +312,7 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
         const fall = 1 - 0.5 * Math.min(1, d / R);
         // power 40 fells a house (~80 hp), 90 brings down a tower section (~600 hp)
         c.hp -= 90 * Math.pow(pw / 40, 2.4) * fall;
+        if (!canCollapse) c.hp = Math.max(c.hp, c.def.hp * 0.01);
         if (c.hp <= 0) collapse(s, c, i.dir, !!i.byPlayer); else writeChunk(s, c);
       }
       if (i.power >= 5) ctx.destruction?.debris?.(i.point, first?.def.surface ?? 'concrete', Math.min(40, 4 + i.power * 0.5), 6 + i.power * 0.25, i.dir);

@@ -11,10 +11,11 @@ Open `http://localhost:5173` and choose **New game**. `npm run build` makes a pr
 
 ## What's in it
 
-- San Francisco built from real map data, with fifteen landmarks including the Golden Gate and Bay bridges, traffic, pedestrians, trees and destructible buildings.
+- San Francisco built from real map data, with fifteen landmarks including the Golden Gate and Bay bridges, traffic, pedestrians, trees and damageable buildings.
 - An origin sequence and a six-chapter story, plus side challenges and city emergencies.
 - Twelve powers with talent trees and synergies between them.
 - Sixteen monster kinds and six multi-phase bosses, from level 1 to 60.
+- Attacks punch holes in buildings and leave cracks, broken glass, scorch, fire, rubble and craters. Buildings stay standing; bridges can collapse.
 
 ## Controls
 
@@ -29,6 +30,7 @@ WASD move, mouse look, Shift sprint, Space jump (double-tap to fly with Flight),
 | `?level=10&powers=strength&chapter=1&boss` | Start at the first boss |
 | `?quality=low` | Pick `low`, `medium`, `high` or `ultra` |
 | `?time=midday` | Set the time of day |
+| `?collapse` | Let buildings and landmarks collapse (off by default, see `BUILDING_COLLAPSE` in `src/destruction/config.ts`) |
 
 More flags are in [src/core/NOTES.md](src/core/NOTES.md), [dev/game/NOTES.md](dev/game/NOTES.md) and [dev/missions/NOTES.md](dev/missions/NOTES.md). Each module documents itself in `dev/<module>/NOTES.md`, and the shared contract is [src/contracts/index.ts](src/contracts/index.ts).
 

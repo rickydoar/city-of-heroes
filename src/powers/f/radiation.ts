@@ -250,7 +250,7 @@ const abilities = [
     },
     end: (k) => stopBeam(k) }),
   ab({ id: 'atomicBlast', name: 'Atomic Blast', icon: I_NUKE, cd: 60, cost: 60, range: 80, slot: 'slot4', anim: 'castUp',
-    desc: 'Build your radiation to criticality and fire it at the target, where it detonates in a nuclear blast. The blast levels the area, blinds survivors and leaves lasting fallout.',
+    desc: 'Build your radiation to criticality and fire it at the target, where it detonates in a nuclear blast. The blast devastates the area, blinds survivors and leaves lasting fallout.',
     cast: (k) => {
       const g = k.aimGround(80), r = k.L(18, 32);
       chargeUp(k.fx, () => up(k.pos, 2.6), k.L(2, 4), 0.8);
