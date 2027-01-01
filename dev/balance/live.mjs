@@ -1,5 +1,5 @@
 // Plays scripted checks in the full game (real city, HUD and missions) and prints what happened.
-// Usage: node dev/balance/live.mjs [freeze|opening|pack|all] [--powers a,b] [--seeds 1] [--root dir] [--shot file.png]
+// Usage: node dev/balance/live.mjs [freeze|opening|pack|unlocks|all] [--powers a,b] [--seeds 1] [--root dir] [--shot file.png] (for unlocks, --shot is a path prefix)
 import { cpSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { launch, ROOT, serve } from './browser.mjs';
@@ -16,6 +16,18 @@ const say = (s) => console.log(s);
 try {
   await b.open(`${server.url}/?manual&fixedres&freeze&nolock&ambient=0&events=0&quality=low&seed=7&skipintro&offer=ice`);
   await b.ev(`import('/dev/balance/live.ts').then((m) => { window.__live = m; })`);
+  if (which === 'unlocks') {
+    say('Leveling a hero who starts with one power');
+    await b.ev('__live.unlockStart()');
+    for (const level of [9, 10, 19, 20]) {
+      const r = await b.ev(`__live.levelTo(${level})`);
+      say(r.line);
+      if (!r.offered) continue;
+      if (shot) { await b.ev('__game.draw()'); await new Promise((ok) => setTimeout(ok, 1500)); await b.ev('__game.draw()'); const s = await b.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${shot}-${r.level}.png`, Buffer.from(s.result.data, 'base64')); }
+      for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13 });
+      say(await b.ev('__live.unlockChosen()'));
+    }
+  }
   if (which === 'freeze' || which === 'all') {
     for (const l of await b.ev('__live.freeze()')) say(l);
     if (shot) { await b.ev('__game.draw()'); const r = await b.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(shot, Buffer.from(r.result.data, 'base64')); }

@@ -41,7 +41,7 @@ export const CHAPTERS: Chapter[] = [
       brief: [['reyes', "{boss}. Used to be a scrawny coyote stealing sandwiches off the piers. Now it's four meters of muscle."]],
       engage: [['okafor', "It hunts with its pack. Don't let them surround you!"]],
       half: [['reyes', "It's bleeding! Keep the pressure on!"]],
-      done: [['reyes', 'The waterfront is ours again.'], ['okafor', 'I found a Halcyon tracking tag in its hide. They knew this could happen.']] },
+      done: [['reyes', 'The waterfront is ours again.'], ['okafor', 'I found a Halcyon tracking tag in its hide. They knew this could happen.'], ['okafor', 'Your readings are splitting in two. Whatever is in your blood is still changing.']] },
   },
   {
     title: 'Patient Record', summary: 'Halcyon Dynamics has gone dark, and a parasitic growth is spreading through SoMa from one of its clinics.',
@@ -62,7 +62,7 @@ export const CHAPTERS: Chapter[] = [
     boss: { kind: 'boss.20', level: 20, name: 'The Gemini', at: P('Yerba Buena Gardens', 37.7850, -122.4025, 'soma|south of market'), radius: 110, family: 'parasite',
       brief: [['okafor', '{boss} has surfaced in Yerba Buena Gardens. Two people, fused by the parasite.']],
       engage: [['okafor', "There's nothing left to separate. Watch for the bile!"]],
-      half: [['voss', 'Do you feel it too? The second gift waking up in you? We are the same experiment.']],
+      half: [['voss', 'Do you feel it too? Another gift waking up in you? We are the same experiment.']],
       done: [['okafor', "It's over for them. I'm sorry it had to be this way."], ['june', 'I dug up a Halcyon ship manifest. The Meridian was dredging the ocean floor for months.']] },
   },
   {

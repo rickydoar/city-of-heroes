@@ -1,4 +1,4 @@
-import { powerScale, TREE_COST } from '@/contracts';
+import { powerScale, SYNERGY_POINTS, TREE_COST, TRIAD_POINTS } from '@/contracts';
 import type {
   AbilityDef, GameContext, GameModule, LocomotionParams, PowerDef, PowerId, PowerPack, PowerRuntime, PowerSystem,
   SlotId, SlotState, SynergyDef, TalentNode,
@@ -8,7 +8,8 @@ import { freePerk, measure, nodeEnhancement, type EnhanceKind, type Measured, ty
 import { clamp, safe } from './util';
 
 export const MAX_POWERS = 3;
-export const synergyReq = (s: SynergyDef) => s.requiresPoints ?? 5;
+/** Powers arrive early, so synergies open sooner than the packs authored them. */
+export const synergyReq = (s: SynergyDef) => { const cap = s.powers.length > 2 ? TRIAD_POINTS : SYNERGY_POINTS; return Math.min(s.requiresPoints ?? cap, cap); };
 
 interface Task { fn: (dt: number, t: number) => boolean | void; t: number; dead: boolean }
 interface Runtime extends PowerRuntime { tasks: Task[]; cleanups: (() => void)[]; disposed: boolean; key: string }

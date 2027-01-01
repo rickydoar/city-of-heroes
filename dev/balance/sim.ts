@@ -8,6 +8,7 @@ import { ACT_XP, createActivity, type ActKind, type Activity } from '@/missions/
 import { CHAPTERS } from '@/missions/story';
 import * as progression from '@/game/progression';
 import { killReward, killsPerLevel, xpToNext } from '@/game/progression';
+import { synergyReq } from '@/game/powers';
 import { Bot } from './bot';
 import { barFor, isBasic, campaignBuild, evenBuild, ranksFor, soloBuild, type Build } from './builds';
 
@@ -21,6 +22,8 @@ const GROUND = 5;
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // Nothing is drawn, so drop pending buffer uploads and age lights the way a drawn frame would.
 for (const C of [THREE.BufferAttribute, THREE.InterleavedBuffer] as any[]) C.prototype.addUpdateRange = function () {};
+// Sky reflections are rebaked on the GPU whenever the weather shifts, which stalls long runs.
+if (g.render.envRT) { g.render.envCam.update = () => {}; g.render.pmrem.fromCubemap = () => g.render.envRT; }
 const step = (n = 1) => { g.step(n, DT, false); g.render.lights?.update?.(DT * n, ctx.camera.position, 1); };
 
 export interface Job {
@@ -85,7 +88,7 @@ export async function init() {
   for (let i = 0; m && !m.loaded && i < 300; i++) await new Promise((r) => setTimeout(r, 100));
   const talents: Record<string, any[]> = {};
   for (const d of pw.defs.values()) talents[d.id] = d.talents.map((n: any) => ({ id: n.id, name: n.name, req: n.requires ?? [], pts: n.requiresPoints ?? 0, grants: n.grants }));
-  return { talents, powers: [...pw.defs.keys()], synergies: pw.synergies.map((s: any) => ({ id: s.id, name: s.name, powers: s.powers, req: s.requiresPoints ?? 5, active: !!s.ability })) };
+  return { talents, powers: [...pw.defs.keys()], synergies: pw.synergies.map((s: any) => ({ id: s.id, name: s.name, powers: s.powers, req: synergyReq(s), active: !!s.ability })) };
 }
 
 function clearArena() {

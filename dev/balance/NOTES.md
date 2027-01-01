@@ -13,6 +13,6 @@ node dev/balance/live.mjs all                            # scripted checks in th
 
 Suites: `targets` (late-game fight lengths against the ranges in `report.mjs`), `opening`, `pack` (roaming pack, cooldowns ready), `growth` (the same four monsters at each level), `hits` (basic attacks to kill one monster), `talents`, `group` (cooldowns partly spent), `elite`, `boss`, `dummy`, `synergy`, `freeze`, `pace`, `all`.
 
-Options: `--powers`, `--levels`, `--bosses`, `--seeds`, `--bossSeeds`, `--workers`, `--build solo|campaign`, `--out`, `--root`, `--job '<json>'`, `--timeout`.
+Options: `--powers`, `--levels`, `--bosses`, `--seeds`, `--bossSeeds`, `--workers`, `--build solo|campaign` (packs and bosses default to campaign), `--out`, `--root`, `--job '<json>'`, `--timeout`.
 
-Results go to `dev/balance/out/`. Tables show seconds / damage taken as % of max health / deaths. Fights happen on open flat ground with a few street props; `live.mjs` uses the real city. Builds are in `builds.ts`.
+Results go to `dev/balance/out/`. Tables show seconds / damage taken as % of max health / deaths. Fights happen on open flat ground with a few street props; `live.mjs` uses the real city; `node dev/balance/live.mjs unlocks` checks when new powers are offered. Builds are in `builds.ts`.

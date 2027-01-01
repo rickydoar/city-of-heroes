@@ -19,6 +19,8 @@ Create them in that order and assign `ctx.powers` and `ctx.game` before `createU
 
 ## Progression
 
+- Powers are picked at the levels in `POWER_PICK_LEVELS` (1, 10, 20). Owed picks are recomputed from the level on load, so older saves receive any they are missing.
+- Synergies need at most `SYNERGY_POINTS` (3) in each tree, or `TRIAD_POINTS` (6) for three-power synergies.
 - `xpToNext(L) = 100 + 45(L-1) + 6(L-1)^2`: 100 at level 1, about 3,100 at 20, about 11,000 at 40.
 - An on-level basic kill is worth `xpToNext / (6 + 0.34(L-1))`. `MonsterInfo.xp` is used as a relative weight against the median of its tier (0.5x to 3x). Elites give 3x, bosses 15x. Entities tagged `summon`, `summoned`, `noxp`, `noXp` or `structure` give none.
 - Missions must call `game.addXp` themselves. `challenge:completed` only displays its `xp`.

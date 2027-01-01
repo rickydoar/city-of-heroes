@@ -12,7 +12,7 @@ export const ROSTER: BossDef[] = [
     kind: 'boss.10', name: 'Mangy', title: 'the Embarcadero Mauler', level: 10, tier: 1, model: 'b10', mutation: 'Canid hyper-muscularity',
     habitat: 'Rincon Park and the Embarcadero promenade',
     description: 'An urban coyote whose muscle and bone grew out of control, leaving a patchy, scarred hide over a four-metre predator. Mangy runs down anything that flees, drags low fliers out of the air and calls in its pack. Fire and cold hurt it; blunt force barely slows it.',
-    hp: 3200, might: 0.95, radius: 1.8, speed: 11, turn: 5, mass: 1800, xp: 1500, el: 'blood', color: 0xff4020, wreck: 14,
+    hp: 3600, might: 1, radius: 1.8, speed: 11, turn: 5, mass: 1800, xp: 1500, el: 'blood', color: 0xff4020, wreck: 14,
     resist: { physical: 0.75, kinetic: 0.8, fire: 1.5, cold: 1.3, shadow: 0.8 }, tags: ['beast', 'fast'], kin: /mammal|beast|hound|wolf|coyote|dog|canine/i,
     phases: [
       { at: 1, name: 'Prowling', text: '' },
@@ -35,7 +35,7 @@ export const ROSTER: BossDef[] = [
     kind: 'boss.20', name: 'The Gemini', title: 'Two Souls, One Flesh', level: 20, tier: 2, model: 'b20', mutation: 'Parasitic fusion',
     habitat: 'Yerba Buena Gardens, SoMa',
     description: 'Two strangers fused mid-argument into a single towering body that still fights itself. The dominant twin smashes with chained fists while the parasite on its back spits bile. Its soft tissue gives way to blows and flame, but it soaks up radiation and force.',
-    hp: 7200, might: 0.7, radius: 3, speed: 9, turn: 3, mass: 30000, xp: 4000, el: 'acid', color: 0xffb020, wreck: 28,
+    hp: 7600, might: 0.7, radius: 3, speed: 9, turn: 3, mass: 30000, xp: 4000, el: 'acid', color: 0xffb020, wreck: 28,
     resist: { physical: 1.25, fire: 1.4, radiation: 0.6, force: 0.75, electric: 1.2, shadow: 0.8 }, tags: ['brute', 'parasite'], kin: /parasit|host|flesh|leech|husk/i,
     phases: [
       { at: 1, name: 'The Elder Twin', text: '' },
@@ -59,7 +59,7 @@ export const ROSTER: BossDef[] = [
     kind: 'boss.30', name: 'The Broodmother', title: 'Queen of the Muni Tunnels', level: 30, tier: 3, model: 'b30', mutation: 'Arachnid gigantism',
     habitat: 'Civic Center Plaza',
     description: 'A cellar spider swollen to the width of a city street, nesting in the Muni tunnels. She webs fliers out of the air, tunnels beneath distant prey and floods the plaza with hatchlings. Her chitin turns aside blows; fire and crushing force crack it.',
-    hp: 11500, might: 0.85, radius: 6, speed: 14, turn: 3.5, mass: 60000, xp: 8000, el: 'web', color: 0xffc040, wreck: 35,
+    hp: 11500, might: 0.65, radius: 6, speed: 14, turn: 3.5, mass: 60000, xp: 8000, el: 'web', color: 0xffc040, wreck: 35,
     resist: { physical: 0.7, fire: 1.6, force: 1.3, kinetic: 1.2, shadow: 0.65, cold: 0.8 }, tags: ['arachnid', 'insect', 'ranged'], kin: /arach|spider|insect|scorpion|beetle/i,
     phases: [
       { at: 1, name: 'Hunting Web', text: '' },
@@ -84,7 +84,7 @@ export const ROSTER: BossDef[] = [
     kind: 'boss.40', name: 'Old Ironside', title: 'the Giant of the Farallones', level: 40, tier: 4, model: 'b40', mutation: 'Cephalopod gigantism',
     habitat: 'Aquatic Park',
     description: 'A giant Pacific octopus grown thirty metres tall, its mantle crusted with barnacles and old harpoons. It hauls itself ashore, crushes piers under its arms, reels in prey and blinds fliers with ink. Its waterlogged body conducts electricity and resists fire.',
-    hp: 15500, might: 0.8, radius: 10, speed: 9, turn: 1.8, mass: 900000, xp: 14000, el: 'water', color: 0x40c8ff, wreck: 55, trample: true,
+    hp: 15500, might: 0.6, radius: 10, speed: 9, turn: 1.8, mass: 900000, xp: 14000, el: 'water', color: 0x40c8ff, wreck: 55, trample: true,
     resist: { fire: 0.6, electric: 1.5, cold: 1.3, physical: 0.8, force: 0.8, energy: 1.1 }, tags: ['aquatic', 'marine'], kin: /abyss|crust|crab|marine|aqua|squid|octo|isopod/i,
     phases: [
       { at: 1, name: 'High Tide', text: '' },
@@ -110,7 +110,7 @@ export const ROSTER: BossDef[] = [
     kind: 'boss.50', name: 'Chimera 9', title: 'callsign Ashwing', level: 50, tier: 5, model: 'b50', mutation: 'Engineered reptile-bat chimera',
     habitat: 'Twin Peaks summit',
     description: 'A monitor lizard and fruit bat hybrid that escaped the Halcyon chimera program, still wearing its tracking collar. Bacteria in a second stomach ferment methane, which it sprays and ignites with a spark organ like a bombardier beetle. It roosts on Twin Peaks and hunts fliers. Cold stiffens it and fire does little. Wreck a wing joint to ground it.',
-    hp: 16500, might: 0.75, radius: 11, speed: 16, turn: 2, mass: 2500000, xp: 22000, el: 'fire', color: 0xff6a18, wreck: 70, trample: true, flies: true,
+    hp: 16500, might: 0.68, radius: 11, speed: 16, turn: 2, mass: 2500000, xp: 22000, el: 'fire', color: 0xff6a18, wreck: 70, trample: true, flies: true,
     resist: { fire: 0.55, cold: 1.5, physical: 0.75, energy: 1.25, electric: 1.1, kinetic: 0.9 }, tags: ['chimera', 'reptile'], kin: /reptil|lizard|raptor|avian|ptero/i,
     phases: [
       { at: 1, name: 'Territorial Display', text: '' },
@@ -140,7 +140,7 @@ export const ROSTER: BossDef[] = [
     kind: 'boss.60', name: 'Progenitor', title: 'Specimen Zero, Source of the Outbreak', level: 60, tier: 6, model: 'b60', mutation: 'Primordial mutagen (origin)',
     habitat: 'Crissy Field',
     description: 'The primordial organism the R/V Meridian dredged from the Pacific floor. Every mutation in the city descends from its blood, which fueled the Lantern reactor that ruptured. Freed and grown to the height of a skyscraper, Progenitor vents the same gamma fire that started it all. It absorbs radiation; cold and focused force disrupt its unstable cells.',
-    hp: 23000, might: 0.9, radius: 18, speed: 18, turn: 1.5, mass: 40000000, xp: 50000, el: 'gamma', color: 0x70ff40, wreck: 90, trample: true,
+    hp: 23000, might: 0.78, radius: 18, speed: 18, turn: 1.5, mass: 40000000, xp: 50000, el: 'gamma', color: 0x70ff40, wreck: 90, trample: true,
     resist: { radiation: 0.5, cold: 1.4, force: 1.35, shadow: 1.25, physical: 0.7, fire: 0.8, energy: 0.8 }, tags: ['kaiju', 'reptile', 'origin'],
     phases: [
       { at: 1, name: 'Awakening', text: '' },

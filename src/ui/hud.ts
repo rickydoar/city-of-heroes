@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MAX_LEVEL, type DamageType, type Entity, type Objective, type SlotId, type Vec3 } from '@/contracts';
+import { MAX_LEVEL, POWER_PICK_LEVELS, type DamageType, type Entity, type Objective, type SlotId, type Vec3 } from '@/contracts';
 import { clamp } from '@/game/util';
 import { cap, DMG_COLOR, dmgChip, esc, fmtDist, fmtNum, fmtTime, h, html, KIND_CSS, retrigger, text, $, type UI } from './dom';
 import { icon } from './icons';
@@ -94,7 +94,7 @@ export class Hud {
     ev.on('entity:damaged', (e) => this.onDamage(e.target, e.dealt, e.effectiveness, e.info));
     ev.on('xp:gained', (e) => this.feed(`<b>+${fmtNum(e.amount)} XP</b> ${esc(e.reason)}`, 'xp'));
     ev.on('level:up', (e) => {
-      const pickAt = e.level === 20 || e.level === 40;
+      const pickAt = e.level > 1 && (POWER_PICK_LEVELS as readonly number[]).includes(e.level);
       this.banner(`<small>Level up</small><h1>${e.level}</h1><p>+1 Talent Point${pickAt ? ' · A new power awakens' : ''}</p>`, 'levelup', 3.2, true);
     });
     ev.on('notify', (e) => { if (e.kind === 'boss') this.banner(`<h2>${esc(e.text)}</h2>`, 'bossn', 3); else this.toast(e.text, e.kind ?? 'info'); });
