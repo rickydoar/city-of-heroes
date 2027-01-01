@@ -49,7 +49,7 @@ Consumed:
 - `ground:cut { id, x, z, r, scorch?, duration }`, see below.
 - `destruction:reset`, `destruction:rebuild { id? }`, `destruction:collapse { id, mode?, type?, dir? }` (ignored unless collapse is on).
 - `destruction:ignite { point, normal?, size?, duration? }`, `destruction:extinguish { point, radius? }`.
-- `destruction:calm { point, radius, duration?, dust?, fire?, debris?, slabs?, id? }` thins destruction visuals around a large power effect (`src/core/calm.ts`). Shares are fractions kept, defaulting to 0.25 dust, 0.35 fire, 0.5 debris and 0.3 slabs over 6 s. Emit it before the damage. Damage, holes, collision and sound are unchanged.
+- `destruction:calm { point, radius, duration?, dust?, fire?, debris?, slabs?, depth?, id? }` thins destruction visuals around a large power effect (`src/core/calm.ts`). Shares are fractions kept, defaulting to 0.25 dust, 0.35 fire, 0.5 debris and 0.3 slabs over 6 s. Emit it before the damage. Damage, holes and sound are unchanged. Collision changes only when `depth` caps how deep new craters dig.
 
 ## Ground cuts
 This module owns `world.setGroundCuts`. Other modules emit `ground:cut`; `r: 0` removes the cut. Cuts from other modules take priority (up to 16 of the 24 slots), and cuts without a duration expire after 600 s.

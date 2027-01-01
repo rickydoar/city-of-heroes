@@ -669,7 +669,7 @@ export interface BuildingAccess {
 export interface WorldSystem { buildings?: BuildingAccess }
 /* src/destruction/index.ts  export async function createDestruction(ctx: GameContext): Promise<GameModule & Partial<Pick<LandmarkSystem, 'raycast' | 'collide' | 'floorHeight'>>>
    Owns building damage, collapse, rubble and ground craters. Emits 'building:damaged' {id, collapsed} and 'building:restored' {id} via emitAny.
-   Hears 'destruction:calm' {point, radius, duration?, dust?, fire?, debris?, slabs?, id?} to thin its visuals around an effect (src/core/calm.ts).
+   Hears 'destruction:calm' {point, radius, duration?, dust?, fire?, debris?, slabs?, depth?, id?} to thin its visuals around an effect (src/core/calm.ts).
    src/detail/index.ts  export async function createDetail(ctx: GameContext): Promise<GameModule>
    Additive streamed facade and rooftop geometry. Both load after the city module. */
 

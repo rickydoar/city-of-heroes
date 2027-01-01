@@ -2,7 +2,7 @@ import type { EventBus, Vec3 } from '@/contracts';
 
 /**
  * `destruction:calm` event: thins the visuals of destruction inside a vertical cylinder for a while,
- * so a large power effect stays readable. Damage, holes, collision and sound are untouched.
+ * so a large power effect stays readable. Damage, holes and sound are untouched, and so is collision unless `depth` is set.
  * Every share is the fraction kept: 1 leaves that layer alone, 0 removes it.
  */
 export interface CalmInfo {
@@ -19,12 +19,14 @@ export interface CalmInfo {
   debris?: number;
   /** Slabs and rubble on craters made during the zone. Default 0.3. */
   slabs?: number;
+  /** Optional cap in metres on how deep new craters dig, for blasts centred on the hero. Changes the floor. Off by default. */
+  depth?: number;
   /** Re-emitting the same id moves and refreshes one zone. */
   id?: string;
 }
 
 export type CalmLayer = 'dust' | 'fire' | 'debris' | 'slabs';
-interface Zone { id?: string; x: number; z: number; r: number; left: number; fade: number; dust: number; fire: number; debris: number; slabs: number }
+interface Zone { id?: string; x: number; z: number; r: number; left: number; fade: number; dust: number; fire: number; debris: number; slabs: number; depth: number }
 
 const MAX = 12, FADE = 1.5;
 const share = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : d);
@@ -45,7 +47,7 @@ export class Calm {
     const p = e.point, r = Number(e.radius);
     if (!p || !(r > 0) || !Number.isFinite(p.x + p.z)) return false;
     const left = Number(e.duration) > 0 ? Math.min(60, Number(e.duration)) : 6;
-    this.zones.push({ id: e.id, x: p.x, z: p.z, r: Math.min(r, 400), left, fade: Math.min(FADE, left * 0.3), dust: share(e.dust, 0.25), fire: share(e.fire, 0.35), debris: share(e.debris, 0.5), slabs: share(e.slabs, 0.3) });
+    this.zones.push({ id: e.id, x: p.x, z: p.z, r: Math.min(r, 400), left, fade: Math.min(FADE, left * 0.3), dust: share(e.dust, 0.25), fire: share(e.fire, 0.35), debris: share(e.debris, 0.5), slabs: share(e.slabs, 0.3), depth: Number(e.depth) > 0 ? Number(e.depth) : Infinity });
     if (this.zones.length > MAX) this.zones.shift();
     return !known;
   }
@@ -60,6 +62,13 @@ export class Calm {
       k = Math.min(k, 1 - (1 - q[layer]) * w);
     }
     return k;
+  }
+
+  /** Deepest crater allowed at x,z. */
+  depth(x: number, z: number) {
+    let d = Infinity;
+    for (const q of this.zones) if (Math.hypot(x - q.x, z - q.z) < q.r) d = Math.min(d, q.depth);
+    return d;
   }
 
   update(dt: number) {
