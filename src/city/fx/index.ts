@@ -50,7 +50,7 @@ export class Fx {
     this.smoke = new Particles(root, B.particles, 6);
     this.glow = new Particles(root, Math.floor(B.particles * 0.8), 7);
     this.debris = new Debris(root, B.debris, B.shadows);
-    this.debris.onLand = (x, y, z, s) => { if (this.frameBudget < 6) { this.frameBudget++; this.puff(x, y, z, s * 1.5, SURF.concrete.dust!, 0.35); } };
+    this.debris.onLand = (x, y, z, s) => { if (this.frameBudget < 6) { this.frameBudget++; this.puff(x, y + s * 0.3, z, s * 1.5, SURF.concrete.dust!, 0.35, 0, 0.4, 0, 1.4); } };
     const g = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     this.decalA = new THREE.InstancedBufferAttribute(new Float32Array(B.decals * 3), 3);
     g.setAttribute('aD', this.decalA);
@@ -103,9 +103,9 @@ export class Fx {
 
   // ---------- primitives ----------
   dust(x: number, y: number, z: number, size: number, col: THREE.Color, a = 0.5, vx = 0, vy = 0.5, vz = 0, life = 2.5, sys = this.smoke) {
-    const o = sys.at(P.Dust, x, y, z, life * R.range(0.7, 1.3), size * 0.4, size * R.range(1, 1.5));
-    const v = R.range(0.85, 1.1);
-    o.r = col.r * v * 0.6; o.g = col.g * v * 0.6; o.b = col.b * v * 0.6; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 1.8; o.grav = -0.3;
+    const o = sys.at(P.Dust, x, y, z, life * R.range(0.75, 1.2), size * 0.5, size * R.range(1.1, 1.6));
+    const v = R.range(0.92, 1.08) * 0.7;
+    o.r = col.r * v; o.g = col.g * v; o.b = col.b * v; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 2.2; o.grav = 0.3;
     return o;
   }
   puff(...a: Parameters<Fx['dust']>) { const o = this.dust(...a); (a[10] ?? this.smoke).emit(); return o; }
@@ -162,7 +162,8 @@ export class Fx {
     if (amount >= 60) this.recent.push({ x: p.x, z: p.z, t: U.uTime.value, amt: amount });
     if (kind === 'water') { this.splash(p.x, p.y, p.z, clamp(mag * 1.5, 0.5, 12)); return; }
     const floor = this.floorAt(p.x, p.y, p.z);
-    const dx = dir?.x ?? 0, dy = dir?.y ?? 0, dz = dir?.z ?? 0;
+    const dl = dir ? Math.hypot(dir.x, dir.y, dir.z) : 0, dk = dl > 1 ? 1 / dl : dl > 0 ? 1 : 0;
+    const dx = dk ? dir!.x * dk : 0, dy = dk ? dir!.y * dk : 0, dz = dk ? dir!.z * dk : 0;
     const cnt = Math.min(this.n(Math.min(amount, 40) + Math.max(0, amount - 40) * 0.35) + 1, 260);
     const base = clamp(0.12 + mag * 0.16, 0.1, 2.2) * S.size;
     for (let i = 0; i < cnt; i++) {
@@ -176,42 +177,46 @@ export class Fx {
       this.debris.add(sh, p.x + R.sym(spread), p.y + R.sym(spread * 0.7), p.z + R.sym(spread), vx * sp, vy * sp + 1.5, vz * sp, sz, R.pick(S.col), floor, R.range(5, 10) + mag * 2);
     }
     if (S.dust) {
-      const nd = Math.min(this.n((2 + amount * 0.22) * S.dustAmt), 70);
+      // Dust stays near its source and clears quickly, sooner when released in midair.
+      const air = clamp((p.y - floor - 2) / 10, 0, 1);
+      const nd = Math.min(this.n((3 + amount * 0.2) * S.dustAmt), 60);
       const sys = amount > 120 ? this.big : this.smoke;
-      const size = clamp(0.8 + mag * 1.5, 0.8, 22);
+      const size = clamp(0.8 + mag * 1.4, 0.8, 18);
+      const ds = Math.min(speed, 6 + mag * 5), life = Math.min(1.8 + mag * 0.9, 7) * (1 - 0.3 * air);
+      const sink = 0.3 + air * 2.2, alpha = 0.7 * (1 - 0.2 * air);
       for (let i = 0; i < nd; i++) {
-        const sp = speed * R.range(0.15, 0.6);
-        const o = this.dust(p.x + R.sym(spread), p.y + R.sym(spread * 0.6), p.z + R.sym(spread), size, S.dust, 0.45,
-          (R.sym() + dx * 1.2) * sp, (R.range(-0.1, 0.7) + dy) * sp, (R.sym() + dz * 1.2) * sp, 1.8 + mag * 1.6, sys);
-        o.floor = floor; o.delay = amount > 100 ? R.range(0, 0.6) : 0;
+        const sp = ds * R.range(0.1, 0.55);
+        const o = this.dust(p.x + R.sym(spread), p.y + R.sym(spread * 0.5), p.z + R.sym(spread), size, S.dust, alpha,
+          (R.sym() + dx) * sp, (R.range(-0.2, 0.5) + Math.min(dy, 0.5) * 0.6) * sp, (R.sym() + dz) * sp, life, sys);
+        o.floor = floor; o.grav = sink * R.range(0.6, 1.4); o.delay = amount > 100 ? R.range(0, 0.5) : 0;
         sys.emit();
       }
-      for (let i = Math.min(this.n((1 + amount * 0.05) * S.dustAmt), 14); i > 0; i--) {
-        const sp = speed * R.range(0.1, 0.4);
-        this.billow(sys, p.x + R.sym(spread), p.y + R.sym(spread * 0.5) - size * 0.3, p.z + R.sym(spread), size * 1.5, S.dust, (R.sym() + dx * 1.2) * sp, (R.range(0, 0.5) + dy) * sp, (R.sym() + dz * 1.2) * sp, 2 + mag * 1.2, floor);
+      for (let i = Math.min(this.n((1 + amount * 0.04) * S.dustAmt * (1 - air * 0.6)), 10); i > 0; i--) {
+        const sp = ds * R.range(0.1, 0.35);
+        this.billow(sys, p.x + R.sym(spread), p.y + R.sym(spread * 0.4) - size * 0.3, p.z + R.sym(spread), size * 1.4, S.dust, (R.sym() + dx) * sp, (R.range(0, 0.4) + Math.min(dy, 0.5) * 0.6) * sp, (R.sym() + dz) * sp, life * 1.1, floor, Math.min(1, alpha * 1.3), sink);
       }
-      // ground-hugging skirt for heavy hits
-      if (amount >= 40 && p.y - floor < 15 + spread) this.skirt(p.x, floor, p.z, spread + 2, speed, S.dust, Math.min(40, 8 + amount * 0.08));
+      // ground-hugging skirt for heavy hits near the ground
+      if (amount >= 40 && p.y - floor < 4 + spread) this.skirt(p.x, floor, p.z, spread + 2, ds, S.dust, Math.min(36, 8 + amount * 0.08));
     }
     if (S.sparks) { this.sparks(p.x, p.y, p.z, Math.min(80, 8 + amount * S.sparks), speed, dir); }
     if (S.glints) this.glints(p.x, p.y, p.z, Math.min(120, amount * 1.2), spread, speed * 0.7);
   }
 
   /** One-shot simulated billow. */
-  billow(sys: Particles, x: number, y: number, z: number, size: number, col: THREE.Color, vx: number, vy: number, vz: number, life: number, floor: number, a = 0.75) {
-    const o = sys.at(P.Burst, x, y, z, life * R.range(0.8, 1.25), size * 0.8, size * R.range(1.2, 1.6));
-    o.r = col.r * 0.7; o.g = col.g * 0.7; o.b = col.b * 0.7; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 1.6; o.grav = -0.4; o.floor = floor;
+  billow(sys: Particles, x: number, y: number, z: number, size: number, col: THREE.Color, vx: number, vy: number, vz: number, life: number, floor: number, a = 0.75, grav = -0.4) {
+    const o = sys.at(P.Burst, x, y, z, life * R.range(0.8, 1.2), size * 0.8, size * R.range(1.2, 1.6));
+    o.r = col.r * 0.7; o.g = col.g * 0.7; o.b = col.b * 0.7; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 2; o.grav = grav; o.floor = floor; o.heat = -1;
     sys.emit();
   }
 
-  skirt(x: number, y: number, z: number, r: number, speed: number, col: THREE.Color, n: number, size = 0, alpha = 0.35) {
+  skirt(x: number, y: number, z: number, r: number, speed: number, col: THREE.Color, n: number, size = 0, alpha = 0.6) {
     const sys = r > 12 ? this.big : this.smoke;
     const cnt = Math.max(4, this.n(n));
     for (let i = 0; i < cnt; i++) {
       const a = (i / cnt) * Math.PI * 2 + R.sym(0.4), ca = Math.cos(a), sa = Math.sin(a), sp = speed * R.range(0.4, 1.3);
       const s = (size || clamp(r * 0.6, 1.2, 26)) * R.range(0.7, 1.3);
-      const o = this.dust(x + ca * r * 0.6, y + s * R.range(0.1, 0.4), z + sa * r * 0.6, s, col, alpha, ca * sp, R.range(0.3, 2), sa * sp, 3 + s * 0.35, sys);
-      o.drag = 1.1; o.grav = -0.25; o.floor = y; sys.emit();
+      const o = this.dust(x + ca * r * 0.6, y + s * R.range(0.1, 0.4), z + sa * r * 0.6, s, col, alpha, ca * sp, R.range(0.3, 1.5), sa * sp, Math.min(2.4 + s * 0.3, 8), sys);
+      o.drag = 1.5; o.grav = 0.1; o.floor = y; sys.emit();
     }
   }
 
@@ -298,8 +303,9 @@ export class Fx {
   }
 
   trail(x: number, y: number, z: number, size: number, fire: boolean) {
-    const o = this.smoke.at(fire ? P.Smoke : P.Dust, x, y, z, fire ? 2.2 : 1.4, size * 0.4, size * 1.6);
-    if (fire) { o.r = o.g = o.b = 0.03; o.a = 0.6; o.heat = 0.4; } else { o.r = 0.2; o.g = 0.18; o.b = 0.16; o.a = 0.25; }
+    if (!fire) { this.puff(x, y, z, size * 0.7, SURF.concrete.dust!, 0.3, 0, -0.5, 0, 0.7); return; }
+    const o = this.smoke.at(P.Smoke, x, y, z, 2.2, size * 0.4, size * 1.6);
+    o.r = o.g = o.b = 0.03; o.a = 0.6; o.heat = 0.4;
     o.vy = 1; o.drag = 1; this.smoke.emit();
   }
 
@@ -379,14 +385,14 @@ export class Fx {
         // billowing column
         for (let i = rate(26); i > 0; i--) {
           const a = R.range(0, 6.283), r = s * R.range(0.3, 1.1), hy = R.range(0, 1) ** 1.5 * top;
-          const o = this.dust(x + Math.cos(a) * r, y + hy, z + Math.sin(a) * r, s * R.range(0.6, 1.1), col, 0.75, Math.cos(a) * 6, R.range(2, 10), Math.sin(a) * 6, R.range(7, 12), this.big);
-          o.drag = 0.8; o.grav = -1.0; o.floor = y; this.big.emit();
+          const o = this.dust(x + Math.cos(a) * r, y + hy, z + Math.sin(a) * r, s * R.range(0.6, 1.1), col, 0.9, Math.cos(a) * 6, R.range(2, 10), Math.sin(a) * 6, R.range(7, 12), this.big);
+          o.drag = 0.8; o.grav = -0.6; o.floor = y; this.big.emit();
           if (R.chance(0.3)) this.billow(this.big, x + Math.cos(a) * s, y + hy * 0.8, z + Math.sin(a) * s, s * R.range(0.8, 1.3), col, Math.cos(a) * 8, 4, Math.sin(a) * 8, 5, y);
         }
         // pyroclastic surge along the ground
         for (let i = rate(30, true); i > 0; i--) {
           const a = R.range(0, 6.283), ca = Math.cos(a), sa = Math.sin(a), sp = R.range(14, 34) * (0.6 + s / 40);
-          const o = this.dust(x + ca * s, y + 2, z + sa * s, s * R.range(0.45, 0.8) + 4, col, 0.7, ca * sp, R.range(0.5, 4), sa * sp, R.range(6, 11), this.big);
+          const o = this.dust(x + ca * s, y + 2, z + sa * s, s * R.range(0.45, 0.8) + 4, col, 0.9, ca * sp, R.range(0.5, 4), sa * sp, R.range(6, 11), this.big);
           o.drag = 0.55; o.grav = -0.5; o.floor = y; this.big.emit();
         }
         const nc = this.n(90 * dt * 1.5 + 0.5);

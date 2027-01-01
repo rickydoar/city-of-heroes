@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { getNoise } from '../atlas';
 import { U } from '../util';
 
-/** Fire with negative heat is an upright flame; a floor >= 0 then names the anchor it rides on. Burst and Blast play one-shot simulations. */
+/** Fire with negative heat is an upright flame; a floor >= 0 then names the anchor it rides on. Burst and Blast play one-shot simulations; a Burst with negative heat is dust. */
 export const enum P { Smoke = 0, Fire = 1, Glow = 2, Spark = 3, Dust = 4, Water = 5, Flash = 6, Blast = 7, Mist = 8, Trail = 9, Burst = 10 }
 
 export const ANCHORS = 64;
@@ -36,6 +36,7 @@ void main(){
   bool smoky = type == 0.0 || type == 4.0 || type == 8.0 || type == 9.0;
   bool once = type == 7.0 || type == 10.0;
   bool flame = type == 1.0 && a4.w < 0.0;
+  bool dusty = type == 4.0 || (type == 10.0 && a4.w < 0.0);
   if (smoky || type == 10.0) {
     p.xz += uWind * age * age / (age + 2.0) * 1.5;
     p += vec3(sin(age*0.9+seed*40.), cos(age*0.7+seed*17.)*0.5, cos(age*0.8+seed*29.)) * a2.y * 0.1 * t;
@@ -53,6 +54,7 @@ void main(){
   float rot = (fract(seed*3.17)-0.5)*1.8 + age*(fract(seed*7.31)-0.5)*0.25;
   if (type == 1.0) rot = seed*6.283 + age*0.6;
   if (once) rot = type == 7.0 ? 0.0 : (fract(seed*3.17)-0.5)*0.8;
+  if (dusty) { rot = (fract(seed*3.17)-0.5)*0.9 + age*(fract(seed*7.31)-0.5)*0.2; flip = fract(seed*13.1) > 0.5 ? -1.0 : 1.0; }
   vUv = c;
   float cs = cos(rot), sn = sin(rot);
   vec2 off;
@@ -65,7 +67,8 @@ void main(){
     cs = 1.0; sn = 0.0; flip = fract(seed*13.1) > 0.5 ? -1.0 : 1.0;
     off = vec2(c.x*size*0.8, (c.y+0.9)*size*1.5);
   } else {
-    off = mat2(cs, sn, -sn, cs)*c*size;
+    vec2 st = dusty ? vec2(1.15+0.5*fract(seed*5.3), 0.75+0.35*fract(seed*9.1)) : vec2(1.0);
+    off = mat2(cs, sn, -sn, cs)*(c*st)*size;
     if (once) off.y += size*(type == 7.0 ? 0.62 : 0.35);
   }
   vUv.x *= flip;
@@ -78,8 +81,8 @@ void main(){
   // height of this corner above the floor, for soft ground contact
   vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   vH = vec2(p.y + camUp.y*off.y - flr, max(size*(type == 7.0 ? 0.08 : once ? 0.25 : 0.6), 0.3));
-  float fadeIn = smoothstep(0.0, smoky ? 0.12 : flame ? 0.2 : once ? 0.01 : 0.03, t);
-  float fadeOut = 1.0 - smoothstep(smoky ? 0.5 : flame ? 0.5 : once ? 0.7 : 0.6, 1.0, t);
+  float fadeIn = smoothstep(0.0, dusty ? 0.08 : smoky ? 0.12 : flame ? 0.2 : once ? 0.01 : 0.03, t);
+  float fadeOut = dusty ? pow(1.0 - smoothstep(0.3, 1.0, t), 1.2) : 1.0 - smoothstep(smoky ? 0.5 : flame ? 0.5 : once ? 0.7 : 0.6, 1.0, t);
   float nearF = smoothstep(0.2, 0.5 + size*0.9 + 0.8, -mvPosition.z);
   vCol = vec4(a3.rgb, a3.a*fadeIn*fadeOut*nearF*ride);
   vInfo = vec4(type, seed, t, age);
@@ -121,8 +124,32 @@ void main(){
   vec2 uv = vUv*0.5+0.5;
   float soft = clamp(vH.x / vH.y, 0.0, 1.0);
   vec3 col; float a;
-  if (type == 0.0 || type == 4.0 || type >= 8.0) {
-    bool dust = type == 4.0, mist = type == 8.0, once = type == 10.0;
+  if (type == 4.0 || (type == 10.0 && vHeat < 0.0)) {
+    // dust: thin, diffuse and irregular, thinning out from its edges as it ages
+    vec2 drift = vec2(seed*7.3, seed*3.1 - age*0.04);
+    vec4 nz = texture2D(uNoise, uv*0.8 + drift);
+    vec2 wuv = uv + (nz.rg-0.5)*0.22;
+    float f = seed*64.0 + age*7.0;
+    vec3 s = type == 10.0 ? onceS(0.0, 4.0 + t*19.0, wuv) : loopS(64.0, f, wuv);
+    float wisp = loopS(type == 10.0 ? 64.0 : 0.0, f*0.6 + 31.0, vec2(1.0-wuv.x, wuv.y)*0.9+0.05).g;
+    float fine = texture2D(uNoise, uv*1.9 + drift*1.7 + vec2(age*0.03, 0.0)).b;
+    float edge = 1.0 - smoothstep(0.35, 0.98, r + (nz.b-0.5)*0.5);
+    float body = mix(s.g, wisp, 0.4)*0.95 + (nz.r-0.5)*0.6 + (fine-0.5)*0.35;
+    float er = 0.05 + t*0.4;
+    float d = smoothstep(er, er+0.7, body) * edge * smoothstep(0.0, 0.4, max(s.g, wisp));
+    a = d * vCol.a * soft;
+    if (a < 0.003) discard;
+    vec2 q = vUv*0.8;
+    vec3 n = normalize(vec3(q, 0.8));
+    float diff = clamp(dot(n, vSun)*0.4+0.6, 0.0, 1.0);
+    float up = dot(q, vUp)*0.5+0.5;
+    float fwd = pow(clamp(-vSun.z, 0.0, 1.0), 3.0) * (1.0-d*0.7);
+    float sh = mix(0.65, 1.35, clamp(s.r + (fine-0.5)*0.4, 0.0, 1.0));
+    vec3 amb = uAmb * mix(vec3(0.85,0.8,0.74), vec3(1.0,1.04,1.1), up);
+    col = vCol.rgb * (amb*mix(0.75,1.05,up) + uSunCol*(diff*0.6*sh + fwd*0.4));
+    gl_FragColor = vec4(col*a, a);
+  } else if (type == 0.0 || type >= 8.0) {
+    bool mist = type == 8.0, once = type == 10.0;
     vec3 s;
     float d;
     if (once) {
@@ -131,7 +158,7 @@ void main(){
     } else {
       float f = seed*64.0 + age*(mist ? 14.0 : 9.0);
       s = loopS(mist ? 64.0 : 0.0, f, uv);
-      float er = smoothstep(0.15, 1.0, t)*0.75 + (dust ? 0.15 : 0.05);
+      float er = smoothstep(0.15, 1.0, t)*0.75 + 0.05;
       vec4 nz = texture2D(uNoise, uv*0.9 + seed*7.0 + vec2(0.0, -age*0.03));
       // break up the round silhouette of the looping puff
       float wisp = texture2D(uSmoke, cellUv(64.0+mod(floor(f*0.7),64.), vec2(16.,8.), uv*0.9+0.05)).g;

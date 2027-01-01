@@ -29,6 +29,7 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _n = new THREE.Vector3
 const _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _s = new THREE.Vector3(), _m3 = new THREE.Matrix3(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const UP = new THREE.Vector3(0, 1, 0), ZAP = new THREE.Color(0.5, 0.7, 1);
 let nextId = 1;
+const validMass = (kg: unknown): kg is number => typeof kg === 'number' && kg > 0 && Number.isFinite(kg);
 
 /** One physical object in the city. Doubles as its public Prop handle. */
 export class Thing implements Prop {
@@ -40,7 +41,8 @@ export class Thing implements Prop {
   quat = new THREE.Quaternion();
   spin = new THREE.Vector3();
   scale = 1;
-  radius: number; mass: number; health: number; maxHealth: number;
+  radius: number; health: number; maxHealth: number;
+  private _mass = 1;
   held = false;
   mode: Mode = 'static';
   look = new Look();
@@ -64,7 +66,7 @@ export class Thing implements Prop {
 
   constructor(readonly sys: PropSys, public model: Model) {
     this.kind = model.kind; this.surface = model.surface;
-    this.mass = model.mass; this.health = this.maxHealth = model.hp;
+    this._mass = model.mass; this.health = this.maxHealth = model.hp;
     this.half.copy(model.half); this.radius = this.half.length();
     this.calcInertia();
   }
@@ -84,6 +86,9 @@ export class Thing implements Prop {
     }
     return this._obj;
   }
+  get mass() { return this._mass; }
+  /** Callers may override the mass of a spawned prop. */
+  set mass(kg: number) { if (validMass(kg)) { this._mass = kg; this.calcInertia(); } }
   get hasObject() { return !!this._obj; }
   get anchored() { return this.mode === 'static' && this.model.anchor > 0; }
   dropObject() { if (this._obj) { this._obj.removeFromParent(); this._obj.clear(); } }
@@ -107,8 +112,10 @@ export class Thing implements Prop {
     this.sync();
   }
   sync() {
-    _v.copy(this.model.center).multiplyScalar(-this.scale).applyQuaternion(this.quat).add(this.position);
-    this.look.m.compose(_v, this.quat, _s.setScalar(this.scale));
+    _s.setScalar(this.scale);
+    if (this._obj) _s.multiply(this._obj.scale); // visual only, e.g. a prop being swallowed
+    _v.copy(this.model.center).multiply(_s).negate().applyQuaternion(this.quat).add(this.position);
+    this.look.m.compose(_v, this.quat, _s);
   }
   toLocal(p: THREE.Vector3, out: THREE.Vector3) {
     return out.copy(p).sub(this.position).applyQuaternion(_qi.copy(this.quat).invert()).divideScalar(this.scale).add(this.model.center);
@@ -268,7 +275,9 @@ export class PropSys implements PropSystem {
     for (const t of res) { t.reattach(); this.watch(t); }
     return res;
   }
-  spawn(kind: string, p: THREE.Vector3, size: number, object?: THREE.Object3D): Prop {
+  /** `opts` extends the contract; `object.userData.mass` works without a cast. */
+  spawn(kind: string, p: THREE.Vector3, size: number, object?: THREE.Object3D, opts?: { mass?: number }): Prop {
+    const given = validMass(opts?.mass) ? opts!.mass : validMass(object?.userData?.mass) ? object!.userData.mass as number : 0;
     size = clamp(size || 1, 0.2, 40);
     const alias: Record<string, string> = { rock: 'boulder', stone: 'boulder', debris: 'rubble', chunk: 'rubble', concrete: 'rubble', asphalt: 'slab', street: 'slab', glacier: 'ice', beam: 'girder', car: 'sedan', tree: 'girder', log: 'girder', lamppost: 'lamp', box: 'boxes', trash: 'bag', bin: 'litterbin', masonry: 'rubble', wall: 'slab', crystal: 'ice', meteor: 'boulder' };
     const id = this.models[kind] ? kind : this.models[alias[kind]] ? alias[kind] : 'rubble';
@@ -279,7 +288,7 @@ export class PropSys implements PropSystem {
       const ctr = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3()).sub(object.position);
       const base = this.models[id];
       const vol = half.x * half.y * half.z * 8;
-      const m: Model = { ...base, id: 'custom', kind, half, center: new THREE.Vector3(), vehicle: undefined, batches: undefined, anchor: 0, mass: clamp(vol * (kind === 'ice' ? 500 : 800), 5, 200000), hp: 40 + vol * 60, fx: undefined };
+      const m: Model = { ...base, id: 'custom', kind, half, center: new THREE.Vector3(), vehicle: undefined, batches: undefined, anchor: 0, mass: given || clamp(vol * (kind === 'ice' ? 500 : 800), 5, 200000), hp: 40 + (given ? given / 800 : vol) * 60, fx: undefined };
       object.removeFromParent(); object.position.copy(ctr).negate();
       t = this.create(m); t.custom = object; void t.object;
     } else {
@@ -290,6 +299,7 @@ export class PropSys implements PropSystem {
       else if (id === 'boulder' || id === 'rubble' || id === 'slab' || id === 'ice') t.setScale(size / (id === 'rubble' ? 1 : native));
       if (id === 'girder') t.mass = 150 * size;
       else if (id === 'boulder' || id === 'rubble' || id === 'slab' || id === 'ice') t.mass = Math.max(5, (id === 'slab' ? 250 : id === 'ice' ? 350 : 500) * size ** 3);
+      if (given) t.mass = given;
       t.calcInertia();
     }
     t.kind = kind;
@@ -334,6 +344,7 @@ export class PropSys implements PropSystem {
 
   hurt(t: Thing, info: DamageInfo) {
     if (t.mode === 'gone' || !info) return;
+    if (t.held && info.tags?.some((g) => g === 'aoe' || g === 'dot' || g === 'explosion')) return;
     let base = (info.amount || 0) / powerScale(this.level(info.source));
     let power = clamp(base * 0.4, 0, 100);
     // An ordinary punch or kick bruises things; only empowered melee wrecks them.
@@ -360,6 +371,7 @@ export class PropSys implements PropSystem {
     const list = this.near(i.point, Math.max(0.3, i.radius), []);
     let loosened = 0;
     for (const t of list) {
+      if (t.held) continue; // held props survive area damage; direct Prop.damage still applies
       const d = t.distTo(i.point);
       const f = i.radius > 0.5 ? 1 - 0.6 * clamp(d / i.radius, 0, 1) : 1;
       const pw = i.power * f;
@@ -588,7 +600,7 @@ export class PropSys implements PropSystem {
       if (t.mode !== 'physics') continue;
       if (sp > 6) this.hitOthers(t, sp, dt);
       if (t.mode !== 'physics') continue;
-      if (sp > 14 && (t.radius > 0.8 || t.burn > 0)) {
+      if (sp > 14 && (t.burn > 0 || (t.radius > 0.8 && (t.surface === 'concrete' || t.surface === 'asphalt' || t.surface === 'dirt')))) {
         t.trailT -= dt;
         if (t.trailT <= 0) { t.trailT = 0.03; this.fx.trail(t.position.x, t.position.y, t.position.z, clamp(t.radius * 0.6, 0.4, 3), t.burn > 0); }
       }

@@ -19,9 +19,11 @@ Traffic, parked cars, street props and pedestrians are built from `ctx.world.roa
 ## Conventions
 - `destruction.debris(point, kind, amount, speed, dir)`: `amount` is roughly a chunk count (10 small hit, 50 wall breach, 200 floor collapse, 600+ tower); `speed` in m/s.
 - `props.spawn(kind, p, size, object?)`: `size` is the largest dimension in meters. Kinds: `boulder`, `slab`, `rubble`, `ice`, `girder`, `car`, or any model id (`bus`, `crate`, `barrel`, `bin`, ...). Unknown kinds become rubble. Mass is about 500 kg × size³ for rock.
+- Explicit mass for spawned props: set `object.userData.mass` (kg) before `spawn`, pass a fifth argument `{ mass }`, or assign `prop.mass` afterwards. Without one, custom meshes weigh 800 kg/m³ of their bounding box (500 for ice).
 - `props.query` returns nearest first. `Prop.kind` is `car`, `bus`, `truck`, `tram`, `boat`, `lamppost`, `trafficlight`, `hydrant`, `sign`, `bin`, `crate`, `box`, `barrel`, `bench`, ...
 - `Prop.anchored` is true for fixed props (lamps, signals, hydrants, signs) until torn loose.
-- `Prop.object` is a proxy at the centre of mass; rotating it rotates the prop.
+- `Prop.object` is a proxy at the centre of mass; rotating it rotates the prop. Its `scale` and `visible` affect only how the prop is drawn.
+- Held props ignore `destruction.impact`, explosions and `Prop.damage` tagged `aoe`, `dot` or `explosion`. Other direct `Prop.damage` calls still apply.
 - Surviving props keep `health >= 1`, wrecks included, so they stay grabbable. `health` is 0 only once removed.
 - Props launched with damage info fall at 9.81 m/s² to match the aim lead used by the engine and powers. Other bodies fall at 20.
 - Unempowered `base.melee` hits only bruise vehicles. With `kit.stats.meleeDestruction > 0` they dent and throw them.
@@ -53,6 +55,7 @@ Consumed: `world:destroyed`, `ability:cast`, `player:landed`, `entity:killed`, `
 ## Requested contract changes
 - Add optional `oneway`, `lanes`, `bridge`, `sidewalk` to `RoadPath`.
 - Forward landmark `decks` to `world.decks` in `mergeLandmarks`.
+- Add an optional `{ mass }` argument to `props.spawn`, or document `object.userData.mass`.
 - Document the units of `debris` `amount` and `world:destroyed.size`, and add optional `cheer` and `exclusions`.
 
 ## Known gaps
