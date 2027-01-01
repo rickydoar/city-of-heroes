@@ -1,0 +1,10 @@
+import type { LandmarkDef } from '../types';
+import { palaceFineArts } from './palaceFineArts';
+import { paintedLadies } from './paintedLadies';
+import { sutro } from './sutro';
+import { oraclePark } from './oraclePark';
+import { alcatraz } from './alcatraz';
+import { cityHall } from './cityHall';
+import { conservatory } from './conservatory';
+import { ghirardelli } from './ghirardelli';
+export const DEFS: LandmarkDef[] = [palaceFineArts, paintedLadies, sutro, oraclePark, alcatraz, cityHall, conservatory, ghirardelli];

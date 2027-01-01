@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Powers B harness</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font:12px/1.35 system-ui,sans-serif;color:#eee}
+canvas{display:block}
+#ui{position:fixed;left:10px;top:10px;width:250px;max-height:calc(100% - 20px);overflow:auto;background:rgba(10,12,18,.78);padding:10px;border-radius:8px;box-sizing:border-box}
+#ui select,#ui button,#ui input{width:100%;margin:2px 0;background:#222838;color:#eee;border:1px solid #3a4258;border-radius:4px;padding:3px;box-sizing:border-box}
+#ui button{text-align:left;cursor:pointer}#ui button:hover{background:#34405c}
+#ui h4{margin:8px 0 2px;color:#9ab}
+#bar{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:6px}
+#bar div{background:rgba(10,12,18,.75);border:1px solid #445;border-radius:6px;padding:5px 8px;display:flex;gap:5px;align-items:center;white-space:nowrap}
+#bar svg{width:18px;height:18px}
+#cap{position:fixed;left:40px;bottom:34px;font:600 26px system-ui;letter-spacing:.04em;text-shadow:0 2px 12px #000;display:none}
+#cap small{display:block;font:400 15px system-ui;opacity:.85;letter-spacing:.12em;text-transform:uppercase}
+body.clean #ui,body.clean #bar{display:none}
+</style></head>
+<body><div id="ui"></div><div id="bar"></div><div id="cap"></div><script type="module" src="./main.ts"></script></body></html>
