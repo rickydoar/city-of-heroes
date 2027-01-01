@@ -66,7 +66,7 @@ async function start() {
   if (params.has('nolock')) input.capturePointer = false;
   const entities = new Registry(events);
   const rig = new Rig(camera);
-  const sparks = new Sparks(render.scene, quality === 'low' ? 0.5 : 1);
+  const sparks = new Sparks(render.scene, quality === 'low' ? 0.5 : 1, { tDepth: render.pipeline.common.tDepth, uNearFar: render.pipeline.common.uNearFar });
   const destruction = new Destruction(events, sparks.debris);
 
   const ctx = {
