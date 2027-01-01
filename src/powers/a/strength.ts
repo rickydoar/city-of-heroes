@@ -343,7 +343,7 @@ function heaveBlock(k: K) {
     k.ph.chunks(above(base, 2), 40, 10, 0.4, { r: 5, kind: 2, dir: target.n.clone().setY(0.6).normalize() });
     k.fx.shake(0.7, 0.6); k.fx.sfx('collapse', base, 1);
     // With a destruction module present this impact is what opens the hole.
-    if (hasDestruction(k.ctx)) k.ctx.destruction.impact({ point: target.at.clone().addScaledVector(target.n, -1).setY(src.y), radius: 8, power: sec.whole ? 90 : 60, type: 'physical', dir: target.n.clone().negate(), byPlayer: true });
+    if (hasDestruction(k.ctx)) k.ctx.destruction.impact({ point: target.at.clone().addScaledVector(target.n, -1).setY(src.y), radius: 8, power: sec.whole ? 90 : 50, type: 'physical', dir: target.n.clone().negate(), byPlayer: true });
     k.aoe(src, 12, 25, { kb: 14, up: 12, d: 0 });
   } else {
     k.fx.quake(k.ground(src), 10, pal, 0.4); k.ph.dustBurst(above(src, 1), 3.5, 8, { life: 2.5 });

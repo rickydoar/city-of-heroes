@@ -298,7 +298,9 @@ export class K {
     if (d <= 0 || !hasDestruction(this.ctx)) return wreck(d);
     if (d >= 70) return Math.min(100, d);
     // Tight impacts on the walls themselves: hole size follows power alone, and props down the street are spared.
-    for (const h of wallHits(this.ctx, at, r, d)) this.ctx.destruction.impact({ point: h.p, radius: 1, power: h.power, type, dir: dir?.clone(), byPlayer: true });
+    // Super Strength's solid blows always open a hole, even at low mastery.
+    const hit = this.id === 'strength' && d >= 12 ? Math.max(d, 16 + (d - 12) * 0.9) : d;
+    for (const h of wallHits(this.ctx, at, r, hit)) this.ctx.destruction.impact({ point: h.p, radius: 1, power: h.power, type, dir: dir?.clone(), byPlayer: true });
     return wreck(d);
   }
   inCone(range: number, half: number, o = this.chest(), dir = this.aimFlat()) {
