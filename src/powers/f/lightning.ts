@@ -31,14 +31,14 @@ function zap(k: Kit, e: Entity, base: number, from?: Vec3, w = 0.6) {
   zapImpact(k.fx, c, 0.5 * w + 0.3, pal(k));
   return k.hit(e, base, { status: ['shock', 0.4] });
 }
-function chain(k: Kit, first: Entity, jumps: number, base: number, range = 12, onEach?: (e: Entity, i: number) => void) {
+function chain(k: Kit, first: Entity, jumps: number, base: number, range = 12, onEach?: (e: Entity, i: number) => void, falloff = 1) {
   const seen = new Set<Entity>([first]); let cur = first;
   const list: Entity[] = [];
   for (let i = 0; i < jumps; i++) {
     const n = k.nearest(cur.position, range, seen); if (!n) break;
     seen.add(n); list.push(n);
     const from = k.chest(cur);
-    k.after(0.06 * (i + 1), () => { zap(k, n, base, from, 0.8); onEach?.(n, i); });
+    k.after(0.06 * (i + 1), () => { zap(k, n, base * falloff ** i, from, 0.8); onEach?.(n, i); });
     cur = n;
   }
   return list;
@@ -82,13 +82,15 @@ function conduct(k: Kit, p: Vec3, s = 1) {
   const metal = metalNear(k, p, relay ? 16 : 6).slice(0, relay ? 6 : 2);
   if (metal.length && relay) k.log('relay');
   let from = p.clone();
+  const struck = new Set<Entity>(); // each enemy takes one arc per discharge, however much metal is around
   metal.forEach((m, i) => {
     const a = from; from = m.position.clone();
     k.after(i * 0.07, () => {
       arc(k, a, m.position, 0.7);
       k.fx.crackle(m.position, m.radius * 1.2, 0.8, P.main, 18);
       k.fx.sparks(m.position, P.hot, 10, 8);
-      for (const e of k.near(m.position, relay ? 10 : 5, relay ? 3 : 1)) zap(k, e, relay ? 8 : 4, m.position);
+      let n = relay ? 3 : 1;
+      for (const e of k.near(m.position, relay ? 10 : 5, 8)) { if (n <= 0) break; if (struck.has(e)) continue; struck.add(e); n--; zap(k, e, relay ? 8 : 4, m.position); }
       k.fire('metal', m);
     });
   });
@@ -101,12 +103,13 @@ function conduct(k: Kit, p: Vec3, s = 1) {
       const A = road.points[bi], B = road.points[bi + 1];
       const dir = V().subVectors(B, A).setY(0).normalize();
       const c = A.clone().addScaledVector(dir, V().subVectors(p, A).dot(dir));
+      const railed = new Set<Entity>();
       for (const sgn of [1, -1]) for (let i = 0; i < 10; i++) k.after(i * 0.06, () => {
         const q0 = k.ground(c.clone().addScaledVector(dir, sgn * i * 5)), q1 = k.ground(c.clone().addScaledVector(dir, sgn * (i + 1) * 5));
         q0.y += 0.2; q1.y += 0.2;
         k.fx.bolt(q0, q1, { color: P.main, width: 0.5, life: 0.6, flat: true, jag: 0.08 });
         k.fx.sparks(q1, P.hot, 8, 10);
-        for (const e of k.foes(q1, 5)) zap(k, e, 12, q1);
+        for (const e of k.foes(q1, 5)) if (!railed.has(e)) { railed.add(e); zap(k, e, 16, q1); }
       });
     }
   }
@@ -131,7 +134,12 @@ const bolt = ability('lightning', {
   icon: I.bolt, cd: 0.45, cost: 0, range: 70, slot: 'secondary',
   cast: (k) => {
     k.s.hand = !k.s.hand; k.anim(k.s.hand ? 'castOne' : 'castForward', 0.3);
-    const a = k.aim(70); const t = a.entity ?? k.nearest(a.point, 3);
+    const a = k.aim(70); let t = a.entity ?? k.nearest(a.point, 3);
+    if (!t) {
+      // Current finds a nearby enemy the crosshair only just missed.
+      const ray = k.p.aimRay(), o = k.chest();
+      t = k.near(o, 14, 4).find((e) => k.chest(e).sub(o).normalize().dot(ray.dir) > 0.85) ?? null;
+    }
     const from = k.sock(k.s.hand ? 'handR' : 'handL');
     k.s.shots = (k.s.shots ?? 0) + 1;
     fireBolt(k, from, t ? k.chest(t) : a.point, t, 11, true);
@@ -152,7 +160,7 @@ function spawnBall(k: Kit, from: Vec3, dir: Vec3, r: number, dur: number, main: 
     if (!b.alive) return; b.alive = false; o.stop(); balls.splice(balls.indexOf(b), 1);
     const p = o.pos.clone(), g = k.floor(p.x, p.z, p.y);
     explosion(k.fx, p, 2.5 + r * 3, P, g);
-    k.aoe(p, 4 + r * 3, main ? 22 : 10, { id: 'lightning.ball', kb: 10, up: 5, destr: 10 + r * 10, tags: ['aoe'], status: ['shock', 1] });
+    k.aoe(p, 4 + r * 3, main ? 18 : 10, { id: 'lightning.ball', kb: 10, up: 5, destr: 10 + r * 10, tags: ['aoe'], status: ['shock', 1] });
     k.fx.shake(0.3, 0.3); conduct(k, p, 1.5);
     k.fire('ballEnd', p, b, main);
   };
@@ -168,7 +176,7 @@ function spawnBall(k: Kit, from: Vec3, dir: Vec3, r: number, dur: number, main: 
     k.fire('ballTick', b, dt, reach);
     if ((tick -= dt) <= 0) {
       tick = 0.35;
-      for (const e of k.near(o.pos, reach, 3 + Math.round(k.m * 3))) { arc(k, o.pos, k.chest(e), 0.6); k.hit(e, main ? 5 : 3, { id: 'lightning.ball', tags: ['aoe'], status: ['shock', 0.3] }); }
+      for (const e of k.near(o.pos, reach, 3 + Math.round(k.m * 3))) { arc(k, o.pos, k.chest(e), 0.6); k.hit(e, main ? 4 : 2.5, { id: 'lightning.ball', tags: ['aoe'], status: ['shock', 0.3] }); }
     }
     if (t > dur || k.ctx.world.raycast(o.pos, vel, r + 0.3)) { end(); return false; }
   });
@@ -220,7 +228,7 @@ function spawnCoil(k: Kit, g: Vec3, dur: number) {
   const range = k.L(14, 24);
   k.every(0.6, dur, (i) => {
     if (!c.alive) return false;
-    for (const e of k.near(top, range, 2 + Math.round(k.m * 2))) { arc(k, top, k.chest(e), 0.8); zapImpact(k.fx, k.chest(e), 0.6, P); k.hit(e, 6, { id: 'lightning.coil', tags: ['aoe'], status: ['shock', 0.3] }); }
+    for (const e of k.near(top, range, 2 + Math.round(k.m * 2))) { arc(k, top, k.chest(e), 0.8); zapImpact(k.fx, k.chest(e), 0.6, P); k.hit(e, 5, { id: 'lightning.coil', tags: ['aoe'], status: ['shock', 0.3] }); }
     k.fx.sound('electric.zap', top, 0.4, 0.8);
     k.fire('coilTick', c, i, range);
   });
@@ -311,19 +319,19 @@ const storm = ability('lightning', {
 
 // ---------- Talents
 const ARC: Tal[] = [
-  { id: 'chain', name: 'Chain Lightning', tier: 0, desc: 'Charged Bolts arc onward to three more enemies.',
-    on: (k) => k.hook('bolt', (_p: Vec3, t: Entity | null) => { if (t && chain(k, t, 3 + (k.s.avatar ? 3 : 0), 7, 14, (e, i) => k.fire('chain', e, i, t)).length) k.log('chain'); }) },
+  { id: 'chain', name: 'Chain Lightning', tier: 0, desc: 'Charged Bolts arc onward to three more enemies, weakening with each jump.',
+    on: (k) => k.hook('bolt', (_p: Vec3, t: Entity | null) => { if (t && chain(k, t, 3 + (k.s.avatar ? 3 : 0), 6, 14, (e, i) => k.fire('chain', e, i, t), 0.8).length) k.log('chain'); }) },
   { id: 'fork', name: 'Forked Lightning', tier: 0, desc: 'Each bolt splits in flight, striking two additional enemies near your target.',
     on: (k) => k.hook('bolt', (p: Vec3, t: Entity | null, from: Vec3) => {
       const mid = from.clone().lerp(p, 0.4); const skip = new Set<Entity>(t ? [t] : []);
-      for (const e of k.near(p, 14, 3)) { if (skip.has(e) || skip.size > (t ? 2 : 1)) continue; skip.add(e); k.log('fork'); fireBolt(k, mid, k.chest(e), e, 6, false); }
+      for (const e of k.near(p, 14, 3)) { if (skip.has(e) || skip.size > (t ? 2 : 1)) continue; skip.add(e); k.log('fork'); fireBolt(k, mid, k.chest(e), e, 4, false); }
     }) },
   { id: 'static', name: 'Static Buildup', tier: 1, req: ['chain'], desc: 'Your hits stack static on enemies. At four stacks they discharge in a stunning blast.',
     on: (k) => { const st = new Map<Entity, number>(); k.onHit((e) => {
       const n = (st.get(e) ?? 0) + 1; st.set(e, n);
       if (n < 4) return; st.delete(e); k.log('static');
       const c = k.chest(e); k.fx.distort(c, 6, 0.8, 0.5); zapImpact(k.fx, c, 2, pal(k));
-      k.aoe(c, 6, 16, { tags: ['proc'], status: ['stun', 1.5], kb: 6 });
+      k.aoe(c, 6, 14, { tags: ['proc'], status: ['stun', 1.2], kb: 6 });
     }); } },
   { id: 'skyhook', name: 'Grounding Arc', tier: 1, req: ['fork'], desc: 'Current through a flying enemy arcs to the ground, paralyzing it so it falls.',
     on: (k) => k.onHit((e) => {
@@ -334,7 +342,7 @@ const ARC: Tal[] = [
     }) },
   { id: 'lance', name: 'Voltaic Lance', tier: 2, grants: 'lance', icon: I.lance, desc: 'Unlocks Voltaic Lance: build up charge and release a single piercing bolt.' },
   { id: 'feedback', name: 'Return Stroke', tier: 2, req: ['static'], desc: 'Chained current surges back into the first target, and each jump feeds energy back to you.',
-    on: (k) => k.hook('chain', (e: Entity, i: number, first: Entity) => { k.energy(2); if (i >= 1 && k.cd('fb', 0.3)) { k.log('feedback'); k.after(0.15, () => zap(k, first, 10, k.chest(e), 1.2)); } }) },
+    on: (k) => k.hook('chain', (e: Entity, i: number, first: Entity) => { k.energy(2); if (i >= 1 && k.cd('fb', 0.3)) { k.log('feedback'); k.after(0.15, () => zap(k, first, 8, k.chest(e), 1.2)); } }) },
   { id: 'ricochet', name: 'Rebound', tier: 3, req: ['fork'], desc: 'Bolts that strike the world ricochet off the surface into the nearest enemy.',
     on: (k) => k.hook('bolt', (p: Vec3, t: Entity | null) => { if (t) return; const e = k.nearest(p, 30); if (!e) return; k.log('ricochet'); k.after(0.08, () => fireBolt(k, p, k.chest(e), e, 12, false)); }) },
   { id: 'aftershock', name: 'Ionized Wake', tier: 3, req: ['lance'], desc: 'The air along a Voltaic Lance stays ionized for four seconds and shocks anything that crosses it.',
@@ -422,7 +430,7 @@ const GRID: Tal[] = [
       const ends: (() => Vec3 | null)[] = [() => (k.pos.distanceTo(c.p) < 40 ? k.chest() : null), ...others.map((o) => () => (o.alive ? o.top : null))];
       for (const end of ends) {
         k.own(k.fx.bolt(c.top, c.top, { color: pal(k).main, width: 0.35, life: 10, jag: 0.05, follow: () => { const e = end(); return c.alive && e ? [c.top, e] : null; } }));
-        k.every(0.4, 10, () => { if (!c.alive) return false; const e = end(); if (e) for (const f of k.line(k.ground(c.top).setY(c.p.y + 1), e, 2.5)) k.hit(f, 6, { status: ['stun', 0.5] }); });
+        k.every(0.4, 10, () => { if (!c.alive) return false; const e = end(); if (e) for (const f of k.line(k.ground(c.top).setY(c.p.y + 1), e, 2.5)) k.hit(f, 4, { status: ['stun', 0.5] }); });
       }
     }) },
   { id: 'livewire', name: 'Third Rail', tier: 3, req: ['riptide'], desc: 'Striking near cable car tracks or rails sends current racing 50 meters along the line.',

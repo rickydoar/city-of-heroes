@@ -285,7 +285,7 @@ const hunger = branch('shadow', 'hunger', 0, [
       st(k).hooks.siphon.push((e, p) => {
         k.proc('forkedLash');
         const more = k.sorted(p, 12).filter((x) => x !== e).slice(0, 2);
-        for (const x of more) { S.lash(k.fx, p, center(x), 0.12 * k.sc(0.6), 0.4, SHADOW, k.m * 0.5); drink(k, x, 8, 0.8, 'shadow.forkedLash'); }
+        for (const x of more) { S.lash(k.fx, p, center(x), 0.12 * k.sc(0.6), 0.4, SHADOW, k.m * 0.5); drink(k, x, 6, 0.8, 'shadow.forkedLash'); }
         if (!more.length) {
           S.lash(k.fx, k.sock('handL'), p, 0.12, 0.4, DRAIN, k.m * 0.5);
           if (e) drink(k, e, 5, 0.5, 'shadow.forkedLash', false);

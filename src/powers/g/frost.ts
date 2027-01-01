@@ -13,7 +13,7 @@ export class Frost {
   patches: Patch[] = [];
   /** chill stacks needed to freeze */
   threshold = 4;
-  freezeTime = 2.5;
+  freezeTime = 2.2;
   private coats = 0;
   private props = new Map<Prop, number>();
   thrown = new Map<Prop, (p: Vec3) => void>();
@@ -36,13 +36,14 @@ export class Frost {
     if (!e.alive) return;
     const k = this.k, c = this.rec(e);
     if (this.frozen(e)) return;
+    if (k.now < c.immune && !e.tags.has('boss')) return; // freshly thawed enemies resist for a moment
     c.stacks += n; c.t = k.now;
     const need = this.threshold * this.bulk(e);
     // An enemy worn down by the cold freezes before it can die unfrozen.
     const worn = !c.count && !e.tags.has('boss') && e.health < e.maxHealth * 0.55 && c.stacks >= 1.4;
     if ((c.stacks >= need - 1e-6 || worn) && k.now >= c.immune) { this.freeze(e); return; }
     c.stacks = Math.min(c.stacks, need);
-    k.status(e, 'chill', 4, Math.min(0.6, 0.2 + (0.4 * c.stacks) / need));
+    k.status(e, 'chill', 3, Math.min(0.5, 0.2 + (0.3 * c.stacks) / need));
     if (!c.coat?.alive && this.coats < 10 && e.object) { c.coat = k.fx.coat(e.object, e.height, { grow: 0.8, max: 0.55, opacity: 0.6 }); this.coats++; }
   }
 
@@ -61,11 +62,11 @@ export class Frost {
     if (this.frozen(e) && c.shell?.alive) return false;
     const boss = e.tags.has('boss');
     if (boss) dur *= 0.4; else if (k.heavy(e)) dur *= 0.8;
-    c.stacks = 0; c.until = k.now + dur; c.immune = k.now + dur + (boss ? 8 : k.heavy(e) ? 4 : 2);
+    c.stacks = 0; c.until = k.now + dur; c.immune = k.now + dur + (boss ? 8 : 4);
     c.coat?.stop(0.2); c.coat = undefined;
     e.removeStatus('chill');
     k.status(e, 'freeze', dur, 1);
-    if (!e.statuses.has('freeze')) return false; // immune
+    if (!e.statuses.has('freeze')) { if (!boss) { c.immune = 0; c.stacks = this.threshold * this.bulk(e); } return false; } // immune
     c.count++;
     const air = e.position.y - k.floor(e.position.x, e.position.z, e.position.y + 1) > 1.5;
     let live = 0; for (const o of this.chill.values()) if (o.shell?.alive) live++;

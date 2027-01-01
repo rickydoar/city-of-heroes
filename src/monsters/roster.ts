@@ -118,8 +118,8 @@ export const ROSTER: Def[] = [
     kind: 'beetle', name: 'Bombardier Scarab', family: 'insect', tier: 2, min: 9, max: 36, voice: 'small', blood: 0x8a8030,
     desc: 'An armored beetle whose iridescent shell scatters energy blasts. Takes wing to ram distant targets and sprays scalding chemicals. Heavy blows crack the shell.',
     scale: 1.1, radius: 0.8, height: 0.95, mass: 150, hp: 50, speed: 7, cost: 1.5, pack: [1, 3], armor: 0.7,
-    resist: { energy: 0.5, fire: 0.6, force: 1.4, kinetic: 1.4, cold: 1.3 }, tags: ['ground', 'armored', 'antiRanged', 'insect'], counters: ['energy', 'fire', 'ice'],
-    attacks: [charge(7, 35, 10, 24, { wreck: 4 }), breath('acid', 8, 2.4, 'fire', { status: ['burn', 2, 1.5] }), leap(8, 30, 8, { air: true, cd: 8 }), melee('bite', 1.4, 7)],
+    resist: { energy: 0.65, fire: 0.7, force: 1.4, kinetic: 1.4, cold: 1.3 }, tags: ['ground', 'armored', 'antiRanged', 'insect'], counters: ['energy', 'fire', 'ice'],
+    attacks: [charge(7, 35, 10, 24, { wreck: 4 }), breath('acid', 8, 2, 'fire', { status: ['burn', 2, 1.5] }), leap(8, 30, 8, { air: true, cd: 8 }), melee('bite', 1.4, 7)],
     variants: [{ name: 'Cobalt Scarab', from: 22, look: { hue: 2.2, sat: 0.8 }, resist: { electric: 0.5, energy: 0.7, fire: 1.4, force: 1.3 }, extra: spit('shard', 40, 7, { type: 'electric' }) }],
   },
   {

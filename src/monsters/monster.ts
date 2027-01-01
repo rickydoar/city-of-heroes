@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { powerScale, type DamageInfo, type DamageType, type Entity, type SpawnOpts, type StatusEffect, type StatusId, type Team } from '@/contracts';
-import { monsterDamage, monsterHealth } from '@/core/balance';
+import { BURST, monsterDamage, monsterHealth, softenBurst } from '@/core/balance';
 import { Animator, type AnimInput, type Pose } from './anim';
 import { CLIPS, ClipCreature, clipsLoaded, loadClips } from './clips';
 import type { Decal } from './fx';
@@ -14,7 +14,7 @@ const HARD_CC = new Set<string>(['stun', 'freeze', 'shock', 'lift', 'fear', 'con
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 let nextId = 5_000_000;
 /** Elites of light creatures get a larger boost than elites of giants. */
-const eliteHealth = (d: Def) => Math.max(3.2, 5.5 - d.cost * 0.4);
+const eliteHealth = (d: Def) => Math.max(2.8, 4.6 - d.cost * 0.3);
 const frac = (m: number) => (m > 3 ? m / 100 : Math.max(0, m));
 
 interface Body { root: THREE.Group; u: SkinUniforms; setLod(on: boolean): void; socket(n: string, out: THREE.Vector3): THREE.Vector3; dispose(): void }
@@ -45,7 +45,7 @@ export class Monster implements Entity {
   cds = new Map<string, number>(); gcd = 0.2 + Math.random() * 0.6; run: Running | null = null; hasToken = false; tokenOn?: Entity;
   held = false; heldBy?: Entity; airborne = false; launched = false; downT = 0; staggerT = 0; poise = 0;
   knock = new THREE.Vector3(); // external horizontal velocity
-  ccImmune = 0; poiseLock = 0; ccChain = 0; shockLock = 0; convertT = 0; lifeT = Infinity; summoner?: Monster;
+  ccImmune = 0; poiseLock = 0; burst = 0; launchLock = 0; shockLock = 0; convertT = 0; lifeT = Infinity; summoner?: Monster;
   slot = Math.random() * 6.28; strafe = Math.random() < 0.5 ? -1 : 1; strafeT = 0; dodgeT = 0;
   stuckT = 0; avoid = 0; avoidT = 0; lastPos = new THREE.Vector3();
   deadT = 0; removed = false; flash = 0; dotT = 0; fxT = 0; animAcc = 0; far = false; enraged = 0; lastHitBy?: Entity; wreckT = 3 + Math.random() * 5;
@@ -63,7 +63,7 @@ export class Monster implements Entity {
     const grow = 1 + Math.min(0.25, Math.max(0, this.level - def.min) * 0.008);
     const k = grow * (this.variant?.scale ?? 1) * (this.elite ? 1.3 : 1) * (0.94 + r() * 0.12);
     this.scale = def.scale * k; this.radius = def.radius * k; this.height = def.height * k; this.mass = def.mass * k * k * k;
-    this.maxHealth = this.health = Math.round(def.hp * this.ps * monsterHealth(this.level) * (this.variant?.hp ?? 1) * (this.elite ? eliteHealth(def) * (this.affix?.hp ?? 1) : 1));
+    this.maxHealth = this.health = Math.round(def.hp * this.ps * this.tuned(monsterHealth(this.level)) * (this.variant?.hp ?? 1) * (this.elite ? eliteHealth(def) * (this.affix?.hp ?? 1) : 1));
     this.speed = def.speed * (this.affix?.speed ?? 1) * (0.95 + r() * 0.1);
     this.resist = { ...(this.variant?.resist ?? def.resist), ...(this.affix?.resist ?? {}) };
     this.attacks = [...def.attacks]; if (this.variant?.extra) this.attacks.push(this.variant.extra); if (this.affix?.extra) this.attacks.push(this.affix.extra);
@@ -91,7 +91,9 @@ export class Monster implements Entity {
     if (!this.alive) this.anim.die(0);
   }
 
-  get dmgMul() { return this.ps * monsterDamage(this.level) * (this.elite ? (this.level < 15 ? 1.5 : 1.7) : 1) * (1 + this.enraged * 0.2); }
+  /** Minions called by a boss get half the extra toughness, to keep boss fights near their old pace. */
+  private tuned(x: number) { return this.group?.startsWith('boss-') ? 1 + (x - 1) * 0.5 : x; }
+  get dmgMul() { return this.ps * this.tuned(monsterDamage(this.level)) * (this.elite ? (this.level < 25 ? 1.3 : 1.5) : 1) * (1 + this.enraged * 0.2); }
   center(out: THREE.Vector3) { return out.set(this.position.x, this.position.y + this.height * 0.55, this.position.z); }
   socket(n: string, out: THREE.Vector3) { return this.model ? this.model.socket(n, out) : this.center(out); }
   has(s: StatusId) { return this.statuses.has(s); }
@@ -110,7 +112,11 @@ export class Monster implements Entity {
     }
     if (this.downT > 0) mult *= 1.2;
     if (this.has('freeze') && (info.type === 'physical' || info.type === 'kinetic') && !dot) mult *= 1.3;
-    const dealt = Math.max(0, info.amount * mult);
+    let dealt = Math.max(0, info.amount * mult);
+    if (info.source?.team === 'player' && this.team === 'monster' && !tags.includes('ultimate') && !tags.includes('execute') && !tags.includes('bossDeath')) {
+      dealt = softenBurst(dealt, this.maxHealth, this.burst);
+      this.burst = Math.min(BURST.free, this.burst + dealt / this.maxHealth);
+    }
     this.health -= dealt;
     if (info.source && info.source !== this) { this.lastHitBy = info.source; this.sys.aggro(this, info.source); }
     const frac = dealt / this.maxHealth;
@@ -142,7 +148,11 @@ export class Monster implements Entity {
       if (id === 'lift' && this.def.anchored) { id = 'slow'; s = { ...s, id, magnitude: 0.4 }; }
       else {
         if (this.ccImmune > 0 && s.source?.team !== 'monster') return;
-        if (id === 'shock') { if (this.shockLock > 0 || this.def.mass > 5000) return; dur = Math.min(dur, 1); this.shockLock = dur + 2.5; }
+        if (id === 'shock') { if (this.shockLock > 0 || this.def.mass > 5000) return; dur = Math.min(dur, 0.6); this.shockLock = dur + 3; }
+        else if (s.source?.team !== 'monster' && Number.isFinite(dur)) {
+          if (this.statuses.has(id) && id !== 'lift') return; // control can't be refreshed while it lasts
+          if (id === 'stun' || id === 'knockdown') dur = Math.min(dur, 2);
+        }
         if (this.elite) dur *= 0.6; if (this.mass > 5000) dur *= 0.6;
         if (id === 'freeze' && (this.resist.cold ?? 1) < 0.7) dur *= 0.5;
       }
@@ -158,9 +168,8 @@ export class Monster implements Entity {
   removeStatus(id: StatusId) {
     if (!this.statuses.delete(id)) return;
     if (HARD_CC.has(id) && id !== 'shock') {
-      // Repeated control wears off: ordinary monsters shrug off a third lock in a row.
-      if (this.elite || this.mass > 2000) this.ccImmune = 4;
-      else if (++this.ccChain >= 2) { this.ccChain = 0; this.ccImmune = 2; }
+      // After breaking free a monster gets a moment to act before it can be locked down again.
+      this.ccImmune = this.elite || this.mass > 2000 ? 4 : id === 'root' ? 1.5 : 2.5;
     }
     if (id === 'lift') this.launched = true;
   }
@@ -175,9 +184,10 @@ export class Monster implements Entity {
     // Survivors stay in the fight; only killing blows send bodies flying down the block.
     if (this.alive) this.knock.clampLength(0, 26);
     const up = this.alive && v.y > 0 ? Math.min(v.y * k, Math.max(0, 18 - Math.max(0, this.velocity.y))) : v.y * k;
+    if (this.alive && this.launchLock > 0 && !this.launched) return;
     if (up > (this.alive ? 6.5 : 2.5) || (this.airborne && this.launched && up !== 0)) {
-      this.velocity.y = Math.max(this.velocity.y, 0) + up; this.airborne = true; this.launched = true; this.sys.interrupt(this);
-    } else if (Math.hypot(v.x, v.z) * k > 14 && this.mass < 2000) { this.velocity.y = 4; this.airborne = true; this.launched = true; this.sys.interrupt(this); }
+      this.velocity.y = Math.max(this.velocity.y, 0) + up; this.airborne = true; this.launched = true; this.launchLock = 3.5; this.sys.interrupt(this);
+    } else if (Math.hypot(v.x, v.z) * k > 14 && this.mass < 2000) { this.velocity.y = 4; this.airborne = true; this.launched = true; this.launchLock = 3.5; this.sys.interrupt(this); }
   }
   setHeld(held: boolean, by?: Entity) {
     if (held === this.held) return;
@@ -194,7 +204,7 @@ export class Monster implements Entity {
   get disabled() { return this.held || this.downT > 0 || this.has('stun') || this.has('freeze') || this.has('shock') || this.has('lift'); }
   get moveMul() {
     if (this.has('root')) return 0;
-    return Math.max(0.15, 1 - Math.min(0.85, Math.max(this.mag('slow'), this.mag('chill')))) * (1 + Math.min(2, this.mag('haste')));
+    return Math.max(0.3, 1 - Math.min(0.7, Math.max(this.mag('slow'), this.mag('chill')))) * (1 + Math.min(2, this.mag('haste')));
   }
   pose(): Pose {
     if (this.has('freeze')) return 'frozen';

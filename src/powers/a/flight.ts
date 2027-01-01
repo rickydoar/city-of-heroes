@@ -244,7 +244,7 @@ function diveImpact(k: K, at: Vec3, power: number, scale = 1) {
   const r = k.lv(9, 16) * (0.7 + power * 0.5) * scale;
   k.fx.quake(at, r, pal, Math.max(0.4, k.m));
   k.ph.dustRing(at, r * 1.4, 20, { a: 0.35, life: 2.5 });
-  k.blast(at, r, (40 + power * 30) * scale, { kb: 18, up: 12, d: Math.min(100, (20 + power * 25 + k.m * 20) * scale), st: ['stun', 1.2] });
+  k.blast(at, r, (28 + power * 24) * scale, { kb: 18, up: 12, d: Math.min(100, (20 + power * 25 + k.m * 20) * scale), st: ['stun', 1.2] });
   k.scatter(at, r * 1.2, 18, 6);
   k.s.onDive?.(at, r);
 }

@@ -89,7 +89,7 @@ const crush: Act = {
   desc: 'Multiply gravity over an area. Enemies are pinned flat, fliers are pulled out of the sky and cars are pressed into the road.',
   cast(k) {
     const g = k.aimGround(60, 3), R = k.lv(5, 12);
-    crushAt(k, g, R, 32);
+    crushAt(k, g, R, 26);
     if (k.use('aftershock')) k.repeat(3, 0.5, (i) => k.later(0.5, () => { const r = R * (1.25 + i * 0.3); press(k, g, r * 0.8, 6); k.fx.shake(0.25); k.aoe(g, r, 9, { status: ['slow', 2, 0.5], destr: 10 }); }));
     if (k.use('faultline')) wave(k, g, k.fwd(), 32, 4, 28, (p, i) => { if (i % 2 === 0) { press(k, p, 3.5, 7); k.fx.scorch(p, WARP, 3.5, 5); k.smash(p, 4, 22); } }, (e) => k.hit(e, 22, { kb: V(0, -20, 0), status: ['stun', 1.5] }), 2.5);
   },

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { powerScale, type AreaDamage, type CombatSystem, type DamageInfo, type DamageType, type Entity, type GameContext, type StatusEffect, type Team, type Vec3 } from '@/contracts';
+import { outputScale } from './balance';
 import { bodyDist, isHostile } from './entities';
 import type { Bus } from './events';
 import { clamp, reportError } from './util';
@@ -53,6 +54,7 @@ export class Combat implements CombatSystem {
 
   private resolve(target: Entity, input: DamageInfo): number {
     let info: DamageInfo = { ...input };
+    if (info.source && info.source === this.ctx.player && target.team === 'monster' && !target.tags?.has('boss')) info.amount *= outputScale(this.ctx.powers, info);
     for (const m of this.mods) {
       try {
         const r = m(target, info);
