@@ -7,7 +7,7 @@ Load order: audio, world, landmarks*, citylight, nature, city, destruction, deta
 To try one module on this branch, check its folders out and open `/?play&level=10&powers=fire&nolock` (with `src/game`) or `/?level=10&powers=fire` (without). `window.__game` exposes `ctx`, `render`, `player`, `kit`, `rig`, `input`, `loaded`, `errors()` and `step(n, dt, draw)`.
 
 ## URL parameters
-`?quality=low|medium|high|ultra`, `time=<0-24|golden|midday|twilight|midnight>`, `sunbearing=<deg>`, `scale=<0-1>` (render scale), `freeze` (stop the clock), `fog=`, `overcast=`, `storm=`, `seed=`, `nohud`, `fixedres` (no dynamic resolution), `manual` (drive with `__game.step`), `stub=world,city|all|powers`, `nomonsters` (stub monsters only). `nolock` (drag to look). `level`, `powers` and the other session flags are read by the game module.
+`?quality=low|medium|high|ultra`, `time=<0-24|golden|sunset|midday|twilight|midnight>`, `sunbearing=<deg>`, `scale=<0-1>` (render scale), `freeze` (stop the clock), `fog=`, `overcast=`, `storm=`, `seed=`, `nohud`, `fixedres` (no dynamic resolution), `manual` (drive with `__game.step`), `stub=world,city|all|powers`, `nomonsters` (stub monsters only). `nolock` (drag to look). `level`, `powers` and the other session flags are read by the game module.
 
 ## Conventions the engine assumes
 - **Camera**: `cam.pitch > 0` looks up. `cam.yaw` uses the same convention as `player.yaw`.
@@ -18,12 +18,13 @@ To try one module on this branch, check its folders out and open `/?play&level=1
 - `cone` half angles are radians (values above PI are read as degrees). `damageArea` without a source hits monsters.
 - **Locomotion**: `moveAndCollide` integrates velocity without gravity. Overrides are tried from highest priority down. The engine does not reset `player.locomotion` on loadout changes; `player.resetLocomotion()` is available.
 - **Player extras**: `player.revive()` (in place), `player.respawn(point?)`, `player.setLevel(n)`, `player.swimming`, `player.sprinting`. With the real game module, it owns level, death and respawn. Without it the engine respawns the player after 8 s (`player.autoRespawn = 0` disables).
+- **Avatar extras**: if `avatar.animations()` lists `mantle`, `kickAir` or `kickFly`, the engine uses them.
 - **Camera settings**: `cam.sensitivity`, `cam.invertY`, `cam.baseFov`, `cam.shakeScale`. `render.setQuality(q)` saves the choice and adjusts resolution; effect passes change on reload.
 - **Audio**: the engine plays no explicit movement or combat sounds. The audio module derives them from events and its own kit hook. The engine emits `audio:weather {rain, storm}`.
 - **Lights**: `render.light` intensity is artistic: 1-4 is the useful range. Larger values, including candela-style tens or hundreds, are compressed smoothly.
 - **Weather**: `setWeather({})` returns to the default. Omitted fields keep their value, except that clearing fog, overcast and storm together also clears the tint. `render.weather` returns the requested weather; pass that object back to `setWeather` to restore it. Tints are normalized to keep their hue without darkening the sky.
 - **Fog**: applied in screen space between opaque and transparent geometry. Transparent materials that write depth are fogged; set `object.userData.fogged = true|false` to override.
-- **World**: optional `world.startYaw` sets the opening view; otherwise the camera faces the origin. Optional `world.sunBearing` (degrees) aims the opening sun. Landmark exclusions are collected in `world.exclusions`.
+- **World**: optional `world.startYaw` sets the opening view; otherwise the camera faces the origin. Optional `world.sunBearing` (degrees) aims the opening sun; otherwise the engine aims a 22 degree sun just off the dominant street-grid axis near the start. Landmark exclusions are collected in `world.exclusions`.
 - **Destruction**: optional `raycast`, `collide` and `floorHeight` from `src/destruction` are layered over `ctx.world`. Return `null` where nothing changed. A floor below `world.groundHeight` at a point where the world's floor is the terrain counts as a crater and replaces the terrain height. The stub world implements `world.buildings` for testing.
 
 ## Rendering extras (beyond the contract)

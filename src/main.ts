@@ -13,6 +13,8 @@ import { createStubHero } from '@/core/stubs/hero';
 import { createStubAudio, createStubCity, createStubGame, createStubMonsters, createStubPowers, createStubUI } from '@/core/stubs/systems';
 import { Renderer } from '@/render';
 import { detectQuality, isQuality } from '@/render/quality';
+import { gridSunBearing } from '@/render/aim';
+import { bearingOf } from '@/render/lighting';
 import { Rig } from '@/player/camera';
 import { PlayerController } from '@/player/player';
 import { Kit } from '@/player/kit';
@@ -53,7 +55,7 @@ async function load<T>(name: string, fn: string, args: unknown[], fallback?: () 
 
 async function start() {
   const { quality, gpu, software } = detectQuality(params);
-  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.3, 20000);
+  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.3, 45000);
   progress(0.05, 'Lighting the sky');
   await frame();
   const render = new Renderer(document.getElementById('app')!, camera, quality);
@@ -154,7 +156,8 @@ async function start() {
   if (params.has('nohud')) ctx.uiRoot.style.display = 'none';
 
   // ---- Engine-level wiring ----
-  if (w.sunBearing !== undefined) render.aimSun(w.sunBearing);
+  const bearing = w.sunBearing ?? gridSunBearing(ctx.world, bearingOf(render.sunDirection));
+  if (bearing !== null) render.aimSun(bearing);
   if (params.has('sunbearing')) render.aimSun(Number(params.get('sunbearing')));
   const tp = params.get('time');
   if (tp) { if (Number.isFinite(Number(tp))) render.setTimeOfDay(Number(tp)); else render.setPreset(tp); }
@@ -216,6 +219,7 @@ async function start() {
     }
     run(always, paused ? realDt : dt);
     if (!paused) guard('camera', () => rig.update(dt, realDt));
+    render.groundLevel = Math.max(ctx.world.seaLevel, ctx.world.groundHeight(camera.position.x, camera.position.z));
     render.underwater = camera.position.y < ctx.world.seaLevel - 0.05 && ctx.world.isWater(camera.position.x, camera.position.z);
   };
 

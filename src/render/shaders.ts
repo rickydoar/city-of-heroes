@@ -54,7 +54,7 @@ uniform vec3 uSunView;
 void main() {
   vec2 cuv = snap(vUv);
   float d = textureLod(tDepth, cuv, 0.0).r;
-  if (d >= 0.99999) { gl_FragColor = vec4(1.0, 1.0, 60000.0, 1.0); return; }
+  if (d >= 0.9999999) { gl_FragColor = vec4(1.0, 1.0, 60000.0, 1.0); return; }
   vec3 P = viewPos(cuv, d);
   float z = -P.z;
   if (z > 600.0) { gl_FragColor = vec4(1.0, 1.0, z, 1.0); return; }
@@ -176,7 +176,7 @@ void main() {
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
     float sd = textureLod(tDepth, uv, 0.0).r;
     float dz = -q.z - viewZ(sd);
-    if (dz > 0.02 + t * 0.01 && sd < 0.99999) {
+    if (dz > 0.02 + t * 0.01 && sd < 0.9999999) {
       float thick = max(0.3 + z * 0.02, abs(R.z) * (t - prevT) * 1.2 + 0.2);
       if (dz < thick) {
         float lo = prevT, hi = t;
@@ -253,7 +253,7 @@ float density(vec3 p, bool detail) {
 void main() {
   float d = texture2D(tDepth, vUv).r;
   vec3 vr = viewRay(vUv);
-  float z = d >= 0.99999 ? 30000.0 : viewZ(d);
+  float z = d >= 0.9999999 ? 30000.0 : viewZ(d);
   float maxT = min(z / max(-vr.z, 1e-3), 16000.0);
   vec3 rd = normalize(mat3(uCamWorld) * vr);
   float topY = uBank.y * 1.5;
@@ -325,7 +325,7 @@ void main() {
   float d = texture2D(tDepth, vUv).r;
   vec3 vr = viewRay(vUv);
   vec3 rd = normalize(mat3(uCamWorld) * vr);
-  bool sky = d >= 0.99999;
+  bool sky = d >= 0.9999999;
   float dist = sky ? 1e5 : viewZ(d) / max(-vr.z, 1e-3);
   float T = 1.0;
   vec3 L = vec3(0.0);
@@ -403,9 +403,9 @@ void main() {
   }
   m1 /= 9.0; m2 /= 9.0;
   vec3 sig = sqrt(max(m2 - m1 * m1, 0.0));
-  vec4 hp = uInvProjU * vec4(duv * 2.0 - 1.0, min(dmin, 0.99999) * 2.0 - 1.0, 1.0);
+  vec4 hp = uInvProjU * vec4(duv * 2.0 - 1.0, min(dmin, 0.9999999) * 2.0 - 1.0, 1.0);
   vec3 vp = hp.xyz / hp.w;
-  if (dmin >= 0.99999) vp = normalize(vp) * 50000.0;
+  if (dmin >= 0.9999999) vp = normalize(vp) * 50000.0;
   vec3 wp = (uCamWorld * vec4(vp, 1.0)).xyz;
   vec3 rel = wp - uMover.xyz;
   bool mover = length(rel.xz) < uMover.w && abs(rel.y) < uMover.w * 1.6;
@@ -561,7 +561,7 @@ void main() {
   #ifdef MOTION_BLUR
   if (uMotionBlur > 0.0) {
     float d = texture2D(tDepth, vUv).r;
-    vec3 wp = (uCamWorld * vec4(d >= 0.99999 ? viewRay(vUv) * 50000.0 : viewPos(vUv, d), 1.0)).xyz;
+    vec3 wp = (uCamWorld * vec4(d >= 0.9999999 ? viewRay(vUv) * 50000.0 : viewPos(vUv, d), 1.0)).xyz;
     vec3 rel = wp - uMover.xyz;
     if (!(length(rel.xz) < uMover.w * 1.3 && abs(rel.y) < uMover.w * 1.8)) {
       vec4 pc = uPrevVP * vec4(wp, 1.0);
@@ -602,7 +602,7 @@ void main() {
     float vis = 0.0;
     for (int i = 0; i < 5; i++) {
       vec2 o = vec2(cos(float(i) * 1.256), sin(float(i) * 1.256)) * 0.006;
-      vis += step(0.99999, texture2D(tDepth, uSunScreen.xy + o).r) * 0.2;
+      vis += step(0.9999999, texture2D(tDepth, uSunScreen.xy + o).r) * 0.2;
     }
     vis *= uSunScreen.z;
     if (vis > 0.0) {
@@ -616,7 +616,7 @@ void main() {
         fl += tint * smoothstep(sz, sz * 0.6, g) * (0.5 + 0.5 * smoothstep(0.0, sz, g));
       }
       float sd = length((vUv - uSunScreen.xy) * asp);
-      col += uSunCol * vis * (fl * 0.02 + exp(-sd * 8.0) * 0.05);
+      col += uSunCol * vis * (fl * 0.02 + exp(-sd * 5.0) * 0.1);
     }
   }
 
@@ -626,13 +626,15 @@ void main() {
   // Grade after slop-newyork (MIT): split tone, contrast about mid grey, saturation + vibrance.
   col *= mix(vec3(0.965, 1.005, 1.045), vec3(1.0), smoothstep(0.02, 0.6, l)) * mix(vec3(1.0), vec3(1.035, 1.005, 0.965), smoothstep(0.6, 3.0, l));
   // Ease contrast off in the highlights so sunlit ground keeps its texture.
-  col *= pow(max(l, 1e-4) / 0.18, (uGrade.x - 1.0) * (1.0 - 0.6 * smoothstep(0.4, 3.0, l)));
+  col *= pow(max(l, 1e-4) / 0.18, (uGrade.x - 1.0) * (1.0 - 0.4 * smoothstep(0.5, 3.0, l)));
   float mx = max(col.r, max(col.g, col.b)), chroma = mx - min(col.r, min(col.g, col.b));
-  col = max(mix(vec3(luma(col)), col, uGrade.y + 0.1 * (1.0 - chroma / max(mx, 1e-4))), 0.0);
+  col = max(mix(vec3(luma(col)), col, uGrade.y + 0.08 * (1.0 - chroma / max(mx, 1e-4))), 0.0);
   float vr = rad / length(asp * 0.5);
   col *= 1.0 - smoothstep(0.35, 1.0, vr) * uVignette;
   col = agx(col);
-  col = clamp(mix(vec3(luma(col)), col, 1.4), 0.0, 1.0);
+  // Restore what AgX removes, easing off on colors that are already strong.
+  float sat = (max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b))) / max(max(col.r, max(col.g, col.b)), 1e-3);
+  col = clamp(mix(vec3(luma(col)), col, mix(1.35, 1.1, smoothstep(0.5, 0.95, sat))), 0.0, 1.0);
   col = mix(col, vec3(luma(col)), uDesat);
   col = toSRGB(col);
   col = mix(col, vec3(0.45, 0.03, 0.02), uHurt * smoothstep(0.4, 1.05, rad) * 0.6);

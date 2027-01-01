@@ -20,18 +20,22 @@ type NumKey = Exclude<keyof Preset, ColorKey | 'elev'>;
 export type LightState = { [K in ColorKey]: THREE.Color } & { [K in NumKey]: number };
 
 const PRESETS: Preset[] = [
-  { elev: -18, lightColor: 0x8cb0e8, lightIntensity: 0.6, hemiSky: 0x4a5068, hemiGround: 0x3c3438, hemiIntensity: 1.3, fogColor: 0x1a1816, fogDensity: 0.0002, haze: 0.002,
+  { elev: -18, lightColor: 0x8cb0e8, lightIntensity: 0.7, hemiSky: 0x4e5670, hemiGround: 0x5a4a40, hemiIntensity: 2.2, fogColor: 0x1a1816, fogDensity: 0.0002, haze: 0.002,
     interiorGlow: 1.55, wetness: 0.62, envIntensity: 0.3, mie: 0.025, cloudCoverage: 0.22, cloudDensity: 0.25, skyExposure: 0.022, night: 1, glowZenith: 0x15171d, glowHorizon: 0x524840,
-    exposure: 1.5, key: 0.04, contrast: 1.3, saturation: 1.08, bloom: 0.3, threshold: 1.0, balR: 0.985, balG: 1, balB: 1.035 },
-  { elev: -5, lightColor: 0x8cb0e8, lightIntensity: 0, hemiSky: 0x4c6ca8, hemiGround: 0x5a4c4c, hemiIntensity: 0.95, fogColor: 0x353c58, fogDensity: 0.00032, haze: 0.0016,
+    exposure: 1.4, key: 0.04, contrast: 1.2, saturation: 1.0, bloom: 0.3, threshold: 1.0, balR: 0.985, balG: 1, balB: 1.035 },
+  { elev: -5, lightColor: 0x8cb0e8, lightIntensity: 0, hemiSky: 0x5a70a0, hemiGround: 0x7a6050, hemiIntensity: 1.7, fogColor: 0x353c58, fogDensity: 0.00032, haze: 0.0016,
     interiorGlow: 1.25, wetness: 0.55, envIntensity: 0.5, mie: 0.02, cloudCoverage: 0.4, cloudDensity: 0.42, skyExposure: 4.0, night: 0, glowZenith: 0x22386e, glowHorizon: 0x2e3a5e,
-    exposure: 1.06, key: 0.05, contrast: 1.3, saturation: 1.0, bloom: 0.28, threshold: 1.05, balR: 0.99, balG: 1.0, balB: 1.03 },
-  { elev: 6, lightColor: 0xffbb78, lightIntensity: 5, hemiSky: 0x9abbe6, hemiGround: 0xc88a62, hemiIntensity: 1.48, fogColor: 0xdcc5ae, fogDensity: 0.00024, haze: 0.0012,
+    exposure: 1.2, key: 0.06, contrast: 1.22, saturation: 0.95, bloom: 0.3, threshold: 1.0, balR: 1.01, balG: 1.0, balB: 1.01 },
+  { elev: 6, lightColor: 0xffbb78, lightIntensity: 5, hemiSky: 0xa4bce0, hemiGround: 0xc8906a, hemiIntensity: 1.4, fogColor: 0xdcc5ae, fogDensity: 0.00024, haze: 0.0012,
     interiorGlow: 0.48, wetness: 0.28, envIntensity: 0.54, mie: 0.03, cloudCoverage: 0.36, cloudDensity: 0.38, skyExposure: 0.25, night: 0, glowZenith: 0x46588c, glowHorizon: 0x7c7489,
-    exposure: 0.92, key: 0.1, contrast: 1.32, saturation: 1.1, bloom: 0.2, threshold: 1.2, balR: 1.045, balG: 1, balB: 0.955 },
+    exposure: 0.95, key: 0.1, contrast: 1.32, saturation: 1.05, bloom: 0.2, threshold: 1.2, balR: 1.045, balG: 1, balB: 0.955 },
+  // Late afternoon: high enough to reach into downtown streets, still warm.
+  { elev: 22, lightColor: 0xffc48a, lightIntensity: 6.2, hemiSky: 0xa0bce8, hemiGround: 0xc8946c, hemiIntensity: 1.15, fogColor: 0xdccbb8, fogDensity: 0.00022, haze: 0.0008,
+    interiorGlow: 0.4, wetness: 0.2, envIntensity: 0.6, mie: 0.025, cloudCoverage: 0.34, cloudDensity: 0.37, skyExposure: 0.1, night: 0, glowZenith: 0x3c4c78, glowHorizon: 0x7c7c8c,
+    exposure: 0.78, key: 0.12, contrast: 1.38, saturation: 1.1, bloom: 0.24, threshold: 1.2, balR: 1.04, balG: 1, balB: 0.96 },
   { elev: 60, lightColor: 0xfff5e8, lightIntensity: 6.6, hemiSky: 0xcfe0ff, hemiGround: 0xb89678, hemiIntensity: 1.58, fogColor: 0xc6dcf2, fogDensity: 0.00018, haze: 0.0003,
     interiorGlow: 0.24, wetness: 0.08, envIntensity: 0.58, mie: 0.02, cloudCoverage: 0.32, cloudDensity: 0.35, skyExposure: 0.06, night: 0, glowZenith: 0x3a4048, glowHorizon: 0x7a8694,
-    exposure: 0.58, key: 0.14, contrast: 1.32, saturation: 1.08, bloom: 0.18, threshold: 1.35, balR: 1.015, balG: 1, balB: 0.985 },
+    exposure: 0.62, key: 0.14, contrast: 1.3, saturation: 1.04, bloom: 0.18, threshold: 1.35, balR: 1.015, balG: 1, balB: 0.985 },
 ];
 const NUMS = (Object.keys(PRESETS[0]) as (keyof Preset)[]).filter((k) => k !== 'elev' && !(COLORS as readonly string[]).includes(k)) as NumKey[];
 const tmp = new THREE.Color();
@@ -51,7 +55,6 @@ export function sampleLight(elev: number, out: LightState) {
   while (i < PRESETS.length - 2 && elev > PRESETS[i + 1].elev) i++;
   const a = PRESETS[i], b = PRESETS[i + 1];
   let t = THREE.MathUtils.clamp((elev - a.elev) / (b.elev - a.elev), 0, 1);
-  if (i === 2) t = Math.pow(t, 0.6); // golden warmth fades within the first ~25 degrees
   for (const k of COLORS) out[k].setHex(a[k]).lerp(tmp.setHex(b[k]), t);
   for (const k of NUMS) out[k] = a[k] + (b[k] - a[k]) * t;
   // Blend the resulting sky brightness in log space, then derive exposure from it.

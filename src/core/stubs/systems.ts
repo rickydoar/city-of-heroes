@@ -56,8 +56,10 @@ export async function createStubCity(ctx: GameContext): Promise<{ city: CitySyst
   const s = ctx.world.startPoint;
   const scatter = () => {
     const list = ['crate', 'barrel', 'trash'];
-    for (let i = 0; i < 12; i++) {
-      const q = (ctx.world as any).propSpots?.[i] ?? ctx.world.randomStreetPoint(s, 25);
+    const spots: Vec3[] | undefined = (ctx.world as any).propSpots;
+    const at = spots ? s : ctx.player?.position ?? s;
+    for (let i = 0; i < (spots ? 12 : 4); i++) {
+      const q = spots?.[i] ?? ctx.world.randomStreetPoint(at, 30);
       if (ctx.world.isWater(q.x, q.z)) continue;
       const o = spawn(list[i % 3], q.clone().setY(ctx.world.floorHeight(q.x, q.z, q.y + 2) + 0.6), 0.8);
       o.object.rotation.y = i * 1.7;
@@ -69,7 +71,11 @@ export async function createStubCity(ctx: GameContext): Promise<{ city: CitySyst
     city: { alarm() {}, civiliansNear: () => [], density: 0 },
     props: sys,
     update(dt) {
-      if ((refill += dt) > 30) { refill = 0; if (props.length < 6) scatter(); }
+      if ((refill += dt) > 30) {
+        refill = 0;
+        for (const o of [...props]) if (!o.held && o.position.distanceTo(ctx.player.position) > 150) sys.remove(o);
+        if (props.length < ((ctx.world as any).propSpots ? 6 : 2)) scatter();
+      }
       for (const o of [...props]) {
         if (o.held || !o.live) continue;
         o.velocity.y -= 9.81 * dt * 1.3;

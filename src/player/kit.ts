@@ -22,8 +22,8 @@ const CHAIN: MoveDef[] = [
   { move: 'punch', anim: 'uppercut', dmg: 11, windup: 0.11, recover: 0.28, knock: 2, lift: 7, lunge: 5, stop: 0.06, shake: 0.18, arc: 1 },
 ];
 const FINISHER: MoveDef = { move: 'finisher', anim: 'kickSpin', dmg: 18, windup: 0.18, recover: 0.45, knock: 16, lift: 6, lunge: 8, stop: 0.11, shake: 0.4, arc: 1.8 };
-const SPRINT: MoveDef = { move: 'sprintAttack', anim: 'kick', dmg: 15, windup: 0.12, recover: 0.38, knock: 14, lift: 5, lunge: 16, stop: 0.09, shake: 0.35, arc: 1.1 };
-const AIR: MoveDef = { move: 'airAttack', anim: 'kick', dmg: 12, windup: 0.1, recover: 0.3, knock: 8, lift: 3, lunge: 10, stop: 0.07, shake: 0.25, arc: 1.3 };
+const SPRINT: MoveDef = { move: 'sprintAttack', anim: 'kickFly', dmg: 15, windup: 0.12, recover: 0.38, knock: 14, lift: 5, lunge: 16, stop: 0.09, shake: 0.35, arc: 1.1 };
+const AIR: MoveDef = { move: 'airAttack', anim: 'kickAir', dmg: 12, windup: 0.1, recover: 0.3, knock: 8, lift: 3, lunge: 10, stop: 0.07, shake: 0.25, arc: 1.3 };
 const SLAM: MoveDef = { move: 'airAttack', anim: 'slam', dmg: 16, windup: 0.1, recover: 0.4, knock: 9, lift: 7, lunge: 0, stop: 0.1, shake: 0.5, arc: 4 };
 
 const svg = (d: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -221,7 +221,9 @@ export class Kit implements BaseKit, MoveHooks {
     this.drive.control = 0.1;
     this.drive.vertical = def === AIR || def === SLAM;
     p.drive = this.drive;
-    p.avatar.play(this.anim(def.move, step, def.anim), { duration: (def.windup + def.recover) / speed, speed });
+    // Stretch the clip so its strike (about a third in) meets the end of the windup.
+    const anim = this.anim(def.move, step, def === SPRINT || def === AIR ? p.animOr(def.anim, 'kick') : def.anim);
+    p.avatar.play(anim, { duration: Math.max(def.windup + def.recover, def.windup * 3) / speed, speed });
     this.ctx.events.emit('ability:cast', { abilityId: 'base.melee', powerId: 'base', point: p.position.clone() });
   }
 

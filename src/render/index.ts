@@ -20,7 +20,7 @@ export class Renderer implements RenderSystem {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   fx = new Fx();
-  timeOfDay = eveningHour(6);
+  timeOfDay = eveningHour(22);
   /** Game hours per real second. 0 freezes the clock. */
   daySpeed = 1 / 150;
   sunDirection = new THREE.Vector3(0, 1, 0);
@@ -148,9 +148,9 @@ export class Renderer implements RenderSystem {
     this.sunBearingOffset = bearing - bearingOf(solarDirection(this.timeOfDay, new THREE.Vector3()));
     this.setTimeOfDay(this.timeOfDay);
   }
-  /** Jump to a named look: golden, midday, twilight, midnight. */
+  /** Jump to a named look: golden, sunset, midday, twilight, midnight. */
   setPreset(name: string) {
-    const e = ({ golden: 6, midday: 65, twilight: -5, midnight: -25 } as Record<string, number>)[name];
+    const e = ({ golden: 20, sunset: 6, midday: 65, twilight: -5, midnight: -25 } as Record<string, number>)[name];
     if (e !== undefined) this.setTimeOfDay(eveningHour(e));
   }
 
@@ -345,7 +345,9 @@ export class Renderer implements RenderSystem {
     this.sky.position.setFromMatrixPosition(cam.matrixWorld);
     // Shadow reach grows with altitude.
     const base = this.preset.shadowFar, alt = Math.max(0, cam.position.y - this.groundLevel);
-    this.sun.shadow.camera.far = Math.round(clamp(base + Math.max(0, alt - 40) * 1.5, base, base * 2.2) / 10) * 10;
+    this.sun.shadow.camera.far = Math.round(clamp(base + Math.max(0, alt - 30) * 3, base, base * 4) / 10) * 10;
+    const near = alt > 150 ? 1.2 : 0.3;
+    if (cam.near !== near && (cam.near === 0.3 || cam.near === 1.2)) { cam.near = near; cam.updateProjectionMatrix(); }
     this.lights.update(dt, cam.position, lerp(1.6, 1.0, this.uniforms.night.value));
     this.pipeline.atmos.uLights.value = this.lights.export(this.pipeline.atmos.uLightPos.value, this.pipeline.atmos.uLightCol.value);
     this.rain.update(this.clock, cam.position, smoothstep(0.2, 0.9, this.w.storm), this.tmp.copy(this.uniforms.fogColor.value).multiplyScalar(1.8).addScalar(0.03));
