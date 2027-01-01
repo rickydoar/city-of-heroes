@@ -106,3 +106,18 @@ export function ringPoint(ctx: GameContext, c: Vec3, d: number, angle = rand(0, 
   const q = V(c.x + Math.cos(angle) * d, c.y, c.z + Math.sin(angle) * d);
   return openPoint(ctx, q, d * 0.6, clearance);
 }
+
+/** How far the local district's floor exceeds `level`. Bridge districts can spill onto low-level shoreline. */
+export function overLevel(ctx: GameContext, x: number, z: number, level: number): number {
+  const d = safe(() => ctx.world.districtAt(x, z), null);
+  return d ? d.minLevel - level : 0;
+}
+/** True when p and its surroundings stay out of districts far above `level`. */
+export function safeZone(ctx: GameContext, p: Vec3, level: number, r = 60, margin = 12): boolean {
+  if (overLevel(ctx, p.x, p.z, level) > margin) return false;
+  for (let i = 0; i < 8; i++) {
+    const x = p.x + Math.cos(i * 0.785) * r, z = p.z + Math.sin(i * 0.785) * r;
+    if (!ctx.world.isWater(x, z) && overLevel(ctx, x, z, level) > margin) return false;
+  }
+  return true;
+}

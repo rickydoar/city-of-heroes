@@ -4,7 +4,7 @@ import { Person, CIVILIANS } from '../assets';
 import { Fx, randDir } from '../fx';
 import type { Overlay, Line } from '../overlay';
 import { V, clamp, lerp, smooth, ease, rand, pick, yawTo, angleLerp, dist2, sfx, safe, isOpen, damp, clearWalk, groundAt, openPoint } from '../util';
-import { ARC, type OriginSite } from './site';
+import { ARC, isDry, type OriginSite } from './site';
 
 const VOSS = { who: 'Dr. Mara Voss', color: '#8fd0e8' };
 const OKAFOR = { who: 'Dr. Ife Okafor', color: '#e9b872' };
@@ -60,8 +60,8 @@ export class OriginSequence {
   private laneDepth() {
     let best = 10, bn = -1;
     for (const d of [12, 11, 14, 10, 16, 9]) {
-      if (!isOpen(this.ctx, this.site.toWorld(0, -d), 1)) continue;
-      let n = 0; for (let x = -40; x <= 40; x += 8) if (isOpen(this.ctx, this.site.toWorld(x, -d), 1)) n++;
+      if (!isDry(this.ctx, this.site.toWorld(0, -d), 1)) continue;
+      let n = 0; for (let x = -40; x <= 40; x += 8) if (isDry(this.ctx, this.site.toWorld(x, -d), 1)) n++;
       if (n > bn) { bn = n; best = d; }
     }
     return best;
@@ -85,7 +85,7 @@ export class OriginSequence {
   /** Shorten a run so extras stop before walls and water. */
   private clampRun(a: Vec3, b: THREE.Vector3) {
     const n = Math.ceil(dist2(a, b) / 4); let ok = 0;
-    for (let i = 1; i <= n; i++) { if (!isOpen(this.ctx, V(lerp(a.x, b.x, i / n), 0, lerp(a.z, b.z, i / n)), 0.3)) break; ok = i; }
+    for (let i = 1; i <= n; i++) { if (!isDry(this.ctx, V(lerp(a.x, b.x, i / n), 0, lerp(a.z, b.z, i / n)), 0.3)) break; ok = i; }
     if (ok < n) b.lerpVectors(a, b, ok / n);
   }
 
@@ -95,20 +95,20 @@ export class OriginSequence {
     for (let i = 0; i < n; i++) {
       const x = (i % 2 ? 1 : -1) * rand(5, 20), z = -rand(8.6, Math.max(10, depth - 1.5));
       const at = s.toWorld(x, z);
-      if (!isOpen(this.ctx, at, 0.4)) continue;
+      if (!isDry(this.ctx, at, 0.4)) continue;
       this.extra(CIVILIANS[i % CIVILIANS.length], at, pick(['idle', 'look', 'photo', 'photo', 'talk', 'phone', 'idle']));
     }
     // strollers along the lane
     for (let i = 0; i < 5; i++) {
       const at = s.toWorld(this.side * rand(15, 60), -depth - rand(2, 6));
-      if (!isOpen(this.ctx, at, 0.4)) continue;
+      if (!isDry(this.ctx, at, 0.4)) continue;
       const e = this.extra(pick(CIVILIANS), at, 'walk');
       e.state = 'stroll'; e.flee = s.toWorld(this.side * rand(-10, 10), -depth - rand(1, 4)); e.speed = 1.3; this.clampRun(at, e.flee);
     }
     this.voss = this.extra('scientist', s.toWorld(this.side * 1.8, -6.2), 'talk', 'work');
     this.voss.p.object.rotation.y += Math.PI;
     this.tech = this.extra('hazmat', this.techAt, 'work', 'work');
-    for (const [k, x, z, an] of [['hazmat', 8, -5, 'work'], ['worker', -10.5, -5.2, 'idle'], ['worker', 13, -5.5, 'look']] as const) { const q = s.toWorld(this.side * x, z); if (isOpen(this.ctx, q, 0.4)) this.extra(k, q, an, 'work'); }
+    for (const [k, x, z, an] of [['hazmat', 8, -5, 'work'], ['worker', -10.5, -5.2, 'idle'], ['worker', 13, -5.5, 'look']] as const) { const q = s.toWorld(this.side * x, z); if (isDry(this.ctx, q, 0.4)) this.extra(k, q, an, 'work'); }
   }
 
   // ---------------------------------------------------------------- control helpers
@@ -329,7 +329,7 @@ export class OriginSequence {
         this.heroPos.lerpVectors(from, this.landAt, 1 - (1 - f) ** 2);
         this.heroPos.y += Math.sin(f * Math.PI) * 1.6;
         if (Math.random() < 0.3 && t < 1.6) fx.arcs.add(core, pl.avatar.socketWorld('chest'), ARC, 0.35, 0.1, 0.12, 2);
-        pl.avatar.flash(0x88ffaa, 1 - f * 0.7);
+        if (t < 1.2 && Math.random() < 0.2) pl.avatar.flash(0x88ffaa, 0.4);
         ui.fade(smooth(4.3, 5.4, t));
       },
       shot: (t, _k, pos, look) => {
@@ -396,14 +396,14 @@ export class OriginSequence {
         ui.eyelids(1); pl.avatar.setVisible(true); this.stopLoops(1.5);
         pl.avatar.stop(); this.anim(this.alt('transform', 'powerUp'), false, 7);
         this.sound('origin.awaken', 1);
-        pl.avatar.setAura(null, 0x7dffa0, 0.6);
+        pl.avatar.setAura(null, 0x7dffa0, 0.25);
         this.line(0.6, { ...OKAFOR, radio: true, text: 'Whatever was in that core got into the air. It is changing the strays, the things in the bay… and you.', dur: 4 });
         this.cue(3, () => { ctx.render.fx.shockwave(pl.position, 0.6, 1, 20); fx.dust(pl.position, 4, 18); this.sound('radiation.pulse', 0.8, pl.position); this.shakeAmt = 0.5; });
         this.line(4.8, { ...OKAFOR, radio: true, text: "Whatever is waking up inside you… this city is going to need it.", dur: 3.6 });
       },
       update: (t, dt) => {
         const k = smooth(0, 3, t), chest = pl.avatar.socketWorld('chest'), h0 = this.landAt;
-        ctx.events.emitAny('hero:charge', { amount: k * 0.7, color: 0x7dffa0 });
+        ctx.events.emitAny('hero:charge', { amount: k * 0.3, color: 0x7dffa0 });
         this.auraLight ??= fx.light(chest, 0x70ffa0, 0.3, 8, Infinity);
         this.auraLight?.position.copy(chest).add(V(0, 0.3, 0)).addScaledVector(V().subVectors(core, chest).setY(0).normalize(), 0.8);
         fx.emit(40 * k, dt, () => { const a = rand(0, 6.28), r = rand(0.3, 0.9); fx.sparks.add(V(h0.x + Math.cos(a) * r, h0.y + rand(0, 1.6), h0.z + Math.sin(a) * r), V(-Math.sin(a) * 1.5, rand(0.8, 2), Math.cos(a) * 1.5), new THREE.Color(0.8, 3, 1.3), rand(0.8, 1.6), 0.012, -0.5, 0.5, 0.08); });

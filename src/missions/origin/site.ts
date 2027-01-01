@@ -3,10 +3,19 @@ import type { GameContext, Vec3 } from '@/contracts';
 import { model, prop, makeMats, tex, type ModelMats } from '../assets';
 import { Fx, Volume, glowSprite, scorchDecal, GAMMA, shared, randDir, lightScale } from '../fx';
 
-export const ARC = new THREE.Color(0.8, 3.2, 1.3);
 import { V, rand, smooth, groundAt, isOpen, damp, safe, openPoint, clearWalk, dist2 } from '../util';
 
+export const ARC = new THREE.Color(0.8, 3.2, 1.3);
+
 export interface SiteFrame { shore: THREE.Vector3; out: THREE.Vector3; along: THREE.Vector3; water: boolean; gap: number }
+
+/** Open ground that isn't part of a sloped, wave-washed bank. */
+export function isDry(ctx: GameContext, q: Vec3, r = 1): boolean {
+  if (!isOpen(ctx, q, r)) return false;
+  const g = groundAt(ctx, q.x, q.z), sea = ctx.world.seaLevel ?? 0;
+  if (g < sea + 1) return false;
+  return Math.abs(groundAt(ctx, q.x + 2, q.z) - g) < 0.7 && Math.abs(groundAt(ctx, q.x, q.z + 2) - g) < 0.7;
+}
 
 /** Locate open water near the start point and derive a frame on the shoreline.
  *  The hull footprint (plus margin) is probed densely so it never overlaps piers or breakwaters. */
@@ -20,6 +29,7 @@ export function findSite(ctx: GameContext): SiteFrame {
     const top = safe(() => w.floorHeight(x, z, sea + 80), -Infinity);
     return !(top > sea + 0.4);
   };
+  const dry = (q: Vec3, r: number) => isDry(ctx, q, r);
   const SHIP_OFF = 15; // hull centre lies 15 m along -X from the rig
   const fits = (c: Vec3, out: Vec3, step: number) => {
     const ax = out.z, az = -out.x;
@@ -63,25 +73,27 @@ export function findSite(ctx: GameContext): SiteFrame {
       const o = n.clone().applyAxisAngle(V(0, 1, 0), tw);
       // step inland past any sloped bank until the ground is properly above the waterline
       shore = c0.shore.clone(); let bank = 0;
-      const inland = groundAt(ctx, shore.x - o.x * 25, shore.z - o.z * 25), want = Math.min(sea + 1.6, Math.max(sea + 0.8, inland - 0.6));
-      while (bank < 24 && groundAt(ctx, shore.x - o.x, shore.z - o.z) < want) { shore.addScaledVector(o, -1); bank++; }
+      let top = -Infinity;
+      for (let r = 4; r <= 30; r += 2) { const x = shore.x - o.x * r, z = shore.z - o.z * r; if (!w.isWater(x, z)) top = Math.max(top, Math.min(groundAt(ctx, x, z), sea + 4)); }
+      const want = Math.max(sea + 1, top - 0.35);
+      while (bank < 30 && groundAt(ctx, shore.x - o.x, shore.z - o.z) < want) { shore.addScaledVector(o, -1); bank++; }
       const at = (u: number, v: number) => V(shore.x + o.z * u + o.x * v, 0, shore.z - o.x * u + o.z * v);
       const quay = at(0, -10);
       if (!isOpen(ctx, quay, 2) || !isOpen(ctx, at(0, -4), 1.5) || nearMark(quay.x, quay.z, 15)) continue;
       if (Math.abs(groundAt(ctx, quay.x, quay.z) - groundAt(ctx, at(0, -4).x, at(0, -4).z)) > 2) continue;
-      for (let gap = 18; gap <= 60; gap += 6) {
+      for (let gap = Math.max(18, Math.ceil((bank + 12) / 6) * 6); gap <= 66; gap += 6) {
         const c = at(0, gap);
         // the stretch between quay and hull must be open water
         let clear = true;
-        for (let r = bank + 6; r < gap - 8; r += 5) { const q = at(0, r); if (!wet(q.x, q.z)) { clear = false; break; } }
+        for (let r = bank + 8; r < gap - 8; r += 5) { const q = at(0, r); if (!wet(q.x, q.z)) { clear = false; break; } }
         if (!clear) break;
         if (!fits(c, o, 12) || !fits(c, o, 4)) continue;
         let open = 0;
-        for (const u of [-36, -24, -12, 12, 24, 36]) for (const v of [-6, -14]) if (isOpen(ctx, at(u, v), 1.2)) open++;
+        for (const u of [-36, -24, -12, 12, 24, 36]) for (const v of [-6, -14]) if (dry(at(u, v), 1.2)) open++;
         if (isOpen(ctx, at(0, -20), 1.5)) open += 2;
         const lane = Math.max(...[1, -1].map((sd) => (clearWalk(ctx, quay, at(sd * 30, -12)) ? 1 : 0)));
         let bay = 0; for (const u of [-60, -20, 20, 60]) { const q = at(u, gap + 50); if (w.isWater(q.x, q.z)) bay++; }
-        const score = hit * 0.25 + gap * 3 + (14 - open) * 15 + (4 - bay) * 25 + (lane ? 0 : 100) + Math.abs(tw) * 30;
+        const score = hit * 0.25 + (gap - bank) * 3 + bank * 2.5 + (14 - open) * 15 + (4 - bay) * 25 + (lane ? 0 : 100) + Math.abs(tw) * 30;
         if (score < bestScore) { bestScore = score; best = { shore: shore.clone(), out: o, along: V(o.z, 0, -o.x), water: true, gap }; }
         break;
       }
@@ -271,7 +283,7 @@ export class OriginSite {
     const f = this.frame;
     const place = (o: THREE.Object3D, x: number, z: number, ry = 0, force = false) => {
       const w = this.toWorld(x, z);
-      if (!force && !isOpen(this.ctx, w, 0.8)) return null;
+      if (!force && !isDry(this.ctx, w, 0.8)) return null;
       return this.put(this.quay, o, x, w.y, z, ry);
     };
     // cordon of jersey barriers parallel to the shore, gap in the middle
@@ -309,9 +321,9 @@ export class OriginSite {
         mesh.castShadow = true; this.lines.add(mesh);
       };
       const y = f.shore.y;
-      line(V(14, y + 0.6, -1.2), V(16, sea + 3.4, f.gap - 6), 1.2, 0.05, rope);
-      line(V(-30, y + 0.6, -1.2), V(-25, sea + 3.4, f.gap - 6), 1.2, 0.05, rope);
-      for (let i = 0; i < 3; i++) for (const s of [-1, 1])
+      if (isDry(this.ctx, this.toWorld(14, -1.5), 0.5)) line(V(14, y + 0.6, -1.5), V(16, sea + 3.4, f.gap - 6), 1.2, 0.05, rope);
+      if (isDry(this.ctx, this.toWorld(-30, -1.5), 0.5)) line(V(-30, y + 0.6, -1.5), V(-25, sea + 3.4, f.gap - 6), 1.2, 0.05, rope);
+      for (let i = 0; i < 3; i++) for (const s of [-1, 1]) if (isDry(this.ctx, this.toWorld(s * 9, -3.5), 0.5))
         line(V(s * (9 + i * 0.3), y + 0.8, -3.2), V(s * (5 + i * 0.4), sea + 3.6, f.gap - 5), 2.5 + i * 0.3, 0.07, cable);
       this.quay.add(this.lines);
     }

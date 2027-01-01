@@ -71,26 +71,34 @@ export function catalogFor(ctx: GameContext, level: number, slack = 1): MonsterI
   return all.filter((m) => m.tier === tier);
 }
 
-/** Typical spawn cost of one monster at this level, inferred from the catalog. */
+/** Spawn cost of one monster. Bestiaries that publish `cost` expect callers naming kinds to size budgets with it. */
+export function costOf(ctx: GameContext, m: MonsterInfo): number {
+  const c = (m as any).cost;
+  if (typeof c === 'number' && c > 0) return c;
+  const all = (ctx.monsters?.catalog ?? []).filter((x) => !isBoss(x));
+  const base = Math.min(...all.map((x) => x.xp || 1));
+  const w = (m.xp || base) / base;
+  if (w > 1.05) return Math.min(8, w);
+  return m.tags?.includes('apex') ? 6 : m.tags?.includes('huge') ? 4.5 : 1 + Math.max(0, (m.tier || 1) - 1) * 0.5;
+}
+export const publishesCost = (ctx: GameContext) => (ctx.monsters?.catalog ?? []).some((m) => typeof (m as any).cost === 'number');
+
+/** Typical spawn cost of one monster at this level. */
 export function unitCost(ctx: GameContext, level: number, kinds?: string[]): number {
   const all = (ctx.monsters?.catalog ?? []).filter((m) => !isBoss(m));
   const set = kinds?.length ? all.filter((m) => kinds.includes(m.kind)) : catalogFor(ctx, level);
   if (!set.length) return 1;
-  const base = Math.min(...all.map((m) => m.xp || 1));
-  const costs = set.map((m) => {
-    const c = (m as any).cost;
-    if (typeof c === 'number' && c > 0) return c;
-    const w = (m.xp || base) / base;
-    if (w > 1.05) return Math.min(8, w);
-    return m.tags?.includes('apex') ? 6 : m.tags?.includes('huge') ? 4.5 : 1 + Math.max(0, (m.tier || 1) - 1) * 0.5;
-  }).sort((a, b) => a - b);
-  return Math.max(1, costs[Math.floor(costs.length / 2)]);
+  // the spawner leans toward creatures of the current tier
+  const tier = Math.ceil(level / 10);
+  let sum = 0, wsum = 0;
+  for (const m of set) { const w = 1 / (1 + Math.max(0, tier - (m.tier || 1)) * 0.8); sum += costOf(ctx, m) * w; wsum += w; }
+  return Math.max(1, sum / wsum);
 }
 
 /** Pick a family that the bestiary actually has near this level, preferring `want`. */
 export function chooseFamily(ctx: GameContext, level: number, want?: FamilyId, coastal = false): { family: Family; kinds?: string[] } {
   if (want) {
-    for (const slack of [1, 5]) {
+    for (const slack of [1, 5, 10]) {
       const k = catalogFor(ctx, level, slack).filter((m) => fits(m, want)).map((m) => m.kind);
       if (k.length) return { family: FAMILIES[want], kinds: k };
     }

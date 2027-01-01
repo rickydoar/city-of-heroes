@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { powerScale, type Entity, type GameContext, type PowerId, type Vec3 } from '@/contracts';
 import { CIVILIANS, makeMats, model } from './assets';
-import { catalogFor, chooseFamily, unitCost, type Family, type FamilyId } from './families';
+import { catalogFor, chooseFamily, costOf, publishesCost, unitCost, type Family, type FamilyId } from './families';
 import { Fx, glowSprite, shared } from './fx';
 import { NestView } from './nests';
 import type { Mark, Overlay } from './overlay';
@@ -47,24 +47,55 @@ export abstract class Activity {
     const coastal = [0, 1, 2, 3, 4, 5].some((i) => this.ctx.world.isWater(this.at.x + Math.cos(i) * 150, this.at.z + Math.sin(i) * 150));
     ({ family: this.family, kinds: this.kinds } = chooseFamily(this.ctx, this.level, spec.family, coastal));
     this.cost = unitCost(this.ctx, this.level, this.kinds);
+    this.costed = publishesCost(this.ctx);
     this.set = new Dressing(this.ctx, this.fx);
     if (spec.limit) this.timeLeft = spec.limit;
   }
   get player() { return this.ctx.player; }
   get tier() { return Math.ceil(this.level / 10); }
-  cost = 1;
+  cost = 1; costed = false;
+  /** Spawn budget, in basic monsters, for an encounter authored as `base` early-game creatures. */
+  budget(base: number) { return base * this.scale * (1 + this.level / 60) * (this.spec.gentle ? 0.7 : 1); }
   /** Head count for `base` basic monsters; heavier late-game creatures come in smaller numbers. */
-  n(base: number) { return Math.max(1, Math.round((base * this.scale * (1 + this.level / 40) * (this.spec.gentle ? 0.7 : 1)) / Math.pow(this.cost, 0.75))); }
+  n(base: number) { return this.costed ? this.budget(base) / this.cost : Math.max(1, Math.round(this.budget(base) / this.cost)); }
+  /** Pressure exerted by `k` nearby monsters, relative to an early-game encounter. */
+  weight(k: number) { return (k * this.cost) / (1 + this.level / 60); }
+  private carry = 0;
 
   // ---- spawning
   group(p: Vec3, count: number, target?: Vec3): Entity[] {
-    const budget = Math.max(1, Math.round(count * this.cost));
+    let budget = Math.max(1, count * this.cost);
+    if (this.costed && target) this.raid(p, target);
+    if (this.costed) {
+      // Small groups can't always afford one heavy creature, so unspent and overspent budget carries over.
+      budget = count * this.cost + this.carry;
+      if (budget < this.cost * 0.6 && this.mobs.length) { this.carry = clamp(budget, -this.cost, this.cost); return []; }
+      budget = Math.max(0.5, budget);
+      if (!this.kinds) budget /= 1 + Math.max(0, this.level - 8) * 0.035; // the spawner inflates unthemed budgets itself
+    }
     const list = safe(() => this.ctx.monsters.spawnGroup(p.clone(), this.level, budget, { group: this.id, alert: true, kinds: this.kinds }), [] as Entity[]);
     let out = (list ?? []).filter(Boolean);
     if (!out.length && this.kinds) out = (safe(() => this.ctx.monsters.spawnGroup(p.clone(), this.level, budget, { group: this.id, alert: true }), []) ?? []).filter(Boolean);
-    out.forEach((e, i) => { this.mobs.push(e); if (target) { this.lure.set(e, target); if (i % 3 === 0) this.raiders.add(e); } });
+    if (this.costed) {
+      const spent = out.reduce((t, e) => { const m = this.ctx.monsters.catalog.find((c) => c.kind === e.kind); return t + (m ? costOf(this.ctx, m) : this.cost); }, 0);
+      this.carry = clamp(count * this.cost + this.carry - spent, -this.cost, this.cost);
+    }
+    out.forEach((e, i) => { this.mobs.push(e); if (target) { this.lure.set(e, target); if (i % 3 === 0 && !this.costed) this.raiders.add(e); } });
     return out;
   }
+  /** One creature per group marches on the objective under its own AI. Its own group id keeps the others' alarm from spreading to it. */
+  private raid(p: Vec3, target: Vec3) {
+    const cat = (this.ctx.monsters.catalog ?? []).filter((m) => !m.tags?.includes('flying'));
+    const pool = this.kinds ? cat.filter((m) => this.kinds!.includes(m.kind)) : catalogFor(this.ctx, this.level).filter((m) => cat.includes(m));
+    if (!pool.length) return;
+    const m = pick(pool), c = costOf(this.ctx, m);
+    if (c > this.budget(4) && this.mobs.length && Math.random() < 0.5) return;
+    const e = safe(() => this.ctx.monsters.spawn(m.kind, p.clone().add(V(2, 0, 2)), { level: this.level, group: this.id + 'r', alert: false, target: target.clone() }), null as Entity | null);
+    if (!e) return;
+    this.carry -= c;
+    this.mobs.push(e); this.lure.set(e, target); this.walkers.set(e, 0);
+  }
+  private walkers = new Map<Entity, number>();
   elite(p: Vec3, target?: Vec3, hpMul = 1): Entity | null {
     const cat = this.ctx.monsters.catalog ?? [];
     // champions are the heaviest ground creature available
@@ -75,9 +106,10 @@ export abstract class Activity {
     let e: Entity | null = kind ? safe(() => this.ctx.monsters.spawn(kind, p.clone(), { level: this.level, elite: true, group: this.id, alert: true, target: target?.clone() }), null) : null;
     if (!e) e = this.group(p, 3, target)[0] ?? null; else { this.mobs.push(e); if (target) this.lure.set(e, target); }
     if (e) {
-      const floor = 40 * 5 * Math.sqrt(this.cost) * powerScale(this.level) * hpMul;
-      if (e.maxHealth < floor) { e.maxHealth = e.health = floor; }
-      else if (hpMul > 1) { e.maxHealth *= hpMul; e.health = e.maxHealth; }
+      const ps = powerScale(this.level), floor = 200 * Math.sqrt(this.cost) * ps * hpMul;
+      // Elites of already-huge creatures are tough enough; taper the extra health so fights stay inside their timers.
+      const want = Math.max(floor, Math.min(e.maxHealth * hpMul, Math.max(e.maxHealth, 300 * (1 + this.level / 40) * hpMul * ps)));
+      e.maxHealth = e.health = want;
     }
     return e;
   }
@@ -88,7 +120,13 @@ export abstract class Activity {
   onHurt(e: Entity) { this.raiders.delete(e); }
   private steer(dt: number) {
     for (const [e, to] of this.lure) {
-      if (!e.alive || e.team !== 'monster') { this.lure.delete(e); this.raiders.delete(e); continue; }
+      if (!e.alive || e.team !== 'monster') { this.lure.delete(e); this.raiders.delete(e); this.walkers.delete(e); continue; }
+      const walked = this.walkers.get(e);
+      if (walked !== undefined) {
+        // give the native approach time to work before falling back to nudging
+        if (walked < 6) { this.walkers.set(e, walked + dt); continue; }
+        this.walkers.delete(e);
+      }
       if (e.statuses.has('held') || e.statuses.has('stun') || e.statuses.has('freeze') || e.statuses.has('root') || e.statuses.has('lift')) continue;
       const dp = dist2(e.position, this.player.position), d = dist2(e.position, to);
       if (this.raiders.has(e) && dp < 7) this.raiders.delete(e);
@@ -147,6 +185,7 @@ export abstract class Activity {
   celebrate() { for (const n of this.npcs) if (!n.down && !n.gone) { n.stop('cheer'); n.leave(this.at, rand(1.5, 3)); } }
   dispose(linger?: (n: Npc) => void) {
     safe(() => this.ctx.monsters.despawn(this.id), undefined);
+    if (this.costed) safe(() => this.ctx.monsters.despawn(this.id + 'r'), undefined);
     for (const t of this.targets) t.remove();
     for (const n of this.npcs) { if (linger && n.leaving > 0 && !n.gone) linger(n); else n.dispose(); }
     this.set.dispose(); this.mobs = []; this.lure.clear();
@@ -181,7 +220,7 @@ class Clear extends Activity {
 
 // ------------------------------------------------------------------ defend civilians until evacuation
 class Defend extends Activity {
-  civs: Npc[] = []; evac = 0; need = 50; waveT = 0; lost = 0;
+  civs: Npc[] = []; evac = 0; need = 50; waveT = 0; lost = 0; champ = false;
   start() {
     this.need = this.spec.gentle ? 35 : 45 + this.tier * 3;
     const n = this.spec.count ?? 5;
@@ -197,23 +236,23 @@ class Defend extends Activity {
     const alive = this.civs.filter((c) => !c.down);
     this.progress = alive.length;
     if (alive.length < Math.ceil(this.civs.length / 2)) return this.lose('Too many civilians were lost.');
-    const pressure = this.near(this.at, 12) * Math.sqrt(this.cost);
+    const pressure = this.weight(this.near(this.at, 12));
     this.evac += dt * (pressure > 2 ? 0.5 : 1);
     this.env.meter(pressure > 2 ? 'Evacuation stalled · clear the zone' : 'Evacuation arriving', this.evac / this.need, `${Math.round((this.evac / this.need) * 100)}%`, pressure > 2 ? '#ff8a50' : '#7fc8e8');
     if (this.evac >= this.need) { this.bonus = 0.7 + 0.5 * (alive.length / this.civs.length); return this.win(); }
-    if ((this.waveT -= dt) <= 0 || (this.mobs.length < Math.min(2, this.n(2)) && this.waveT < 9)) {
+    if ((this.waveT -= dt) <= 0 || (this.mobs.length < Math.max(1, Math.min(2, Math.round(this.n(2)))) && this.waveT < 9)) {
       this.waveT = 13;
-      if (this.mobs.length < 10) {
+      if (this.mobs.length * this.cost < this.budget(8)) {
         const a = rand(0, 6.28);
         this.group(this.around(40, a), this.n(3), pick(alive).pos);
-        if (this.evac > this.need * 0.5 && !this.spec.gentle && Math.random() < 0.5) this.elite(this.around(36, a + 3), this.at);
+        if (this.evac > this.need * 0.5 && !this.spec.gentle && !this.champ) { this.champ = true; this.elite(this.around(36, a + 3), this.at); }
         else this.group(this.around(40, a + 3), this.n(2), pick(alive).pos);
       }
     }
     for (const c of alive) {
-      const k = this.near(c.pos, 4);
+      const k = this.near(c.pos, 3.5);
       if (k) {
-        c.health -= dt * 0.045 * Math.min(1 + (k * Math.sqrt(this.cost) - 1) * 0.4, 2) * (this.spec.gentle ? 0.6 : 1);
+        c.health -= dt * 0.035 * Math.min(1 + Math.max(0, this.weight(k) - 1) * 0.4, 2) * (this.spec.gentle ? 0.6 : 1);
         c.p.play('panic', 0.2);
         this.env.marks.push({ pos: V(c.pos.x, c.pos.y + 2.4, c.pos.z), label: 'Under attack', color: '#ff6a50' });
         if (c.hurtT <= 0) { c.hurtT = rand(4, 8); sfx(this.ctx, 'civilian.scream', { at: c.pos, volume: 0.6 }); }
@@ -232,7 +271,7 @@ class Rampage extends Activity {
     this.brute = this.elite(this.at, this.path[0], 1.6 + this.scale * 0.4);
     if (!this.brute) return this.win();
     this.group(this.around(8), this.n(2));
-    this.timeLeft ??= 150;
+    this.timeLeft ??= 150 + this.level * 1.5;
     this.desc = this.spec.text ?? `Stop the rampaging ${this.brute.name}`;
     this.leash = 400;
     sfx(this.ctx, 'monster.large.roar', { at: this.at });
@@ -246,7 +285,7 @@ class Rampage extends Activity {
     const to = this.path[this.leg % this.path.length];
     this.lure.set(b, to);
     if (dist2(b.position, to) < 8) this.leg++;
-    this.wreck = Math.min(1, this.wreck + dt / (engaged ? 400 : 110));
+    this.wreck = Math.min(1, this.wreck + dt / ((engaged ? 400 : 110) * (1 + this.level / 100)));
     this.env.meter('District damage', this.wreck, `${Math.round(this.wreck * 100)}%`, '#ff7a50');
     if (this.wreck >= 1) return this.lose('The rampage levelled the district.');
     if ((this.smashT -= dt) <= 0) {
@@ -268,13 +307,13 @@ class Rampage extends Activity {
 
 // ------------------------------------------------------------------ destroy nests
 class Nests extends Activity {
-  nests: { v: NestView; t: Target; cd: number; hitT: number }[] = [];
+  nests: { v: NestView; t: Target; cd: number; hitT: number; brood: number }[] = [];
   start() {
     const n = this.spec.count ?? 3, a0 = rand(0, 6.28);
     for (let i = 0; i < n; i++) {
       const p = n === 1 ? this.at : this.around(rand(16, 30), a0 + (i / n) * 6.28);
       const v = this.set.own(new NestView(this.ctx, this.fx, this.family, p, rand(0.95, 1.2)));
-      const rec = { v, t: null as unknown as Target, cd: rand(6, 12), hitT: 0 };
+      const rec = { v, t: null as unknown as Target, cd: rand(8, 14), hitT: 0, brood: n > 3 ? 2 : 3 };
       rec.t = this.target({
         name: cap(this.family.nest), kind: `nest.${this.family.id}`, level: this.level, hp: 160 * (this.spec.gentle ? 0.7 : 1), radius: 2.6, height: 3.6, at: p,
         onHit: (d) => { if (rec.hitT <= 0) { rec.hitT = 0.15; v.hit(clamp(d / rec.t.maxHealth * 8, 0.4, 2)); } },
@@ -286,7 +325,7 @@ class Nests extends Activity {
         },
       });
       this.nests.push(rec);
-      this.group(ringPoint(this.ctx, p, 7), this.n(2));
+      this.group(ringPoint(this.ctx, p, 7), this.n(n > 3 ? 1.6 : 2));
     }
     this.total = n; this.progress = 0;
     this.desc = this.spec.text ?? this.family.clear;
@@ -299,8 +338,9 @@ class Nests extends Activity {
       r.v.update(dt, d < 120); r.hitT -= dt;
       if (d < bd) { bd = d; best = r; }
       if ((r.cd -= dt) <= 0) {
-        r.cd = rand(14, 20);
-        if (d < 70 && this.mobs.length < 2 + this.n(6)) { this.group(ringPoint(this.ctx, r.t.position, 5), this.n(1.5)); r.v.hit(0.5); sfx(this.ctx, 'monster.spawn', { at: r.t.position }); }
+        r.cd = rand(16, 24);
+        // each nest hatches a limited brood, so clearing the guards first always works
+        if (d < 70 && r.brood > 0 && this.mobs.length < Math.max(2, this.n(6)) && this.group(ringPoint(this.ctx, r.t.position, 5), this.n(1.5)).length) { r.brood--; r.v.hit(0.5); sfx(this.ctx, 'monster.spawn', { at: r.t.position }); }
       }
     }
     this.progress = dead;
@@ -327,7 +367,7 @@ class Holdout extends Activity {
   tick(dt: number) {
     const r = this.relay;
     const k = this.near(this.at, 7);
-    if (k) r.health -= r.maxHealth * (this.spec.gentle ? 0.008 : 0.012) * Math.min(4, k * Math.sqrt(this.cost)) * dt;
+    if (k) r.health -= r.maxHealth * (this.spec.gentle ? 0.005 : 0.006) * Math.min(3, this.weight(k)) * dt;
     if (r.health <= 0) { this.fx.explosion(this.at.clone().setY(this.at.y + 2), 3, { floor: this.at.y }); return this.lose('The relay was destroyed.'); }
     this.env.meter('Relay integrity', r.health / r.maxHealth, `Wave ${Math.max(1, this.wave)}/${this.waves}`, r.health / r.maxHealth < 0.35 ? '#ff6a50' : '#7fc8e8');
     (this.obj.userData.mats.glow as THREE.MeshStandardMaterial).emissiveIntensity = 1.5 + Math.sin(this.t * 4);
@@ -344,9 +384,9 @@ class Holdout extends Activity {
     if (Math.ceil(this.gap) !== before && this.gap > 0) { this.env.ui.countdown(String(Math.ceil(this.gap))); sfx(this.ctx, 'ui.countdown'); }
     if (this.gap > 0) return;
     this.wave++; this.gap = 5;
-    r.health = Math.min(r.maxHealth, r.health + 10);
+    r.health = Math.min(r.maxHealth, r.health + 15);
     const fronts = Math.min(3, 1 + this.wave), a = rand(0, 6.28);
-    for (let i = 0; i < fronts; i++) this.group(this.around(42, a + (i / fronts) * 6.28), this.n(2 + this.wave * 0.6), this.at);
+    for (let i = 0; i < fronts; i++) this.group(this.around(42, a + (i / fronts) * 6.28), this.n((4 + this.wave) / fronts), this.at);
     if (this.wave === this.waves) this.elite(this.around(45, a + 1), this.at);
     this.env.ui.countdown(this.wave === this.waves ? 'Final wave' : `Wave ${this.wave}`, 1.4);
   }
@@ -400,14 +440,16 @@ class Hunt extends Activity {
       const a = Math.atan2(e.position.z - this.player.position.z, e.position.x - this.player.position.x);
       const to = ringPoint(this.ctx, e.position, 70, a);
       this.bolt.set(e, { to, t: 7 });
+      const fear = { id: 'fear' as const, duration: 9, magnitude: 1, source: this.player as Entity };
+      safe(() => { const c = this.ctx.combat as GameContext['combat'] & { applyStatus?: (t: Entity, s: typeof fear) => void }; if (c.applyStatus) c.applyStatus(e, fear); else e.addStatus(fear); }, undefined);
       this.group(to, this.n(2.5));
       this.env.notify(`${e.name} is bolting! Run it down!`, 'warning');
     }
     for (const [e, b] of this.bolt) {
       b.t -= dt;
       const d = dist2(e.position, b.to);
-      if (!e.alive || b.t <= 0 || d < 4) { this.bolt.delete(e); continue; }
-      if (e.statuses.has('held') || e.statuses.has('stun') || e.statuses.has('freeze') || e.statuses.has('root')) continue;
+      if (!e.alive || b.t <= 0 || d < 4 || dist2(e.position, this.player.position) > 75) { this.bolt.delete(e); e.removeStatus('fear'); continue; }
+      if (e.statuses.has('held') || e.statuses.has('stun') || e.statuses.has('freeze') || e.statuses.has('root') || e.statuses.has('fear')) continue;
       const k = Math.min(1, (11 * dt) / d);
       const q = V(e.position.x + (b.to.x - e.position.x) * k, e.position.y + 0.5, e.position.z + (b.to.z - e.position.z) * k);
       if (safe(() => this.ctx.world.collide(q, 1, 1.5), false)) { this.bolt.delete(e); continue; }
@@ -589,7 +631,7 @@ class Rescue extends Activity {
       if (i % 2 === 0) this.set.smoke(p, 0x55504a, 1.5, 1);
       this.spots.push({ n: c, rubble: g, freed: false, guard: false });
     }
-    this.total = n; this.progress = 0; this.timeLeft ??= 60 + n * 30;
+    this.total = n; this.progress = 0; this.timeLeft ??= 60 + n * 30 + this.level;
     this.desc = this.spec.text ?? 'Free the trapped survivors';
   }
   tick() {
@@ -663,15 +705,15 @@ class Recover extends Activity {
 class Purge extends Activity {
   goal = 12; cd = 0; dry = 0;
   start() {
-    this.goal = Math.max(4, this.spec.count ?? this.n(12));
-    this.total = this.goal; this.progress = 0; this.timeLeft ??= 50 + this.goal * 5 * Math.sqrt(this.cost);
+    this.goal = Math.max(3, this.spec.count ?? Math.round(this.n(12)));
+    this.total = this.goal; this.progress = 0; this.timeLeft ??= 50 + this.goal * 5 * this.cost;
     this.desc = this.spec.text ?? `Cull ${this.goal} of the ${this.family.brood} before time runs out`;
     this.set.flare(this.at, 0xffa040);
   }
   tick(dt: number) {
     this.progress = Math.min(this.goal, this.killed);
     if (this.killed >= this.goal) { this.bonus = 1 + clamp((this.timeLeft ?? 0) / 60, 0, 0.5); return this.win(); }
-    if ((this.cd -= dt) <= 0 && this.mobs.length < Math.max(2, this.n(5))) {
+    if ((this.cd -= dt) <= 0 && this.mobs.length < Math.max(2, Math.round(this.n(5)))) {
       this.cd = 2;
       const left = this.goal - this.killed - this.mobs.length;
       if (left > 0 && !this.group(this.around(rand(22, 35)), Math.min(left, this.n(4))).length && ++this.dry > 3) this.win();

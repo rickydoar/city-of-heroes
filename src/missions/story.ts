@@ -134,7 +134,7 @@ export const CHAPTERS: Chapter[] = [
   {
     title: 'Specimen Zero', summary: 'The creature whose blood powered the Lantern reactor is rising, and every mutation in the city answers its call.',
     steps: [
-      { id: '6a', title: 'Shipyard Siege', kind: 'holdout', level: 51, at: P('Hunters Point', 37.7290, -122.3700, 'bayview|hunters'), family: 'marine', count: 4, scale: 1.2, text: "Hold Halcyon's dry dock while Okafor drains its data",
+      { id: '6a', title: 'Shipyard Siege', kind: 'holdout', level: 51, at: P('Hunters Point', 37.7290, -122.3700, 'bayview|hunters'), family: 'marine', count: 3, scale: 1.1, text: "Hold Halcyon's dry dock while Okafor drains its data",
         brief: [['okafor', "Halcyon's dry dock at Hunters Point holds the original survey of Specimen Zero. I need its weaknesses."]],
         done: [['okafor', 'It calls to everything its blood has touched. That includes you. Be careful.']] },
       { id: '6b', title: 'Exodus', kind: 'defend', level: 53, at: P('Ocean Beach', 37.7590, -122.5090, 'sunset|ocean beach'), family: 'reptile', count: 6, scale: 1.2, text: 'Cover the evacuation along the Great Highway',
@@ -143,7 +143,7 @@ export const CHAPTERS: Chapter[] = [
       { id: '6c', title: 'The Herald', kind: 'rampage', level: 55, at: P('Baker Beach', 37.7936, -122.4836, 'presidio'), family: 'crystal', scale: 1.4, text: "Stop Zero's herald before it reaches the bridge",
         brief: [['okafor', 'A vanguard creature is marching on the Golden Gate. If the bridge falls, the North Bay is cut off.']],
         done: [['reyes', 'Bridge is holding. You just saved a landmark.']] },
-      { id: '6d', title: 'Last Light', kind: 'nests', level: 57, at: P('the Presidio', 37.7989, -122.4580, 'presidio'), family: 'parasite', count: 5, scale: 1.2, text: 'Destroy the growths anchoring Zero to the shore',
+      { id: '6d', title: 'Last Light', kind: 'nests', level: 57, at: P('the Presidio', 37.7989, -122.4580, 'presidio'), family: 'parasite', count: 4, text: 'Destroy the growths anchoring Zero to the shore',
         brief: [['voss', 'I tried to command it. It never needed us.'], ['okafor', "Mara is sending us her research. All of it. Destroy those anchors and Zero will be exposed."]],
         done: [['okafor', 'This is it. Everything that happened on that pier ends at Crissy Field.'], ['june', 'The whole city is watching. No pressure.']] },
     ],

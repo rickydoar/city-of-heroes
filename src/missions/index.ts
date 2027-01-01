@@ -9,7 +9,7 @@ import { OriginSite, findSite } from './origin/site';
 import { OriginSequence } from './origin/sequence';
 import { CHAPTERS, lines, type BossDef, type Place, type Say, type Step } from './story';
 import { Dressing, Npc, reward } from './world';
-import { V, clamp, dist2, geo, isOpen, openPoint, pick, rand, ringPoint, safe, sfx } from './util';
+import { V, clamp, dist2, geo, isOpen, openPoint, overLevel, pick, rand, ringPoint, safe, safeZone, sfx } from './util';
 
 interface Offer { id: string; kind: ActKind; title: string; blurb: string; at: THREE.Vector3; level: number; family: FamilyId; set?: Dressing; obj: Objective }
 interface WorldEvent { id: string; kind: ActKind; title: string; at: THREE.Vector3; level: number; family: FamilyId; ttl: number; act: Activity | null; obj: Objective; set: Dressing }
@@ -245,7 +245,26 @@ class Missions implements MissionSystem, Env {
   private end(a: Activity) { if (a.state === 'won') a.celebrate(); a.dispose((n) => this.linger.push(n)); }
   private stat(k: string) { const s = this.ctx.game.state.stats; if (s) s[k] = (s[k] ?? 0) + 1; }
 
+  private quiet = false; private quietT = 0;
+  /** Bridge districts can spill onto low-level shoreline. While the player is at the wreck or an early story
+   *  site beside such a spill, hold back ambient spawns, which would arrive dozens of levels too high. */
+  private guardAmbient(dt: number) {
+    if ((this.quietT -= dt) > 0 || !this.ctx.monsters) return;
+    this.quietT = 1;
+    const p = this.ctx.player.position;
+    const here = (this.site && dist2(p, this.site.coreWorld) < 250) || (this.mainAt && dist2(p, this.mainAt) < 250) || !!this.main || !!this.boss;
+    const want = !!here && this.L < 40 && !safeZone(this.ctx, p, this.L, 150, 15);
+    if (want && this.ctx.monsters.ambientSpawning) { this.ctx.monsters.ambientSpawning = false; this.quiet = true; }
+    else if (!want) this.unquiet();
+  }
+  private unquiet() {
+    if (!this.quiet) return;
+    this.quiet = false;
+    if (this.ctx.monsters && this.ctx.game.state.phase === 'playing') this.ctx.monsters.ambientSpawning = true;
+  }
+
   private clearWorld() {
+    this.unquiet();
     this.clearMain();
     if (this.side) { this.side.act.dispose(); this.side = null; }
     for (const o of this.offers) o.set?.dispose();
@@ -267,7 +286,7 @@ class Missions implements MissionSystem, Env {
     const b = this.boss; this.boss = null;
     if (b.alive) {
       if (this.ctx.bosses) safe(() => this.ctx.bosses!.despawn(), undefined);
-      else { safe(() => this.ctx.monsters.despawn('story-boss'), undefined); if (b.alive && this.ctx.entities.all().includes(b)) { b.alive = false; safe(() => this.ctx.entities.remove(b), undefined); b.object?.removeFromParent(); } }
+      else { safe(() => this.ctx.monsters.despawn((b as any).group ?? 'story-boss'), undefined); if (b.alive && this.ctx.entities.all().includes(b)) { b.alive = false; safe(() => this.ctx.entities.remove(b), undefined); b.object?.removeFromParent(); } }
     }
   }
 
@@ -406,6 +425,8 @@ class Missions implements MissionSystem, Env {
     for (let i = 0; i < 8; i++) {
       const q = ringPoint(this.ctx, p, rand(min, max) * reach, rand(0, 6.28), 3);
       if (!isOpen(this.ctx, q, 1.5)) continue;
+      // don't lure players into districts far above the one they stand in
+      if (overLevel(this.ctx, q.x, q.z, Math.max(this.L, this.L + overLevel(this.ctx, p.x, p.z, this.L))) > 8) continue;
       if (this.mainAt && dist2(q, this.mainAt) < 120) continue;
       if (this.offers.some((o) => dist2(o.at, q) < 100)) continue;
       return q;
@@ -530,7 +551,7 @@ class Missions implements MissionSystem, Env {
     if (t === this.boss) return this.bossDown();
     this.main?.onKill(t); this.side?.act.onKill(t); this.event?.act?.onKill(t);
     if (t.team === 'civilian') this.city(-0.003);
-    else if (t.team === 'monster' && !t.tags?.has('structure') && !t.tags?.has('summon') && src?.team !== 'monster') this.city(t.tags?.has('elite') ? 0.002 : 0.0003);
+    else if (t.team === 'monster' && !t.tags?.has('structure') && !t.tags?.has('summon') && !t.tags?.has('summoned') && src?.team !== 'monster') this.city(t.tags?.has('elite') ? 0.002 : 0.0003);
   }
   private onDeath() {
     if (!this.running) return;
@@ -570,6 +591,7 @@ class Missions implements MissionSystem, Env {
     if (h < rest) this.city(0.0006 * dt); else if (!this.save.won && h > rest + 0.1) this.city(-0.0004 * dt);
 
     this.tickMain(dt);
+    this.guardAmbient(dt);
     this.tickSide(dt);
     this.tickEvent(dt);
     this.resolveInteract(dt);
