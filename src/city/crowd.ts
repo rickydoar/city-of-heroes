@@ -28,7 +28,7 @@ export class Ped implements Entity {
   tx = 0; tz = 0; threat = new THREE.Vector3(); fear = 0; brave = R.next();
   clip: Clip; t = R.range(0, 10); prev: Clip | null = null; pt = 0; blend = 1; clipName = '';
   tint: THREE.Vector4; registered = false; leader: Ped | null = null; seat: Thing | null = null;
-  tilt = 0; fall = 0; gone = false; think = R.range(0, 0.5); stuck = 0; delay = 0; gy = NaN; dest: { e: Edge; side: number; dir: number } | null = null; next: State | null = null; groundT = 0;
+  tilt = 0; fall = 0; gone = false; think = R.range(0, 0.5); stuck = 0; delay = 0; gy = NaN; dest: { e: Edge; side: number; dir: number } | null = null; next: State | null = null; groundT = 0; lift = 0;
 
   constructor(private c: Crowd, av: number) {
     this.av = av; this.scale = R.range(0.94, 1.05);
@@ -91,7 +91,7 @@ export class Crowd {
 
   constructor(private ctx: GameContext, public root: THREE.Object3D, public r: CrowdRenderer, private net: RoadNet, private B: Budget) {}
 
-  private walkable = (e: Edge) => (e.walk[0] > 0 || e.walk[1] > 0) && e.len > 6;
+  private walkable = (e: Edge) => (e.walk[0] > 0 || e.walk[1] > 0) && e.len > 6 && !e.dup;
 
   reset() { for (const p of this.peds) this.drop(p); this.peds = []; }
   private drop(p: Ped) { this.unreg(p); this.release(p); p.dispose(); }
@@ -127,7 +127,7 @@ export class Crowd {
     const edges = this.net.near(focus.x, focus.z, this.B.pedR).filter(this.walkable);
     if (!edges.length) return;
     let total = 0; const acc: number[] = [];
-    for (const e of edges) { total += e.len * ((e.walk[0] ? 1 : 0) + (e.walk[1] ? 1 : 0)) * (e.kind === 'major' ? 1.6 : e.kind === 'path' ? 0.8 : 1); acc.push(total); }
+    for (const e of edges) { total += e.len * ((e.walk[0] ? 1 : 0) + (e.walk[1] ? 1 : 0)) * (e.kind === 'major' ? 1.6 : e.kind === 'path' ? (e.width >= 4 ? 0.8 : 0.35) : 1); acc.push(total); }
     const d = this.ctx.world.districtAt?.(focus.x, focus.z);
     const name = ((d?.id ?? '') + (d?.name ?? '')).toLowerCase();
     const zone = /financial|union|embarcadero|chinatown|wharf|market|downtown|fidi|soma|north beach|mission|castro|haight/.test(name) ? 1.25 : /presidio|sunset|richmond|bayview|twin|marin|treasure/.test(name) ? 0.5 : 1;
@@ -173,13 +173,13 @@ export class Crowd {
     this.spot(p, sm);
     const y = this.net.open(sm.x, sm.y, sm.z, 0.3);
     if (Number.isNaN(y)) return null;
-    p.position.set(sm.x, y, sm.z); p.yaw = yawOf(sm.dx * p.dir, sm.dz * p.dir);
+    p.position.set(sm.x, y + this.net.lift(sm.x, sm.z), sm.z); p.yaw = yawOf(sm.dx * p.dir, sm.dz * p.dir);
     const lvl = this.ctx.player?.level ?? 1; p.level = lvl;
     this.peds.push(p);
     return p;
   }
   private snap(p: Ped) { this.spot(p, sm); p.position.set(sm.x, this.floor(sm.x, sm.y, sm.z), sm.z); p.yaw = yawOf(sm.dx * p.dir, sm.dz * p.dir); }
-  private floor(x: number, y: number, z: number) { const f = this.net.floor(x, z, y); return Math.abs(f - y) < 2.5 ? f : y; }
+  private floor(x: number, y: number, z: number) { const f = this.net.floor(x, z, y); return (Math.abs(f - y) < 2.5 ? f : y) + this.net.lift(x, z); }
   private idle(p: Ped, t: number) { p.state = 'idle'; p.timer = t; p.speed = 0; p.play(R.pick(['idle', 'look', 'phone', 'phone', 'idle'])); }
   private face(p: Ped, x: number, z: number, k: number) { const dx = x - p.position.x, dz = z - p.position.z; if (dx * dx + dz * dz > 1e-4) p.yaw += wrapAngle(yawOf(dx, dz) - p.yaw) * k; }
 
@@ -326,11 +326,14 @@ export class Crowd {
     const ox = p.position.x, oz = p.position.z;
     p.position.x += dx * p.speed * dt; p.position.z += dz * p.speed * dt;
     let hit = false;
-    if (collide) { _v.copy(p.position); _v.y += 0.4; if (this.ctx.world.collide(_v, 0.35, 1.4)) { p.position.x = _v.x; p.position.z = _v.z; hit = true; } }
+    if (collide) { _v.copy(p.position); _v.y += 0.4; if (this.ctx.world.collide(_v, 0.35, 1.4) && (_v.x !== p.position.x || _v.z !== p.position.z)) { p.position.x = _v.x; p.position.z = _v.z; hit = true; } }
     const f = this.ctx.world.floorHeight(p.position.x, p.position.z, p.position.y + 0.6);
     if (Number.isFinite(f)) {
       if (f < p.position.y - 3 || (this.ctx.world.isWater(p.position.x, p.position.z) && f <= this.ctx.world.seaLevel + 0.2)) { p.position.x = ox; p.position.z = oz; hit = true; }
-      else p.position.y = damp(p.position.y, f, 18, dt);
+      else {
+        if (this.net.facts.roadLift && (p.groundT -= dt) <= 0) { p.groundT = 0.3; p.lift = this.net.lift(p.position.x, p.position.z); }
+        p.position.y = damp(p.position.y, f + p.lift, 18, dt);
+      }
     }
     p.velocity.set((p.position.x - ox) / dt, 0, (p.position.z - oz) / dt);
     if (sp > 0.1) p.yaw += wrapAngle(yawOf(dx, dz) - p.yaw) * Math.min(1, dt * 8);
@@ -428,7 +431,7 @@ export class Crowd {
         p.fall += dt; p.velocity.y -= 20 * dt; p.tilt = damp(p.tilt, 0.8, 6, dt);
         p.position.addScaledVector(p.velocity, dt);
         _v.copy(p.position); _v.y += 0.3;
-        if (this.ctx.world.collide(_v, 0.3, 1)) { p.position.x = _v.x; p.position.z = _v.z; p.velocity.x *= -0.3; p.velocity.z *= -0.3; }
+        if (this.ctx.world.collide(_v, 0.3, 1) && (_v.x !== p.position.x || _v.z !== p.position.z)) { p.position.x = _v.x; p.position.z = _v.z; p.velocity.x *= -0.3; p.velocity.z *= -0.3; }
         const f = this.ctx.world.floorHeight(p.position.x, p.position.z, p.position.y + 1);
         if (p.position.y <= f && p.velocity.y < 0) { p.position.y = f; this.knockDown(p); }
         else if (p.fall > 8) p.gone = true;
@@ -475,6 +478,7 @@ export class Crowd {
       return;
     }
     this.target(p, pick.e, pick.side, pick.dir);
+    if (!crossing && n.trim === 0) { p.s = pick.dir > 0 ? 0 : pick.e.len; return; } // same street continues
     this.crossTo(p, crossing);
   }
   private follow(p: Ped, l: Ped) { p.e = l.e; p.side = l.side; p.dir = l.dir; p.s = l.s; this.crossTo(p, false); }

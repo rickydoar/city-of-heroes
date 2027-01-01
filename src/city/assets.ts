@@ -15,7 +15,7 @@ export const texArrays = {
 };
 export const layer = (k: string) => texArrays.keys.get(k) ?? -1;
 
-async function fetchBin(name: string) {
+export async function fetchBin(name: string) {
   const r = await fetch(base() + name);
   if (!r.ok) throw new Error(`${name}: ${r.status}`);
   let buf = await r.arrayBuffer();

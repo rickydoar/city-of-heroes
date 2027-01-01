@@ -216,7 +216,7 @@ export function cityMaterial(kind: MatKind = 'prop') {
         else e = st < -0.5 ? 0.0 : uNight*1.5;
         totalEmissiveRadiance += ec * e;
       }
-      if (vDmg.w > 0.001) totalEmissiveRadiance += vec3(1.0,0.25,0.04) * vDmg.w * smoothstep(0.68,0.9,nf.b*0.6+nz.b*0.5+0.06*sin(uTime*3.0+nz.r*9.0)) * 2.5;
+      if (vDmg.w > 0.001) totalEmissiveRadiance += vec3(1.0,0.25,0.04) * vDmg.w * smoothstep(0.8,1.0,nf.a*0.6+nz.b*0.6+0.04*sin(uTime*3.0+nz.r*9.0)) * 1.5;
       if (vMisc.w > 0.001) totalEmissiveRadiance += vec3(0.45,0.65,1.0) * vMisc.w * (1.0-smoothstep(0.0,0.025,abs(texture2D(uNoise, nuv*0.8+floor(uTime*20.0)*0.13).r-0.5))) * 6.0;
       if (isLeaf) {
         vec3 vd = normalize(vViewPosition);

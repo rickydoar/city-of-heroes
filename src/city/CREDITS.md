@@ -53,3 +53,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Street data
+`public/city/geo.bin` (signals, stop signs and street furniture positions) contains information from OpenStreetMap, © OpenStreetMap contributors, available under the [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/) ([copyright](https://www.openstreetmap.org/copyright)), and parking meter and signal data from DataSF / SFMTA (PDDL 1.0). Obtained through [duolahypercho/earthonline](https://github.com/duolahypercho/earthonline).

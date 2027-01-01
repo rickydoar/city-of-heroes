@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { RoadPath, WorldSystem } from '@/contracts';
 import { Grid, clamp, hash2 } from './util';
+import { RoadFacts, isDeck, toDeck, type RoadInfo, type Survey } from './survey';
 
-export interface RNode { id: number; x: number; y: number; z: number; edges: Edge[]; trim: number; signal: boolean; phase: number }
+export interface RNode { id: number; x: number; y: number; z: number; edges: Edge[]; trim: number; signal: boolean; phase: number; stop: boolean }
 export interface Edge {
   id: number; key: number; a: RNode; b: RNode;
   pts: Float32Array; cum: Float32Array; len: number;
@@ -16,12 +17,17 @@ export interface Edge {
   cars: Set<any>;
   /** A drivable road shares this corridor with a track. */
   shared: boolean;
+  info: RoadInfo | null;
+  /** Offset of this edge's start along its source path, and that path's length. */
+  s0: number; total: number;
+  /** Footway running beside a street that already has a sidewalk. */
+  dup: boolean;
   minX: number; maxX: number; minZ: number; maxZ: number;
 }
 export interface Sample { x: number; y: number; z: number; dx: number; dz: number; dy: number }
 export const mkSample = (): Sample => ({ x: 0, y: 0, z: 0, dx: 0, dz: -1, dy: 0 });
 
-interface Raw { key: number; kind: RoadPath['kind']; width: number; p: number[]; minX: number; maxX: number; minZ: number; maxZ: number; cuts: number[]; cum: number[]; len: number }
+interface Raw { key: number; kind: RoadPath['kind']; width: number; p: number[]; minX: number; maxX: number; minZ: number; maxZ: number; cuts: number[]; cum: number[]; len: number; info: RoadInfo | null }
 
 const isRoad = (k: string) => k === 'street' || k === 'major' || k === 'highway';
 export const isTrack = (k: string) => k === 'cablecar' || k === 'rail';
@@ -69,7 +75,13 @@ export class RoadNet {
   private tmp = new THREE.Vector3();
   private flatY: boolean | null = null;
 
-  constructor(private world: WorldSystem, public radius: number) {}
+  facts: RoadFacts;
+  survey: Survey | null = null;
+  /** True once the loaded roads line up with surveyed San Francisco. */
+  surveyed = false;
+  /** Extra roads outside world.roadsNear, such as bridge decks. */
+  extra: RoadPath[] = [];
+  constructor(private world: WorldSystem, public radius: number) { this.facts = new RoadFacts(world); }
 
   floor(x: number, z: number, y: number) {
     const f = this.world.floorHeight(x, z, y + 2.5);
@@ -82,20 +94,27 @@ export class RoadNet {
     const R = this.radius * 1.5;
     let changed = false;
     for (const [k, r] of this.raws) if (r.maxX < p.x - R * 1.3 || r.minX > p.x + R * 1.3 || r.maxZ < p.z - R * 1.3 || r.minZ > p.z + R * 1.3) { this.raws.delete(k); changed = true; }
-    const list = this.world.roadsNear(p, R) ?? [];
-    for (const rp of list) {
+    let list = this.world.roadsNear(p, R) ?? [];
+    // a host may also append decks to roadsNear
+    const inline = list.some(isDeck) ? list.filter(isDeck) : [];
+    if (inline.length) list = list.filter((d) => !isDeck(d));
+    const info = this.facts.lookup(p.x, p.z, R, list);
+    const more = [...this.extra, ...inline.map(toDeck)].filter((d) => d.points.some((q) => Math.abs(q.x - p.x) < R && Math.abs(q.z - p.z) < R));
+    if (more.length) { list = [...list, ...more]; info.push(...this.facts.lookup(p.x, p.z, R, more)); }
+    for (let i = 0; i < list.length; i++) {
+      const rp = list[i];
       if (!rp?.points || rp.points.length < 2) continue;
       const a = rp.points[0], b = rp.points[rp.points.length - 1];
       const key = hash2(a.x * 2 + b.x * 7, a.z * 2 + b.z * 13, rp.points.length + group(rp.kind) * 1000);
       if (this.raws.has(key)) continue;
-      const raw = this.makeRaw(rp, key);
+      const raw = this.makeRaw(rp, key, info[i]);
       if (raw) { this.raws.set(key, raw); changed = true; }
     }
     if (changed) this.build();
     return changed;
   }
 
-  private makeRaw(rp: RoadPath, key: number): Raw | null {
+  private makeRaw(rp: RoadPath, key: number, info: RoadInfo | null): Raw | null {
     const p: number[] = [];
     if (this.flatY === null || this.flatY) {
       // Some worlds may leave y at 0; detect that once roads on hills show up.
@@ -110,7 +129,7 @@ export class RoadNet {
       p.push(v.x, y, v.z);
     }
     if (p.length < 6) return null;
-    const r: Raw = { key, kind: rp.kind ?? 'street', width: rp.width > 0 ? rp.width : 10, p, minX: 1e9, maxX: -1e9, minZ: 1e9, maxZ: -1e9, cuts: [], cum: [0], len: 0 };
+    const r: Raw = { key, kind: rp.kind ?? 'street', width: rp.width > 0 ? rp.width : 10, p, minX: 1e9, maxX: -1e9, minZ: 1e9, maxZ: -1e9, cuts: [], cum: [0], len: 0, info };
     for (let i = 0; i < p.length; i += 3) {
       r.minX = Math.min(r.minX, p[i]); r.maxX = Math.max(r.maxX, p[i]); r.minZ = Math.min(r.minZ, p[i + 2]); r.maxZ = Math.max(r.maxZ, p[i + 2]);
       if (i) { r.len += Math.hypot(p[i] - p[i - 3], p[i + 2] - p[i - 1]); r.cum.push(r.len); }
@@ -134,10 +153,11 @@ export class RoadNet {
     // T junctions: an endpoint touching another path's interior
     const snapped = new Map<string, [number, number]>();
     for (const r of raws) for (const end of [0, 1]) {
+      if (r.info?.deck) continue;
       const j = end ? r.p.length - 3 : 0, x = r.p[j], y = r.p[j + 1], z = r.p[j + 2];
       let best = SNAP + 3, hit: [Raw, number, number, number] | null = null;
       segGrid.each(x, z, 8, ([o, i]) => {
-        if (o === r || group(o.kind) !== group(r.kind)) return;
+        if (o === r || o.info?.deck || group(o.kind) !== group(r.kind)) return;
         const P = o.p, k = i * 3, dx = P[k + 3] - P[k], dz = P[k + 5] - P[k + 2], l2 = dx * dx + dz * dz;
         const t = clamp(((x - P[k]) * dx + (z - P[k + 2]) * dz) / l2, 0, 1);
         const qx = P[k] + dx * t, qz = P[k + 2] + dz * t, d = Math.hypot(qx - x, qz - z);
@@ -150,7 +170,7 @@ export class RoadNet {
     for (const cell of segGrid.cells.values()) {
       for (let m = 0; m < cell.length; m++) for (let n = m + 1; n < cell.length; n++) {
         const [A, i] = cell[m], [B, k] = cell[n];
-        if (A === B || group(A.kind) !== group(B.kind)) continue;
+        if (A === B || A.info?.deck || B.info?.deck || group(A.kind) !== group(B.kind)) continue;
         const a = A.p, b = B.p, ai = i * 3, bi = k * 3;
         const rx = a[ai + 3] - a[ai], rz = a[ai + 5] - a[ai + 2], sx = b[bi + 3] - b[bi], sz = b[bi + 5] - b[bi + 2];
         const den = rx * sz - rz * sx;
@@ -172,7 +192,7 @@ export class RoadNet {
       let f: RNode | null = null, bd = SNAP + 1;
       ngrid.each(x, z, SNAP + 1, (n) => { const d = Math.hypot(n.x - x, n.z - z); if (n.g === g && d < bd && Math.abs(n.y - y) < 5) { bd = d; f = n; } });
       if (f) return f as RNode;
-      const n = { id: this.nodes.length, x, y, z, edges: [] as Edge[], trim: 0, signal: false, phase: (hash2(x, z) % 1000) / 30, g };
+      const n = { id: this.nodes.length, x, y, z, edges: [] as Edge[], trim: 0, signal: false, stop: false, phase: (hash2(x, z) % 1000) / 30, g };
       this.nodes.push(n); ngrid.insert(x, z, n);
       return n as RNode;
     };
@@ -185,7 +205,7 @@ export class RoadNet {
       };
       let s0 = 0;
       for (let c = 1; c < cuts.length; c++) {
-        const s1 = cuts[c];
+        const s1 = cuts[c], from = s0;
         if (s1 - s0 < SNAP && c < cuts.length - 1) continue;
         if (s1 - s0 < 1) continue;
         const pts: number[] = [...at(s0)];
@@ -198,15 +218,48 @@ export class RoadNet {
         s0 = s1;
         if (A === B) continue;
         pts[0] = A.x; pts[2] = A.z; pts[n - 3] = B.x; pts[n - 1] = B.z;
-        this.addEdge(r, A, B, pts, old);
+        this.addEdge(r, A, B, pts, old, from);
       }
     }
+    // Two-way decks land between a pair of carriageways: adopt those loose ends.
+    for (const e of this.edges) if (e.info?.deck) for (const n of [e.a, e.b]) {
+      if (n.edges.length > 1) continue;
+      const cand = this.nodes.filter((o) => o !== n && o.edges.length && o.edges.some((q) => q.kind === 'highway' || q.kind === 'major') && !o.edges.some((q) => q.info?.deck) && Math.abs(o.y - n.y) < 6)
+        .map((o) => ({ o, d: Math.hypot(o.x - n.x, o.z - n.z) })).filter((c) => c.d < (c.o.edges.length === 1 ? 16 : 8)).sort((a, b) => a.d - b.d);
+      for (const { o } of cand) {
+        if (n.edges.length > 1 && o.edges.length > 1) break;
+        for (const q of o.edges) { if (q.a === o) q.a = n; else q.b = n; n.edges.push(q); }
+        o.edges = [];
+        if (e.oneway) break;
+      }
+    }
+    // Use surveyed controls only where they agree with the world's roads.
+    let hits = 0, tried = 0;
+    if (this.survey) for (const n of this.nodes) {
+      if (n.edges.length < 3 || !isRoad(n.edges[0].kind) || n.edges[0].kind === 'highway') continue;
+      tried++; if (this.survey.control(n.x, n.z, 22)) hits++;
+      if (tried > 60) break;
+    }
+    this.surveyed = !!this.survey && (this.facts.known || (tried > 8 && hits / tried > 0.25));
     for (const n of this.nodes) {
       const roads = n.edges.filter((e) => isRoad(e.kind));
+      if (roads.length > 1 && roads.some((e) => e.info?.deck)) { n.trim = 10; continue; } // room to blend lanes across the join
       if (roads.length >= 3) {
-        n.trim = Math.max(...roads.map((e) => e.width)) / 2 + 1.5;
-        n.signal = roads.some((e) => e.kind === 'major') || (roads.length >= 4 && roads.every((e) => e.width >= 11));
-        if (roads.every((e) => e.kind === 'highway')) { n.signal = false; n.trim = 2; }
+        const real = roads.filter((e) => !e.info?.service);
+        if (real.length < 3) { n.trim = 0; continue; } // driveway
+        const wmax = Math.max(...real.map((e) => e.width));
+        n.trim = wmax / 2 + 1.5;
+        if (this.surveyed) {
+          const c = this.survey!.control(n.x, n.z, Math.max(18, wmax + 8));
+          n.signal = c === 2; n.stop = c === 1;
+          // neighbouring nodes of one divided junction share a phase
+          n.phase = ((n.x * 0.6 + n.z * 0.8) / 12) % 28;
+        } else {
+          n.signal = roads.some((e) => e.kind === 'major') || (roads.length >= 4 && roads.every((e) => e.width >= 11));
+          n.stop = !n.signal;
+        }
+        if (roads.every((e) => e.kind === 'highway')) { n.signal = n.stop = false; n.trim = 2; }
+        else if (real.length === 3 && real.every((e) => e.oneway) && !n.signal) n.trim = Math.min(n.trim, 4);
       }
     }
     const sm = mkSample();
@@ -215,15 +268,19 @@ export class RoadNet {
       e.trimA = Math.min(e.a.trim, lim); e.trimB = Math.min(e.b.trim, lim);
       if (isTrack(e.kind)) {
         sample(e, e.len / 2, sm);
-        const o = this.nearest(sm.x, sm.z, 12, (q) => isRoad(q.kind));
-        if (o) { o.e.shared = true; e.shared = true; }
+        const o = this.nearest(sm.x, sm.z, 14, (q) => isRoad(q.kind));
+        if (o && o.d < o.e.width / 2 + 0.5) { o.e.shared = true; e.shared = true; }
+      } else if (e.kind === 'path' && e.width < 3) {
+        sample(e, e.len / 2, sm);
+        const o = this.nearest(sm.x, sm.z, 22, (q) => isRoad(q.kind) && (q.walk[0] > 0 || q.walk[1] > 0));
+        e.dup = !!o && o.d < o.e.width / 2 + 7;
       }
     }
     this.version++;
     this.onRebuild((e) => this.byKey.get(e.key) ?? null);
   }
 
-  private addEdge(r: Raw, a: RNode, b: RNode, pts: number[], old: Map<number, Edge>) {
+  private addEdge(r: Raw, a: RNode, b: RNode, pts: number[], old: Map<number, Edge>, s0: number) {
     // resample long spans so heights follow terrain
     const out: number[] = [pts[0], pts[1], pts[2]];
     for (let i = 3; i < pts.length; i += 3) {
@@ -245,19 +302,31 @@ export class RoadNet {
     if (this.byKey.has(key)) return;
     const w = r.width, half = w / 2;
     let lanes = 1, laneW = 3.3, lane0 = 0, park = 0, oneway = false, speed = 10;
-    if (r.kind === 'highway') { lanes = clamp(Math.floor((half - 1) / 3.6), 1, 4); laneW = 3.6; lane0 = 0.8; speed = 24; if (w < 9) { oneway = true; lanes = Math.max(1, Math.floor(w / 3.6)); lane0 = -half + (w - lanes * 3.6) / 2; } }
+    const I = r.info;
+    if (I && isRoad(r.kind) && I.lanes > 0) {
+      const span = w - 2 * I.shoulder;
+      speed = r.kind === 'highway' ? 24 : r.kind === 'major' ? 13 : 10;
+      laneW = span / I.lanes;
+      if (I.oneway || I.lanes === 1) { oneway = true; lanes = Math.min(I.lanes, 5); lane0 = -half + I.shoulder; }
+      else { lanes = Math.max(1, Math.floor(I.lanes / 2)); lane0 = I.lanes % 2 ? laneW / 2 : 0; }
+      if (I.bike && half > 5 && lanes > 1 && !I.transit) lanes--;
+      if (r.kind !== 'highway' && !I.bridge && !I.service && I.shoulder >= 2) park = half - 1.2;
+      else if (r.kind === 'street' && I.oneway && !I.bridge && !I.service && I.lanes >= 2 && laneW > 3) { lanes--; park = half - 1.3; }
+      if (r.kind === 'street' && I.oneway && I.lanes === 1 && !I.bridge && !I.service && w >= 7) { laneW = 3.4; lane0 = -half + 0.8; park = half - 1.3; }
+      if (I.service) speed = 5;
+    } else if (r.kind === 'highway') { lanes = clamp(Math.floor((half - 1) / 3.6), 1, 4); laneW = 3.6; lane0 = 0.8; speed = 24; if (w < 9) { oneway = true; lanes = Math.max(1, Math.floor(w / 3.6)); lane0 = -half + (w - lanes * 3.6) / 2; } }
     else if (r.kind === 'major') { speed = 13; lanes = clamp(Math.floor((half - 0.3) / 3.3), 1, 3); if (half - lanes * 3.3 < 2.3 && lanes > 1 && half > 8) lanes--; lane0 = 0.2; }
     else if (r.kind === 'street') {
       speed = 9;
       if (w < 6.5) { oneway = true; laneW = Math.min(3.3, w); lane0 = -laneW / 2; }
       else { laneW = clamp(half, 2.8, 3.4); lanes = half > 9.5 ? 2 : 1; }
     } else { laneW = isTrack(r.kind) ? clamp(w / 2, 2.6, 3.6) : 1; speed = r.kind === 'cablecar' ? 4.5 : 9; if (isTrack(r.kind) && w < 4.5) { oneway = true; lane0 = -laneW / 2; } }
-    if ((r.kind === 'street' || r.kind === 'major') && !oneway && half - (lane0 + lanes * laneW) >= 2.1) park = half - 1.15;
+    if (!(I && I.lanes > 0) && (r.kind === 'street' || r.kind === 'major') && !oneway && half - (lane0 + lanes * laneW) >= 2.1) park = half - 1.15;
     const prev = old.get(key);
     const e: Edge = { id: this.edges.length, key, a, b, pts: new Float32Array(out), cum, len: cum[cnt - 1], width: w, kind: r.kind, lanes, laneW, lane0, park, oneway, speed,
-      walk: prev?.walk ?? [0, 0], walkW: prev?.walkW ?? [0, 0], trimA: 0, trimB: 0, cars: prev?.cars ?? new Set(), shared: false, minX, maxX, minZ, maxZ };
+      walk: prev?.walk ?? [0, 0], walkW: prev?.walkW ?? [0, 0], trimA: 0, trimB: 0, cars: prev?.cars ?? new Set(), shared: false, info: I, s0, total: r.len, dup: false, minX, maxX, minZ, maxZ };
     if (!prev) this.probeWalk(e);
-    else if (e.walk[0] < half && e.walk[0] > 0 || e.walk[1] < half && e.walk[1] > 0) { if (r.kind === 'street') { e.park = 0; e.lanes = 1; e.laneW = Math.min(e.laneW, half - 2.8); } }
+    else if (!I && r.kind === 'street' && ((e.walk[0] < half && e.walk[0] > 0) || (e.walk[1] < half && e.walk[1] > 0))) { e.park = 0; e.lanes = 1; e.laneW = Math.min(e.laneW, half - 2.8); }
     a.edges.push(e); b.edges.push(e);
     this.edges.push(e); this.byKey.set(key, e);
     const done = new Set<number>();
@@ -278,7 +347,7 @@ export class RoadNet {
     if (Math.abs(f - y) > 1.6) return NaN;
     if (w.isWater(x, z) && f <= (w.seaLevel ?? 0) + 0.3) return NaN;
     this.tmp.set(x, f + 0.3, z);
-    if (w.collide(this.tmp, r, 1.6)) return NaN;
+    if (w.collide(this.tmp, r, 1.6) && Math.abs(this.tmp.x - x) + Math.abs(this.tmp.z - z) > 1e-3) return NaN;
     return f;
   }
 
@@ -286,6 +355,24 @@ export class RoadNet {
     if (e.kind === 'path') { const h = Math.max(0.3, e.width / 2 - 0.5); e.walk = [0.01, 0.01]; e.walkW = [h, h]; return; }
     if (e.kind !== 'street' && e.kind !== 'major') return;
     const sm = mkSample(), half = e.width / 2;
+    if (e.info) {
+      if (!e.info.walk || e.info.bridge) return;
+      for (const side of [0, 1]) {
+        let votes = 0, best = 0;
+        for (const f of [0.25, 0.5, 0.75]) {
+          sample(e, e.len * f, sm);
+          const sg = side ? -1 : 1; let free = 0;
+          for (let o = 1; o <= e.info.walkW + 0.01; o += 0.65) {
+            const d = (half + o) * sg;
+            if (Number.isNaN(this.open(sm.x - sm.dz * d, sm.y, sm.z + sm.dx * d, 0.3))) break;
+            free = o;
+          }
+          if (free >= 1.5) { votes++; best += Math.min(e.info.walkW, free + 0.6); }
+        }
+        if (votes >= 2) { e.walk[side] = half; e.walkW[side] = best / votes; }
+      }
+      return;
+    }
     for (const side of [0, 1]) {
       let best = 0, votes = 0;
       for (const f of [0.3, 0.5, 0.7]) {
@@ -326,10 +413,23 @@ export class RoadNet {
     }
     return best;
   }
+  /** Lift of the drawn surface above the collision floor at (x,z). */
+  lift(x: number, z: number) {
+    const F = this.facts; if (!F.roadLift) return 0;
+    let l = 0;
+    for (const e of this.near(x, z, 20, this.scratch)) {
+      if (e.kind === 'path' || isTrack(e.kind) || e.info?.bridge) continue;
+      const d = project(e, x, z).d, h = e.width / 2;
+      if (d < h) return F.roadLift;
+      if (e.info?.walk && d < h + e.info.walkW) l = F.walkLift;
+    }
+    return l;
+  }
+  private scratch: Edge[] = [];
   /** True when (x,z) lies on the carriageway of any road other than `skip`. */
   onRoad(x: number, z: number, margin = 0, skip?: Edge) {
-    for (const e of this.near(x, z, 20)) {
-      if (e === skip || e.kind === 'path') continue;
+    for (const e of this.near(x, z, 20, this.scratch)) {
+      if (e === skip || e.kind === 'path' || e.info?.bridge) continue;
       if (project(e, x, z).d < e.width / 2 + margin) return true;
     }
     return false;
@@ -337,7 +437,7 @@ export class RoadNet {
 }
 
 export const laneOff = (e: Edge, lane: number) => e.lane0 + (lane + 0.5) * e.laneW;
-export const drivable = (e: Edge) => isRoad(e.kind);
+export const drivable = (e: Edge) => isRoad(e.kind) && !e.info?.service;
 
 /** 1 red, 2 amber, 3 green for traffic arriving along e at node n. */
 export function signalState(n: RNode, e: Edge, t: number) {
