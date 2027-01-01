@@ -1,3 +1,4 @@
+import { BURST } from '@/core/balance';
 import * as THREE from 'three';
 import { type DamageInfo, type DamageType, type Entity, type GameContext, type GameModule, type MonsterInfo, type MonsterSystem, type PowerId, type SpawnOpts, type StatusEffect, type StatusId } from '@/contracts';
 import { MonsterFx, STYLES, type Decal } from './fx';
@@ -226,10 +227,10 @@ export class Monsters implements MonsterSystem, GameModule {
     if (!m.alerted) this.alert(m, src);
   }
   private alert(m: Monster, src: Entity) {
-    m.alerted = true; m.target = src; m.gcd = Math.max(m.gcd, this.range(0.3, 1.2));
+    m.alerted = true; m.target = src; m.gcd = Math.max(m.gcd, this.range(0.1, 0.6));
     if (this.rand() < 0.5 || m.elite) this.voice(m, m.def.voice === 'large' ? 'roar' : 'growl');
     this.ctx.events.emitAny('monster:alerted', { entity: m, target: src });
-    for (const o of this.list) if (o !== m && o.alive && !o.alerted && o.team === m.team && ((m.group && o.group === m.group) || flat(o.position, m.position) < 25)) { o.alerted = true; o.target = src; o.gcd = this.range(0.5, 1.8); }
+    for (const o of this.list) if (o !== m && o.alive && !o.alerted && o.team === m.team && ((m.group && o.group === m.group) || flat(o.position, m.position) < 25)) { o.alerted = true; o.target = src; o.gcd = this.range(0.3, 1.2); }
   }
   onHurt(m: Monster, info: DamageInfo, dir: THREE.Vector3, frac: number) {
     if (m.far) return;
@@ -289,10 +290,10 @@ export class Monsters implements MonsterSystem, GameModule {
     const r = m.run; if (!r) return;
     r.decal?.release(); m.run = null; this.release(m);
     if (r.fired && (r.a.kind === 'leap')) { m.airborne = true; }
-    m.gcd = Math.max(m.gcd, 0.6);
+    m.gcd = Math.max(m.gcd, 0.35);
   }
   private release(m: Monster) { if (m.hasToken) { m.hasToken = false; const t = m.tokenOn!; this.tokens.set(t, Math.max(0, (this.tokens.get(t) ?? 1) - 1)); } }
-  private maxTokens(m: Monster) { return m.level < 10 ? 2 : m.level < 30 ? 3 : 4; }
+  private maxTokens(m: Monster) { return m.level < 3 ? 2 : m.level < 25 ? 3 : 4; }
 
   // ---------- frame ----------
   update(dt: number) {
@@ -334,7 +335,7 @@ export class Monsters implements MonsterSystem, GameModule {
       if (this.list.some((m) => m.alive && flat(m.position, p) < 50)) continue;
       const d = w.districtAt(p.x, p.z);
       const level = d ? clamp(pl.level, d.minLevel, d.maxLevel) : pl.level;
-      const budget = 2.5 + Math.min(4, level / 10) + this.rand() * 1.5;
+      const budget = 3 + Math.min(4, level / 10) + this.rand() * 1.5;
       let g: Monster[];
       if (this.eliteT <= 0 && level >= 5) {
         this.eliteT = this.range(120, 200);
@@ -365,7 +366,8 @@ export class Monsters implements MonsterSystem, GameModule {
     const regen = (m.def.regen ?? 0) + (m.affix?.regen ?? 0);
     if (regen && !m.has('burn')) m.heal(m.maxHealth * regen * dt);
     if ((m.elite || m.def.tier >= 5) && !m.enraged && m.health < m.maxHealth * 0.4) { m.enraged = 1; this.voice(m, 'roar'); m.tags.add('enraged'); }
-    m.ccImmune -= dt; m.shockLock -= dt; m.staggerT -= dt; m.downT -= dt; m.dodgeT -= dt; m.poise = Math.max(0, m.poise - dt * 0.08);
+    m.burst = Math.max(0, m.burst - dt * BURST.refill); m.launchLock -= dt;
+    m.ccImmune -= dt; m.poiseLock -= dt; m.shockLock -= dt; m.staggerT -= dt; m.downT -= dt; m.dodgeT -= dt; m.poise = Math.max(0, m.poise - dt * 0.08);
     m.gcd -= dt * (m.enraged ? 1.4 : 1);
     for (const [k, v] of m.cds) if (v > 0) m.cds.set(k, v - dt);
 
@@ -486,7 +488,7 @@ export class Monsters implements MonsterSystem, GameModule {
       if (gap < keep * 0.55 && gap > 2.5) { _b.set(m.position.x - dx / d * 6 - dz / d * 3 * m.strafe, 0, m.position.z - dz / d * 6 + dx / d * 3 * m.strafe); this.steer(m, _b, sp * 0.8); return toYaw; }
       if (gap >= keep * 0.55) { this.orbit(m, t, d, d, sp * 0.35); return toYaw; }
     }
-    if ((busy || (m.gcd > 0.4 && gap < 6)) && !m.elite && m.def.mass < 3000 && t.team !== 'civilian') {
+    if ((busy || (m.gcd > 0.7 && gap < 6)) && !m.elite && m.def.mass < 3000 && t.team !== 'civilian') {
       if (gap > 9) { this.steer(m, t.position, sp); return null; }
       this.orbit(m, t, d, m.radius + t.radius + (busy ? 4.5 : reach + 1), sp * 0.4); return toYaw;
     }
@@ -496,7 +498,7 @@ export class Monsters implements MonsterSystem, GameModule {
       _b.copy(t.position);
       if (fl > 0) { const s = (m.id % 2 ? 1 : -1) * fl * 9; _b.x += (-dz / d) * s; _b.z += (dx / d) * s; }
       if (m.def.tier >= 3) _b.addScaledVector(_c.set(t.velocity.x, 0, t.velocity.z), Math.min(0.8, gap / 20));
-      this.steer(m, _b, sp * (gap > 30 ? 1.25 : 1)); return gap < 3 ? toYaw : null;
+      this.steer(m, _b, sp * (gap > 30 ? 1.4 : gap > 8 && t.team !== 'civilian' ? 1.2 : 1)); return gap < 3 ? toYaw : null;
     }
     return toYaw;
   }
@@ -523,7 +525,7 @@ export class Monsters implements MonsterSystem, GameModule {
       if (t.team === 'civilian' && a.kind !== 'melee') continue;
       if (a.kind === 'summon' && this.list.filter((o) => o.alive && o.summoner === m).length >= 3) continue;
       const ranged = a.kind === 'spit' || a.kind === 'volley' || a.kind === 'lob' || a.kind === 'grapple';
-      if (ranged && t === this.ctx.player && this.time - this.lastRanged < (m.level < 15 ? 0.9 : 0.5)) continue;
+      if (ranged && t === this.ctx.player && this.time - this.lastRanged < (m.level < 15 ? 1 : 0.5)) continue;
       let w = a.weight ?? (a.kind === 'melee' ? 1 : 1.6);
       if (tSpeed > 14 && (a.kind === 'zone' || a.kind === 'grapple' || a.kind === 'nova' || a.status)) w *= 2.5;
       if (air && a.kind === 'grapple') w *= 3;
@@ -542,14 +544,14 @@ export class Monsters implements MonsterSystem, GameModule {
   }
 
   private predict(m: Monster, a: Attack, t: Entity, time: number, out: THREE.Vector3) {
-    const lead = (a.lead ?? 0.3) * clamp(0.5 + m.def.tier * 0.12 + (m.elite ? 0.2 : 0), 0, 1.1);
+    const lead = Math.min(1.1, (a.lead ?? 0.3) * clamp(0.9 + m.def.tier * 0.08 + (m.elite ? 0.15 : 0), 0, 1.25));
     out.copy(t.position); out.x += t.velocity.x * time * lead; out.z += t.velocity.z * time * lead;
     if ((t as any).flying) out.y += t.velocity.y * time * lead * 0.5;
     return out;
   }
 
   private begin(m: Monster, a: Attack, t: Entity) {
-    const windup = a.windup * (m.level < 5 ? 1.25 : 1) * (m.enraged ? 0.85 : 1);
+    const windup = a.windup * (m.level < 5 ? 1.1 : 1) * (m.enraged ? 0.85 : 1);
     const r: Running = { a, t: 0, windup, total: 0, fired: false, target: t, aim: V(), from: m.position.clone(), dir: V(), tick: 0, hitSet: new Set(), travel: 0 };
     const d = m.position.distanceTo(t.position);
     if (a.kind === 'leap') r.travel = clamp(d / 28, 0.45, 1.1);
@@ -582,11 +584,19 @@ export class Monsters implements MonsterSystem, GameModule {
     const tracking = a.kind === 'melee' || a.kind === 'spit' || a.kind === 'volley' || a.kind === 'grapple' || a.kind === 'lob' || a.kind === 'breath' || a.kind === 'dive';
     if (!r.fired) {
       if (r.decal) r.decal.u.uT.value = r.t / (r.windup + (a.kind === 'leap' ? r.travel : 0));
-      if ((tracking && r.t < r.windup * 0.75) || !tracking) {
+      if ((tracking && r.t < r.windup * 0.85) || !tracking) {
         const want = tracking ? yawTo(t.position.x - m.position.x, t.position.z - m.position.z) : yawTo(r.dir.x, r.dir.z);
         m.yaw = wrap(m.yaw + clamp(wrap(want - m.yaw), -8 * dt, 8 * dt));
         if (tracking) r.dir.subVectors(t.position, m.position).setY(0).normalize();
       }
+      if (a.kind === 'leap' && r.t < r.windup * 0.75) {
+        // Keep tracking through the first part of the crouch, then commit.
+        const air = this.isAir(m, t);
+        this.predict(m, a, t, r.windup - r.t + r.travel, r.aim);
+        if (!air) { r.aim.y = this.floor(r.aim.x, r.aim.z, r.aim.y + 3); r.decal?.mesh.position.set(r.aim.x, r.aim.y + 0.08, r.aim.z); }
+        r.dir.subVectors(r.aim, m.position).setY(0).normalize();
+      }
+      if (a.kind === 'melee' && !m.airborne && flat(m.position, t.position) - m.radius - t.radius > a.range * 0.6) m.wish.copy(r.dir).multiplyScalar(m.speed * m.moveMul * 0.5);
       if (a.fx && STYLES[a.fx].glow > 1 && Math.random() < 0.5) { const c = STYLES[a.fx].col; this.fx.embers(m.socket('mouth', _a), c[0] * 4, c[1] * 4, c[2] * 4, 0.4); }
       if (r.t >= r.windup) { r.fired = true; r.from.copy(m.position); if (a.kind !== 'leap' && a.kind !== 'charge') { r.decal?.release(); r.decal = undefined; } this.fire(m, r); if (!m.run) return; }
     }
@@ -595,7 +605,7 @@ export class Monsters implements MonsterSystem, GameModule {
       if (r.decal) r.decal.u.uT.value = Math.min(1, r.t / (r.windup + r.travel));
       if (u <= r.travel + dt && r.travel > 0 && !r.hitSet.has(m)) this.active(m, r, u, dt);
     }
-    if (m.run && r.t >= r.total) { r.decal?.release(); m.run = null; this.release(m); m.gcd = this.range(0.5, 1.3) * (m.level < 10 ? 1.4 : 1) * (m.def.cost >= 4 ? 1.5 : 1); }
+    if (m.run && r.t >= r.total) { r.decal?.release(); m.run = null; this.release(m); m.gcd = this.range(0.3, 0.9) * (m.level < 10 ? 1.2 : 1) * (m.def.cost >= 4 ? 1.2 : 1); }
   }
 
   private active(m: Monster, r: Running, u: number, dt: number) {
@@ -609,7 +619,7 @@ export class Monsters implements MonsterSystem, GameModule {
         if (f >= 1) {
           done(); m.velocity.set(0, 0, 0); const g = this.floor(m.position.x, m.position.z, m.position.y + 1.5); const grounded = m.position.y - g < 1;
           if (!grounded) m.airborne = true;
-          this.blast(m, a, m.position.clone(), a.radius ?? 2.5, grounded);
+          this.blast(m, a, m.position.clone(), (a.radius ?? 2.5) + 0.5, grounded);
         }
         break;
       }
@@ -661,7 +671,7 @@ export class Monsters implements MonsterSystem, GameModule {
 
   private shoot(m: Monster, a: Attack, t: Entity, spread = 0, i = 0) {
     const p = m.socket(a.act === 'throw' ? 'handR' : a.act === 'roar' || a.act === 'stomp' ? 'back' : 'mouth', V());
-    const speed = (a.speed ?? 30) * (0.9 + Math.min(0.4, m.def.tier * 0.07)); const d = p.distanceTo(t.position);
+    const speed = (a.speed ?? 30) * (1.1 + Math.min(0.3, m.def.tier * 0.05)); const d = p.distanceTo(t.position);
     const lobbed = (a.kind === 'lob') && !this.isAir(m, t);
     const T = lobbed ? clamp(d / speed, 0.7, 1.8) : d / speed;
     const aim = this.predict(m, a, t, T, V());
@@ -683,8 +693,8 @@ export class Monsters implements MonsterSystem, GameModule {
     const a = r.a, t = r.target;
     switch (a.kind) {
       case 'melee': {
-        const f = m.forward(V()); const reach = m.radius + a.range + 0.8;
-        for (const e of this.victims(m, m.center(_c), a.range + m.radius + 0.8)) {
+        const f = m.forward(V()); const reach = m.radius + a.range + 1.1;
+        for (const e of this.victims(m, m.center(_c), a.range + m.radius + 1.1)) {
           _a.subVectors(e.position, m.position); if (_a.y > m.height + 1 || _a.y < -e.height - 1) continue; _a.y = 0; const l = _a.length();
           if (l - e.radius > reach) continue;
           if (l > 0.5 && _a.divideScalar(l).dot(f) < Math.cos(Math.min(Math.PI, (a.arc ?? 1.1) + 0.3))) continue;
@@ -724,10 +734,11 @@ export class Monsters implements MonsterSystem, GameModule {
     for (let i = this.projs.length - 1; i >= 0; i--) {
       const p = this.projs[i], a = p.a, fx = a.fx ?? 'acid'; p.t += dt;
       p.v.y -= p.grav * dt;
-      // smarter monsters' shots curve slightly after fliers
-      if (!p.grav && a.kind !== 'volley' && (p.target as any).flying && p.m.def.tier >= 2 && p.t < 1.5) {
-        const s = p.v.length(); _a.set(p.target.position.x, p.target.position.y + 1, p.target.position.z).sub(p.p).normalize();
-        p.v.normalize().lerp(_a, Math.min(1, dt * (0.6 + p.m.def.tier * 0.25))).normalize().multiplyScalar(s);
+      // Shots curve slightly after their target, harder after fliers. A dodge still shakes them off.
+      if (!p.grav && a.kind !== 'volley' && p.t < 1.5 && !(((p.target as any).iframes ?? 0) > 0)) {
+        const s = p.v.length(); _a.set(p.target.position.x, p.target.position.y + p.target.height * 0.55, p.target.position.z).sub(p.p).normalize();
+        const turn = (p.target as any).flying ? 0.6 + p.m.def.tier * 0.25 : 0.4 + p.m.def.tier * 0.1;
+        if (_a.dot(p.v) > 0) p.v.normalize().lerp(_a, Math.min(1, dt * turn)).normalize().multiplyScalar(s);
       }
       const stepLen = p.v.length() * dt; _b.copy(p.p); p.p.addScaledVector(p.v, dt);
       if (p.decal) p.decal.u.uT.value = p.t / p.life;
@@ -736,7 +747,7 @@ export class Monsters implements MonsterSystem, GameModule {
         _c.copy(p.v).normalize();
         const res = this.ctx.entities.raycast(_b, _c, stepLen + 0.3, (e) => this.hostile(p.m, e));
         if (res) { hit = res.entity; p.p.copy(res.point); end = true; }
-        else { const near = this.victims(p.m, p.p, 0.35); if (near.length) { hit = near[0]; end = true; } }
+        else { const near = this.victims(p.m, p.p, 0.5); if (near.length) { hit = near[0]; end = true; } }
         if (!end) { const w = this.ctx.world.raycast(_b, _c.copy(p.v).normalize(), stepLen); if (w) { p.p.copy(w.point); end = true; ground = w.normal.y > 0.6; } }
       } else if (end) { p.p.copy(p.end!); ground = true; }
       if (!end) { this.fx.body(fx, p.p, p.v, p.scale); this.fx.trail(fx, p.p, p.scale); continue; }
@@ -786,7 +797,7 @@ export class Monsters implements MonsterSystem, GameModule {
     }
     const kx = m.knock.x, kz = m.knock.z;
     pos.x += (vel.x + kx) * dt; pos.z += (vel.z + kz) * dt; pos.y += vel.y * dt;
-    const decay = Math.exp(-(m.airborne && !flying ? 0.6 : 7) * dt); m.knock.x *= decay; m.knock.z *= decay;
+    const decay = Math.exp(-(m.airborne && !flying ? (m.alive ? 1.4 : 0.6) : 7) * dt); m.knock.x *= decay; m.knock.z *= decay;
     m.avoidT -= dt;
     if (!m.far || m.launched) {
       _c.set(pos.x, pos.y + 0.5, pos.z);
@@ -811,7 +822,7 @@ export class Monsters implements MonsterSystem, GameModule {
         m.launched = false; m.knock.multiplyScalar(0.3);
         if (impact > 12) {
           this.fx.burst('dust', pos, 1.5 + m.radius);
-          if (m.alive) { m.downT = m.def.fly ? 2 : 1.1; if (impact > 20) this.ctx.combat.damage(m, { amount: (impact - 16) * 0.8 * m.ps, type: 'kinetic', source: m.lastHitBy, tags: ['impact', 'fall'] }); }
+          if (m.alive) { m.downT = m.def.fly ? 2 : 0.7; if (impact > 20) this.ctx.combat.damage(m, { amount: (impact - 16) * 0.8 * m.ps, type: 'kinetic', source: m.lastHitBy, tags: ['impact', 'fall'] }); }
         }
       }
     }

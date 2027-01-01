@@ -144,7 +144,7 @@ export class Kit {
   private jolt(e: Entity, dur: number) {
     if (!e.alive || e === this.p) return;
     if (dur >= 0.8 && !this.heavy(e)) this.apply(e, this.st('stun', dur * 0.7));
-    else this.apply(e, this.st('slow', dur + 0.3, 0.5));
+    else this.apply(e, this.st('slow', dur + 0.2, 0.3));
   }
   info(base: number, o: HitOpts = {}): DamageInfo { return { amount: this.dmg(base), type: o.type ?? this.type, source: this.p, powerId: this.pid, abilityId: o.id ?? `${this.pid}.proc`, tags: o.tags ?? ['proc'] }; }
   hit(e: Entity, base: number, o: HitOpts = {}) {

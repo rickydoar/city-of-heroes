@@ -135,7 +135,10 @@ export class PlayerController extends BaseEntity implements Player {
     if (this.invulnerable && s.source && s.source !== this) return;
     // Crowd control on the player is capped so fights stay playable.
     if (['stun', 'freeze', 'lift', 'held', 'root', 'fear'].includes(s.id) && s.source !== this) s = { ...s, duration: Math.min(s.duration, 2.5) };
+    const had = s.id === 'shield' ? this.statuses.get('shield')?.magnitude ?? 0 : 0;
     super.addStatus(s);
+    // Stacked shields top out at 60% of max health.
+    if (s.id === 'shield') { const sh = this.statuses.get('shield')!; sh.magnitude = Math.min(sh.magnitude, Math.max(had, s.magnitude, this.maxHealth * 0.6)); }
   }
   applyImpulse(v: Vec3) {
     const k = clamp(Math.sqrt(80 / Math.max(this.mass, 1)), 0.1, 1.5);

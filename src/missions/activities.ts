@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { powerScale, type Entity, type GameContext, type PowerId, type Vec3 } from '@/contracts';
+import { monsterHealth } from '@/core/balance';
 import { CIVILIANS, makeMats, model } from './assets';
 import { catalogFor, chooseFamily, costOf, publishesCost, unitCost, type Family, type FamilyId } from './families';
 import { Fx, glowSprite, shared } from './fx';
@@ -55,7 +56,11 @@ export abstract class Activity {
   get tier() { return Math.ceil(this.level / 10); }
   cost = 1; costed = false;
   /** Spawn budget, in basic monsters, for an encounter authored as `base` early-game creatures. */
-  budget(base: number) { return base * this.scale * (1 + this.level / 60) * (this.spec.gentle ? 0.7 : 1); }
+  budget(base: number) {
+    // Tougher monsters: the opening gets a few more, other early encounters a few fewer.
+    const early = this.spec.gentle ? (this.level <= 1 ? 0.85 : 0.6) : this.level < 10 ? 0.8 : 1;
+    return base * this.scale * (1 + this.level / 60) * early;
+  }
   /** Head count for `base` basic monsters; heavier late-game creatures come in smaller numbers. */
   n(base: number) { return this.costed ? this.budget(base) / this.cost : Math.max(1, Math.round(this.budget(base) / this.cost)); }
   /** Pressure exerted by `k` nearby monsters, relative to an early-game encounter. */
@@ -106,7 +111,7 @@ export abstract class Activity {
     let e: Entity | null = kind ? safe(() => this.ctx.monsters.spawn(kind, p.clone(), { level: this.level, elite: true, group: this.id, alert: true, target: target?.clone() }), null) : null;
     if (!e) e = this.group(p, 3, target)[0] ?? null; else { this.mobs.push(e); if (target) this.lure.set(e, target); }
     if (e) {
-      const ps = powerScale(this.level), floor = 200 * Math.sqrt(this.cost) * ps * hpMul;
+      const ps = powerScale(this.level) * monsterHealth(this.level), floor = 160 * Math.sqrt(this.cost) * ps * hpMul;
       // Elites of already-huge creatures are tough enough; taper the extra health so fights stay inside their timers.
       const want = Math.max(floor, Math.min(e.maxHealth * hpMul, Math.max(e.maxHealth, 300 * (1 + this.level / 40) * hpMul * ps)));
       e.maxHealth = e.health = want;
@@ -204,8 +209,8 @@ class Clear extends Activity {
   spawnWave() {
     this.wave++;
     const a = rand(0, 6.28);
-    this.group(this.around(this.wave > 1 ? 28 : 6, a), this.n(3));
-    this.group(this.around(this.wave > 1 ? 28 : 12, a + 2.5), this.n(2));
+    this.group(this.around(this.wave > 1 ? 22 : 6, a), this.n(3));
+    this.group(this.around(this.wave > 1 ? 22 : 12, a + 2.5), this.n(2));
     if (this.wave === this.waves && this.level >= 6) this.elite(this.around(15, a + 1));
   }
   tick(dt: number) {

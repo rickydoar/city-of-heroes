@@ -4,7 +4,7 @@ import type { Kit } from './core';
 import * as E from './vfx/effects';
 import { V, rnd, type Handle, type Ice, type IceOpts } from './vfx/fx';
 
-interface Chill { stacks: number; t: number; coat?: Handle & { amount: number }; shell?: E.Group; until: number; immune: number }
+interface Chill { stacks: number; t: number; coat?: Handle & { amount: number }; shell?: E.Group; until: number; immune: number; count: number }
 export interface Patch { c: Vec3; r: number; until: number; water: boolean; g: E.Group }
 
 /** Shared freezing rules: chill builds to a freeze, frozen ground and water persist as walkable patches. */
@@ -13,7 +13,7 @@ export class Frost {
   patches: Patch[] = [];
   /** chill stacks needed to freeze */
   threshold = 4;
-  freezeTime = 2.5;
+  freezeTime = 2.2;
   private coats = 0;
   private props = new Map<Prop, number>();
   thrown = new Map<Prop, (p: Vec3) => void>();
@@ -27,7 +27,7 @@ export class Frost {
     k.onAny('city:propImpact', (e) => { const cb = e?.prop && this.thrown.get(e.prop); if (cb) cb(e.point ?? e.prop.position); });
     k.cleanup(() => { for (const c of this.chill.values()) { c.coat?.stop(0.3); c.shell?.stop(0.5); } this.chill.clear(); for (const p of this.patches) p.g.stop(1); this.patches = []; });
   }
-  private rec(e: Entity) { let c = this.chill.get(e); if (!c) { c = { stacks: 0, t: 0, until: 0, immune: 0 }; this.chill.set(e, c); } return c; }
+  private rec(e: Entity) { let c = this.chill.get(e); if (!c) { c = { stacks: 0, t: 0, until: 0, immune: 0, count: 0 }; this.chill.set(e, c); } return c; }
   frozen(e: Entity) { return e.statuses.has('freeze'); }
   chilled(e: Entity) { return e.statuses.has('chill') || e.statuses.has('freeze'); }
 
@@ -36,26 +36,38 @@ export class Frost {
     if (!e.alive) return;
     const k = this.k, c = this.rec(e);
     if (this.frozen(e)) return;
+    if (k.now < c.immune && !e.tags.has('boss')) return; // freshly thawed enemies resist for a moment
     c.stacks += n; c.t = k.now;
-    // Frail enemies would die before four stacks land, so they freeze sooner.
-    const frail = k.heavy(e) || e.tags.has('elite') ? 1 : Math.min(1, Math.max(0.35, (e.maxHealth / (e.resist?.cold || 1) / k.dmg(1)) / 60));
-    const need = this.threshold * (k.heavy(e) ? 3 : e.tags.has('elite') ? 1.5 : frail);
-    if (c.stacks >= need && k.now >= c.immune) { this.freeze(e); return; }
+    const need = this.threshold * this.bulk(e);
+    // An enemy worn down by the cold freezes before it can die unfrozen.
+    const worn = !c.count && !e.tags.has('boss') && e.health < e.maxHealth * 0.55 && c.stacks >= 1.4;
+    if ((c.stacks >= need - 1e-6 || worn) && k.now >= c.immune) { this.freeze(e); return; }
     c.stacks = Math.min(c.stacks, need);
-    k.status(e, 'chill', 4, Math.min(0.6, 0.2 + (0.4 * c.stacks) / need));
+    k.status(e, 'chill', 3, Math.min(0.5, 0.2 + (0.3 * c.stacks) / need));
     if (!c.coat?.alive && this.coats < 10 && e.object) { c.coat = k.fx.coat(e.object, e.height, { grow: 0.8, max: 0.55, opacity: 0.6 }); this.coats++; }
+  }
+
+  /** Share of the threshold an enemy needs: light creatures freeze in two lances, giants in five. */
+  private bulk(e: Entity) {
+    if (e.tags.has('boss')) return 3;
+    const cost = this.k.ctx.monsters?.catalog?.find((m) => m.kind === e.kind)?.cost ?? (this.k.heavy(e) ? 5 : 1.5);
+    const cold = e.resist?.cold ?? 1;
+    const base = cost <= 1.2 ? 0.7 : cost <= 3 ? 1 : this.k.heavy(e) ? 1.7 : 1.4;
+    return base * (cold >= 1.3 ? 0.85 : cold < 0.7 ? 1.3 : 1) * (e.tags.has('elite') ? 1.6 : 1);
   }
 
   freeze(e: Entity, dur = this.freezeTime) {
     const k = this.k; if (!e.alive) return false;
     const c = this.rec(e);
     if (this.frozen(e) && c.shell?.alive) return false;
-    if (k.heavy(e)) dur *= 0.4;
-    c.stacks = 0; c.until = k.now + dur; c.immune = k.now + dur + (k.heavy(e) ? 8 : 2);
+    const boss = e.tags.has('boss');
+    if (boss) dur *= 0.4; else if (k.heavy(e)) dur *= 0.8;
+    c.stacks = 0; c.until = k.now + dur; c.immune = k.now + dur + (boss ? 8 : 4);
     c.coat?.stop(0.2); c.coat = undefined;
     e.removeStatus('chill');
     k.status(e, 'freeze', dur, 1);
-    if (!e.statuses.has('freeze')) return false; // immune
+    if (!e.statuses.has('freeze')) { if (!boss) { c.immune = 0; c.stacks = this.threshold * this.bulk(e); } return false; } // immune
+    c.count++;
     const air = e.position.y - k.floor(e.position.x, e.position.z, e.position.y + 1) > 1.5;
     let live = 0; for (const o of this.chill.values()) if (o.shell?.alive) live++;
     if (live < 14) {

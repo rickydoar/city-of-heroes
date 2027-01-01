@@ -44,7 +44,7 @@ function bolt(k: K, from: Vec3, target: Entity | null, at: Vec3, o: { dmg?: numb
         const seen = new Set([e]);
         for (let i = 0; i < 2; i++) {
           const n = k.nearest(p, 18, seen); if (!n) break; seen.add(n);
-          bolt(k, p, n, center(n), { dmg: 6, size: 0.15, depth: 1, spread: v3(rnd(-0.5, 0.5), 0.8, rnd(-0.5, 0.5)), tags: ['projectile', 'proc'] });
+          bolt(k, p, n, center(n), { dmg: 5, size: 0.15, depth: 1, spread: v3(rnd(-0.5, 0.5), 0.8, rnd(-0.5, 0.5)), tags: ['projectile', 'proc'] });
         }
       }
       if (k.m > 0.5 && !o.depth) k.aoe(p, 2.5, 3, { kb: 4, dest: 6, tags: ['proc', 'aoe'] });
@@ -86,7 +86,7 @@ const boltAb = ability({
       return;
     }
     bolt(k, from, a.e, a.p);
-    if (k.use('twin')) k.after(0.1, () => bolt(k, k.muzzle(s.hand ? -1 : 1), a.e, a.p, { dmg: 7 }));
+    if (k.use('twin')) k.after(0.1, () => bolt(k, k.muzzle(s.hand ? -1 : 1), a.e, a.p, { dmg: 5 }));
     if (k.use('barrage')) {
       const list = k.sorted(a.p, 20).slice(0, 4);
       for (let i = 0; i < 4; i++) {

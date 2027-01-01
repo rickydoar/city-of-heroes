@@ -448,11 +448,18 @@ export class Kit implements BaseKit, MoveHooks {
     const p = this.p, s = this.stats;
     const o = this.holding!;
     const aim: ReturnType<Player["aimPoint"]> = p.aimPoint(120);
-    if (!aim.entity) {
+    if (isEntity(o) && aim.entity === o) {
+      // Aiming through the enemy being carried: throw it at someone else, or down into the street ahead.
+      const flat = p.aimRay().dir.setY(0).normalize();
+      aim.entity = this.ctx.entities.hostiles(p.team, p.position, 40).filter((e) => e !== o && e.position.clone().sub(p.position).setY(0).normalize().dot(flat) > 0.7)
+        .sort((a, b) => a.position.distanceToSquared(p.position) - b.position.distanceToSquared(p.position))[0] ?? null;
+      aim.point = aim.entity ? aim.entity.position.clone().setY(aim.entity.position.y + aim.entity.height * 0.55) : p.position.clone().addScaledVector(flat, 12);
+      if (!aim.entity) aim.point.y = p.floorAt(aim.point.x, aim.point.z, p.position.y + 2);
+    } else if (!aim.entity) {
       // Throws get wider assist, since the default camera pitch often passes over nearby enemies.
       const flat = p.aimRay().dir.setY(0).normalize();
       const t = p.findTarget(p.position, flat, 45, 0.3, true);
-      if (t && Math.abs(t.position.y - p.position.y) < 15) { aim.entity = t; aim.point = t.position.clone().setY(t.position.y + t.height * 0.55); }
+      if (t && t !== o && Math.abs(t.position.y - p.position.y) < 15) { aim.entity = t; aim.point = t.position.clone().setY(t.position.y + t.height * 0.55); }
     }
     const from = o.position.clone();
     if (isEntity(o)) from.y += o.height / 2;

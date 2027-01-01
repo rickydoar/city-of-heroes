@@ -298,7 +298,7 @@ const fallout: Tal[] = [
       k.dot(p, h.prop.radius + 4, 2, { status: ['burn', 3, 3] });
       if (h.age >= 2) {
         dropHot(k, h);
-        blast(k, p.clone(), 5 + h.prop.radius * 1.5, 20 + Math.min(25, h.prop.mass / 80), { destr: 10, status: ['burn', 4, 4] });
+        blast(k, p.clone(), 5 + h.prop.radius * 1.5, 12 + Math.min(12, h.prop.mass / 150), { destr: 10, status: ['burn', 4, 4] });
         k.ctx.destruction.debris(p, 'metal', 12, 12);
         // Fixed fixtures vent their heat and stay standing; loose metal is destroyed.
         if (!h.prop.anchored) h.prop.damage(k.info(200));

@@ -1,0 +1,45 @@
+// Plays scripted checks in the full game (real city, HUD and missions) and prints what happened.
+// Usage: node dev/balance/live.mjs [freeze|opening|pack|all] [--powers a,b] [--seeds 1] [--root dir] [--shot file.png]
+import { cpSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { launch, ROOT, serve } from './browser.mjs';
+
+const args = process.argv.slice(2);
+const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
+const which = args[0] && !args[0].startsWith('--') ? args[0] : 'all';
+const root = resolve(opt('root', ROOT));
+if (root !== ROOT) cpSync(join(ROOT, 'dev/balance'), join(root, 'dev/balance'), { recursive: true, filter: (s) => !s.includes('/out') });
+const shot = opt('shot');
+const server = await serve(root);
+const b = await launch(shot ? { width: 1280, height: 720 } : {});
+const say = (s) => console.log(s);
+try {
+  await b.open(`${server.url}/?manual&fixedres&freeze&nolock&ambient=0&events=0&quality=low&seed=7&skipintro&offer=ice`);
+  await b.ev(`import('/dev/balance/live.ts').then((m) => { window.__live = m; })`);
+  if (which === 'freeze' || which === 'all') {
+    for (const l of await b.ev('__live.freeze()')) say(l);
+    if (shot) { await b.ev('__game.draw()'); const r = await b.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(shot, Buffer.from(r.result.data, 'base64')); }
+  }
+  if (which === 'pack' || which === 'all') {
+    say('Electrical Blast: Charged Bolts needed to clear a pack of four Spineback Hounds on a city street');
+    const cases = [[1, []], [1, ['chain']], [1, ['relay']], [3, ['chain', 'fork', 'static']], [6, ['chain', 'fork', 'static', 'relay', 'ball', 'feedback']]];
+    for (const [level, talents] of cases) for (let s = 1; s <= Number(opt('seeds', 1)); s++) {
+      const r = await b.ev(`__live.pack(${level}, ${JSON.stringify(talents)}, ${s})`);
+      say(`  Level ${level}, ${r.names.join(' + ') || 'no talents'}: first hound down after ${r.first} bolt${r.first === 1 ? '' : 's'}, whole pack after ${r.shots} (hound health ${r.hp})`);
+    }
+  }
+  if (which === 'opening' || which === 'all') {
+    const powers = opt('powers', 'strength,flight,speed,earth,telekinesis,gravity,shadow,energy,fire,ice,lightning,radiation').split(',');
+    const seeds = Number(opt('seeds', 1));
+    let sum = 0, n = 0;
+    say('Opening fight "First Response", level 1, played by the scripted bot');
+    for (const p of powers) for (let s = 1; s <= seeds; s++) {
+      const r = await b.ev(`__live.opening('${p}', ${s})`);
+      say(`  ${p.padEnd(12)} ${r.won ? 'won ' : r.dead ? 'died' : 'timeout'} in ${r.time.toFixed(1).padStart(5)} s   lowest health ${String(r.low).padStart(3)}/100   damage taken ${String(r.taken).padStart(3)}   (${r.foes} enemies)`);
+      sum += r.taken; n++;
+    }
+    say(`Average damage taken in the opening fight: ${(sum / n).toFixed(1)}`);
+  }
+} catch (e) { console.error(e, b.logs.join('\n')); process.exitCode = 1; }
+b.close(); await server.close();
+process.exit(process.exitCode ?? 0);

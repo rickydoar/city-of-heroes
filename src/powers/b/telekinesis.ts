@@ -95,10 +95,10 @@ const repulse: Act = {
     const all = k.use('omni');
     const push = (e: Entity) => {
       const away = all ? e.position.clone().sub(k.pos).setY(0).normalize() : d;
-      k.hit(e, 22, { kb: away.clone().multiplyScalar(k.lv(20, 32)), up: 6, status: ['stun', 0.8] });
+      k.hit(e, 16, { kb: away.clone().multiplyScalar(k.lv(20, 32)), up: 6, status: ['stun', 0.8] });
       if (k.has('whiplash')) k.later(0.35, () => {
         const c = k.center(e), hitW = k.ctx.world.raycast(c, away, 4 + e.radius), other = k.foes(c, 2.5).find((f) => f !== e);
-        if ((hitW || other) && k.use('whiplash')) { k.hit(e, 18, { status: ['stun', 2] }); if (other) k.hit(other, 12, { status: ['stun', 1.5] }); knock(k, c, 2); if (hitW) k.smash(hitW.point, 3, 20); }
+        if ((hitW || other) && k.use('whiplash')) { k.hit(e, 12, { status: ['stun', 1.5] }); if (other) k.hit(other, 8, { status: ['stun', 1] }); knock(k, c, 2); if (hitW) k.smash(hitW.point, 3, 20); }
       });
     };
     if (all) {
@@ -170,7 +170,7 @@ const storm: Act = {
     halo(k, gs, R, dur, {
       h: 2.2, speed: big ? 2.4 : 2.2,
       each: (g, i) => { if (i % 3 === 0) strain(k, g.body, i, 0.35); if (Math.random() < 0.3) k.fx.puff({ p: k.center(g.body), v: g.vel.clone().multiplyScalar(0.5), color: HAZE, size: g.radius * 0.5, size2: g.radius * 1.2, life: 0.8, drag: 3, alpha: 0.2, shape: 'haze' }); },
-      end: (left) => { k.st.storm = null; volley(k, left, 0.07, 55, 20, (p) => crash(k, p, 3.5), 4); },
+      end: (left) => { k.st.storm = null; volley(k, left, 0.07, 55, 14, (p) => crash(k, p, 3.5), 4); },
     });
     k.during(dur, (_t, dt, t) => {
       tick -= dt;
@@ -255,7 +255,7 @@ export const telekinesis = tree({
     k.stats((s) => {
       s.grabRange = Math.max(s.grabRange, k.lv(25, 60)); s.maxLiftMass = Math.max(s.maxLiftMass, 400);
       s.canGrabEnemies = true; s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 200);
-      s.meleeRange = Math.max(s.meleeRange, k.lv(7, 14)); s.meleeArc = Math.max(s.meleeArc, 0.5); s.meleeType = 'force'; s.meleeKnockback *= 1.8; s.throwSpeed *= 1.3;
+      s.meleeRange = Math.max(s.meleeRange, k.lv(7, 14)); s.meleeArc = Math.max(s.meleeArc, 0.5); s.meleeType = 'force'; s.meleeDamage *= 1.15; s.meleeKnockback *= 1.3; s.throwSpeed *= 1.3; s.throwDamage *= 1.25;
       s.meleeDestruction = Math.max(s.meleeDestruction, 3 + k.m * 12);
     });
     k.anim_((m) => (m === 'punch' ? 'castOne' : m === 'kick' || m === 'finisher' ? 'castTwo' : m === 'grab' ? 'castOne' : null));
