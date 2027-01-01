@@ -371,7 +371,7 @@ export class Kit implements BaseKit, MoveHooks {
     for (const pr of this.ctx.props.query(c, range + 2, s.maxLiftMass)) if (!pr.held && pr.mass <= s.maxLiftMass && (!pr.anchored || s.maxLiftMass > BASE_STATS.maxLiftMass)) consider(pr, pr.position, pr.radius, 0);
     if (s.canGrabEnemies) {
       for (const e of this.ctx.entities.hostiles(p.team, c, range)) {
-        if (e.mass > s.maxGrabEnemyMass || e.tags.has('boss') || e.statuses.has('held')) continue;
+        if (e.mass > s.maxGrabEnemyMass || e.tags.has('boss') || e.tags.has('immovable') || e.statuses.has('held')) continue;
         consider(e, e.position.clone().setY(e.position.y + e.height / 2), e.radius, -0.5);
       }
     }

@@ -132,7 +132,8 @@ async function start() {
   const avatar = (await load('hero', 'createHero', [ctx], createStubHero))!;
   const player = new PlayerController(ctx, avatar, rig);
   ctx.player = player;
-  if (typeof nature?.collide === 'function') player.extraCollide = (p, r) => nature.collide(p, r);
+  const blockers = [nature, city.city].filter((m) => typeof m?.collide === 'function');
+  if (blockers.length) player.extraCollide = (p, r) => { let hit = false; for (const m of blockers) if (m.collide(p, r)) hit = true; return hit; };
   render.tracked = player;
   const sp = ctx.world.startPoint.clone();
   const fy = ctx.world.floorHeight(sp.x, sp.z, sp.y + 2);

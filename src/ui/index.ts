@@ -4,6 +4,7 @@ import type { Powers } from '@/game/powers';
 import { isPowerId } from '@/game/progression';
 import { safe } from '@/game/util';
 import { $, $$, esc, h, isCustom, loadSettings, saveSettings, type Screen, type ScreenId, type UI } from './dom';
+import { Credits } from './credits';
 import { Hud } from './hud';
 import { emblem } from './icons';
 import { Loadout } from './loadout';
@@ -12,7 +13,7 @@ import { PowerSelect } from './select';
 import { Talents } from './talents';
 import './style.css';
 
-const NAV: [ScreenId, string, string][] = [['talents', 'Talents', 'T'], ['loadout', 'Abilities', 'K'], ['map', 'Map', 'M'], ['journal', 'Journal', 'J'], ['bestiary', 'Bestiary', 'B'], ['settings', 'Settings', '']];
+const NAV: [ScreenId, string, string][] = [['talents', 'Talents', 'T'], ['loadout', 'Abilities', 'K'], ['map', 'Map', 'M'], ['journal', 'Journal', 'J'], ['bestiary', 'Bestiary', 'B'], ['settings', 'Settings', ''], ['credits', 'Credits', '']];
 const HOTKEYS: Record<string, ScreenId> = { KeyT: 'talents', KeyK: 'loadout', KeyM: 'map', KeyB: 'bestiary', KeyJ: 'journal' };
 
 function loadFonts() {
@@ -71,7 +72,7 @@ export function createUI(ctx: GameContext): GameModule {
   const shell = h('div', 'shell hidden', `<header class="sh-top"><nav>${NAV.map(([id, n]) => `<button data-nav="${id}">${n}</button>`).join('')}</nav><div class="sh-r"><span class="sh-lv"></span><button class="sh-x" data-nav="close"><kbd>Esc</kbd></button></div></header><div class="sh-body"></div>`, root);
   const overlay = h('div', 'overlay hidden', '', root);
   root.appendChild(tipEl);
-  const screens: Partial<Record<ScreenId, Screen>> = { talents: new Talents(ui), loadout: new Loadout(ui), map: new MapScreen(ui), bestiary: new Bestiary(ui), settings: new SettingsScreen(ui), journal: new Journal(ui) };
+  const screens: Partial<Record<ScreenId, Screen>> = { talents: new Talents(ui), loadout: new Loadout(ui), map: new MapScreen(ui), bestiary: new Bestiary(ui), settings: new SettingsScreen(ui), journal: new Journal(ui), credits: new Credits(ui) };
   for (const s of Object.values(screens)) { s!.el.classList.add('hidden'); $(shell, '.sh-body').appendChild(s!.el); }
   shell.addEventListener('click', (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-nav]'); if (!t) return; ui.sfx('ui.click'); if (t.dataset.nav === 'close') back(); else open(t.dataset.nav as ScreenId); });
 
@@ -107,8 +108,8 @@ export function createUI(ctx: GameContext): GameModule {
     menu.classList.remove('hidden');
     menu.innerHTML = `<div class="menu-bg"></div><div class="menu-in"><div class="eyebrow">San Francisco</div>${logo}<p class="tagline">${esc(TAGLINE)}</p>
       <nav class="mnav">${sv ? `<button data-a="continue" class="primary"><b>Continue</b><small>Level ${sv.level} · ${sv.powers.owned.map((p) => esc(pw.defs.get(p)?.name ?? p)).join(', ')}</small></button>` : ''}
-      <button data-a="new" class="${sv ? '' : 'primary'}"><b>New game</b></button><button data-a="quick"><b>Free roam</b><small>Jump in at any level with any powers</small></button><button data-a="settings"><b>Settings</b></button></nav></div>
-      <div class="quick hidden"></div><footer>Progress saves automatically in this browser. · Icons by Lorc, Delapouite and contributors, game-icons.net, CC BY 3.0</footer>`;
+      <button data-a="new" class="${sv ? '' : 'primary'}"><b>New game</b></button><button data-a="quick"><b>Free roam</b><small>Jump in at any level with any powers</small></button><button data-a="settings"><b>Settings</b></button><button data-a="credits"><b>Credits</b></button></nav></div>
+      <div class="quick hidden"></div><footer>Progress saves automatically in this browser. · Map data © OpenStreetMap contributors · Icons by Lorc, Delapouite and contributors, game-icons.net, CC BY 3.0</footer>`;
   }
   const quick = { level: 40, powers: [] as string[] };
   function showQuick() {
@@ -130,6 +131,7 @@ export function createUI(ctx: GameContext): GameModule {
       case 'quick': showQuick(); break;
       case 'go': { const ids = quick.powers.filter(isPowerId); const n = quick.level >= 40 ? 3 : quick.level >= 20 ? 2 : 1; const rest = [...pw.defs.keys()].filter((p) => !ids.includes(p)).sort(() => Math.random() - 0.5); game.startDebug({ level: quick.level, powers: [...ids, ...rest].slice(0, ids.length || n) }); lock(); break; }
       case 'settings': open('settings'); break;
+      case 'credits': open('credits'); break;
     }
   });
 

@@ -676,3 +676,18 @@ export interface WorldSystem { buildings?: BuildingAccess }
 // Canopies near a point, supplied by the engine when the nature module is loaded.
 export interface WorldSystem { treesNear?(p: Vec3, r: number): { x: number; z: number; r: number }[] }
 // src/powers/<pack>/index.ts may also export updateFx(ctx, dt), called every frame after the power system.
+
+// ---------- Round 2 additions ----------
+export interface MonsterInfo { portrait?: string; family?: string; cost?: number }
+export interface MonsterSystem { summonAlly?(kind: string, p: Vec3, level: number, seconds: number): Entity | null | undefined }
+export interface BossSystem { preload?(kind: string): Promise<void> | void }
+export interface CombatSystem { applyStatus?(target: Entity, s: StatusEffect): void }
+/** Bridge deck centreline for traffic. oneway: 1 along the points, -1 against them, 0 both ways. */
+export type BridgeDeck = RoadPath & { id?: string; bridge?: string; oneway?: number };
+export interface LandmarkSystem { decks?: BridgeDeck[] }
+export interface WorldSystem { decks?: BridgeDeck[]; credits?: { name: string; license: string; url: string }[] }
+export interface BuildingAccess { get?(id: number): BuildingInfo | null | undefined }
+// collide pushes a body out of vehicles and large props, mutating pos.
+export interface CitySystem { collide?(pos: Vec3, radius: number): boolean; cheer?(p: Vec3, r: number): void }
+// Entities tagged 'immovable' are never grabbed by the base kit.
+// debris amount is roughly a chunk count; world:destroyed size is in meters.
