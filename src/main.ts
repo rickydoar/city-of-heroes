@@ -189,6 +189,8 @@ async function start() {
     // The game module normally owns player stats; cover for it if it doesn't.
     queueMicrotask(() => { if (player.level !== level) player.setLevel(level); });
   });
+  // Removals (r = 0) still pass so nothing is left behind.
+  events.blocked = (k, e) => destruction.muted && k === 'ground:cut' && Number(e?.r ?? e?.radius) > 0;
   events.onAny('preview:start', () => { destruction.muted = true; });
   events.onAny('preview:end', () => { destruction.muted = false; });
   events.onAny('player:respawn', (e) => player.respawn(e?.point));
