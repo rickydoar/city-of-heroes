@@ -8,7 +8,7 @@ export type V3 = [number, number, number];
 /** A point given in model space as fractions of model height (x right, y up, z back), bound to a bone. */
 /** `dir` projects the point outward onto the body surface. */
 export interface SocketDef { bone: string; at?: V3; off?: V3; dir?: V3 }
-export interface WeakDef extends SocketDef { r: number; label: string; mult?: number; hp?: number; phase?: number }
+export interface WeakDef extends SocketDef { r: number; label: string; mult?: number; hp?: number; phase?: number; /** Attack ids lost when broken. */ disables?: string[] }
 export interface Look {
   tint?: V3; sat?: number; gain?: number; contrast?: number; rough?: number; sss?: V3;
   /** Color of the exposed tissue at weak points and its emission strength. */
@@ -34,6 +34,10 @@ export interface ModelDef {
   mats?: Record<string, { color?: number; emissive?: number; emissiveIntensity?: number; hide?: boolean; plain?: boolean; rough?: number }>;
   clipSpeed?: Record<string, number>;
   tentAngles?: number[];
+  /** How much the body leans with the terrain, 0..1. */
+  tilt?: number;
+  /** Fraction of height the body sinks when wading. */
+  wade?: number;
   /** Per-arm gain on procedural raises, for rigs whose rest pose already lifts an arm. */
   armGain?: [number, number];
 }
@@ -144,7 +148,7 @@ function skinMaterial(src: THREE.MeshStandardMaterial, u: SkinUniforms, look: Lo
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform sampler2D uDetail; uniform float uTime, uGlowAmt, uDissolve, uOpacity, uRage, uWound, uSat, uGain, uContrast, uFissure, uWeakGlow, uDetailAmt, uMask, uBump, uHue, uGrime, uDScale, uSssAmt, uAura, uRoughMin, uMange;
-uniform vec3 uGlow, uFlash, uSss, uTint, uStatus, uDorsal; uniform vec4 uWeak[4]; uniform float uWeakAmt[4]; varying vec3 vRest; varying vec4 vRestN;
+uniform vec3 uFill, uGlow, uFlash, uSss, uTint, uStatus, uDorsal; uniform vec4 uWeak[4]; uniform float uWeakAmt[4]; varying vec3 vRest; varying vec4 vRestN;
 vec4 tri(vec3 p, vec3 w){ return texture2D(uDetail, p.zy)*w.x + texture2D(uDetail, p.xz)*w.y + texture2D(uDetail, p.xy)*w.z; }
 vec3 hueRot(vec3 c, float a){ const vec3 k = vec3(0.57735); float s = sin(a), co = cos(a); return c*co + cross(k, c)*s + k*dot(k, c)*(1.0-co); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
@@ -155,7 +159,7 @@ ${lo ? 'vec4 dFine = dMid;' : 'vec4 dFine = tri(vRest*uDScale, bw);'}
 float edgeGlow = 0.0;
 if (uDissolve > 0.0) { float dn = dMac.b*0.65 + dMid.r*0.35; float th = uDissolve*1.1 - 0.05; if (dn < th) discard; edgeGlow = 1.0 - smoothstep(0.0, 0.05, dn - th); }
 if (uOpacity < 0.999) { if (fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > uOpacity) discard; }
-vec3 col = diffuseColor.rgb; if (uHue != 0.0) col = max(hueRot(col, uHue), 0.0);
+vec3 col = diffuseColor.rgb; if (uHue != 0.0) { col = max(hueRot(col, uHue), 0.0); col.b = min(col.b, col.g); }
 float lum = dot(col, vec3(0.3, 0.59, 0.11));
 col = max(mix(vec3(lum), col, uSat), 0.0) * uTint * uGain;
 col = pow(col, vec3(uContrast));
@@ -175,9 +179,9 @@ col = mix(col, mix(vec3(0.16, 0.02, 0.015), uGlow*0.25, 0.35)*(0.5 + tex*0.6) * 
 float wound = smoothstep(0.62, 0.8, dMid.b*0.7 + dMac.b*0.5 - 0.1) * uWound;
 col = mix(col, vec3(0.09, 0.012, 0.01), wound*0.8);
 vec3 sEmis = vec3(0.0); float rAdd = (dMid.b - 0.5)*0.15 + (0.5-dFine.r)*0.2*uDetailAmt + grime*0.2;
-if (uStatus.x > 0.0) { vec4 fm = tri(vRest*2.5 - vec3(0.0, uTime*0.5, 0.0), bw); col = mix(col, vec3(0.02,0.017,0.015), smoothstep(0.4, 0.7, fm.b)*uStatus.x*0.7); sEmis += vec3(4.0, 1.1, 0.15)*smoothstep(0.55, 0.95, fm.g + fm.b*0.4)*uStatus.x; }
+if (uStatus.x > 0.0) { vec4 fm = tri(vRest*2.5 - vec3(0.0, uTime*0.5, 0.0), bw); col = mix(col, vec3(0.02,0.017,0.015), smoothstep(0.5, 0.8, fm.b)*uStatus.x*0.5); sEmis += vec3(2.5, 0.7, 0.1)*smoothstep(0.7, 1.05, fm.g + fm.b*0.4)*uStatus.x; }
 if (uStatus.y > 0.0) { float fz = smoothstep(0.7 - uStatus.y*0.5, 1.0 - uStatus.y*0.4, dMid.b*0.6 + dFine.r*0.2 + (rn.y*0.5+0.5)*0.4); col = mix(col, vec3(0.6, 0.72, 0.85)*(0.6+lum), fz*0.8); rAdd -= fz*0.3; }
-if (uStatus.z > 0.0) { float tk = floor(uTime*18.0); float fl = step(0.4, fract(sin(tk*12.9898)*43758.5)); sEmis += vec3(1.5, 2.6, 6.0)*smoothstep(0.4, 0.9, tri(vRest*2.0 + tk*0.37, bw).g)*uStatus.z*fl; }
+if (uStatus.z > 0.0) { float tk = floor(uTime*18.0); float fl = step(0.4, fract(sin(tk*12.9898)*43758.5)); sEmis += vec3(0.5, 0.9, 2.0)*smoothstep(0.6, 1.0, tri(vRest*2.0 + tk*0.37, bw).g)*uStatus.z*fl; }
 diffuseColor.rgb = col;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = clamp(mix(uRoughMin, 1.0, roughnessFactor) + rAdd, 0.1, 1.0); roughnessFactor = mix(roughnessFactor, 0.25, clamp(wk + wound*0.6, 0.0, 1.0));`)
@@ -189,6 +193,8 @@ roughnessFactor = clamp(mix(uRoughMin, 1.0, roughnessFactor) + rAdd, 0.1, 1.0); 
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 { vec3 vd = normalize(vViewPosition); float fr = pow(1.0 - saturate(dot(normal, vd)), 3.0);
   reflectedLight.indirectDiffuse *= occ; reflectedLight.indirectSpecular *= occ*occ; reflectedLight.directDiffuse *= mix(0.7, 1.0, occ); reflectedLight.directSpecular *= occ;
+  // soft fill so a boss stays readable in deep shade
+  reflectedLight.indirectDiffuse += col*uFill*occ*(0.35 + 0.65*saturate(dot(normal, normalize(vec3(0.4, 0.6, 0.7)))) + fr*0.6);
   #ifdef USE_CLEARCOAT
   clearcoatSpecularIndirect *= occ; clearcoatSpecularDirect *= occ;
   #endif
@@ -198,11 +204,11 @@ roughnessFactor = clamp(mix(uRoughMin, 1.0, roughnessFactor) + rAdd, 0.1, 1.0); 
     reflectedLight.directDiffuse += directionalLights[0].color*uSss*(col + 0.02)*(wrap*0.5*occ + back*0.5*vRestN.w)*uSssAmt; }
   #endif
   float pulse = 0.7 + 0.3*sin(uTime*4.0); float veins = smoothstep(0.25, 0.9, dMid.g);
-  totalEmissiveRadiance += uGlow * (wk*wk*(0.08 + 0.5*smoothstep(0.35, 0.85, dFine.r)*(0.5+tex*0.5)) + wring*veins*1.2) * uWeakGlow * uGlowAmt * pulse;
+  totalEmissiveRadiance += uGlow * (wk*wk*(0.04 + 0.45*smoothstep(0.45, 0.9, dFine.r)*(0.5+tex*0.5)) + wring*veins*1.1) * uWeakGlow * uGlowAmt * pulse;
   float fm = uMask < 0.5 ? 1.0 : uMask < 1.5 ? (1.0 - smoothstep(-0.3, 0.4, rn.y)) : smoothstep(0.55, 0.8, dMac.b);
   float crev = 1.0 - smoothstep(0.01, 0.12, lum);
   totalEmissiveRadiance += uGlow * veins * fm * uFissure * (1.0 + uRage*1.5) * (0.4 + crev) * (0.75 + 0.25*sin(uTime*2.0 + dMac.b*8.0)) * uGlowAmt;
-  totalEmissiveRadiance += sEmis + uGlow*uAura*(fr*1.2 + veins*0.5) + uFlash*(0.06 + fr*0.8) + uGlow*edgeGlow*4.0; }`);
+  totalEmissiveRadiance += sEmis + uGlow*uAura*(fr*0.7 + veins*0.25) + uFlash*(0.06 + fr*0.8) + uGlow*edgeGlow*4.0; }`);
   };
   return m;
 }
@@ -278,7 +284,7 @@ export class Rig {
       uTime: { value: 0 }, uGlow: { value: new THREE.Color(L.weakColor ?? glow) }, uGlowAmt: { value: 1 }, uFlash: { value: new THREE.Color(0, 0, 0) },
       uDissolve: { value: 0 }, uOpacity: { value: 1 }, uRage: { value: 0 }, uWound: { value: 0 },
       uWeak: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, -100, 0, 1)) }, uWeakAmt: { value: [1, 1, 1, 1] },
-      uDetail: { value: detailTex }, uSss: { value: new THREE.Vector3(...(L.sss ?? [1, 0.35, 0.22])) }, uSssAmt: { value: L.sssAmt ?? 0.6 }, uHue: { value: L.hue ?? 0 }, uGrime: { value: L.grime ?? 0.5 }, uDScale: { value: L.detailScale ?? 12 }, uAura: { value: 0 }, uRoughMin: { value: L.roughMin ?? 0.3 }, uMange: { value: L.mange ?? 0 }, uStatus: { value: new THREE.Vector3() }, uDorsal: { value: new THREE.Vector3(...(L.dorsal ?? [1, 1, 1])) }, uTint: { value: new THREE.Vector3(...(L.tint ?? [1, 1, 1])) },
+      uDetail: { value: detailTex }, uSss: { value: new THREE.Vector3(...(L.sss ?? [1, 0.35, 0.22])) }, uSssAmt: { value: L.sssAmt ?? 0.6 }, uHue: { value: L.hue ?? 0 }, uGrime: { value: L.grime ?? 0.5 }, uDScale: { value: L.detailScale ?? 12 }, uAura: { value: 0 }, uFill: { value: new THREE.Color(0, 0, 0) }, uRoughMin: { value: L.roughMin ?? 0.3 }, uMange: { value: L.mange ?? 0 }, uStatus: { value: new THREE.Vector3() }, uDorsal: { value: new THREE.Vector3(...(L.dorsal ?? [1, 1, 1])) }, uTint: { value: new THREE.Vector3(...(L.tint ?? [1, 1, 1])) },
       uSat: { value: L.sat ?? 1 }, uGain: { value: L.gain ?? 1 }, uContrast: { value: L.contrast ?? 1 }, uFissure: { value: L.fissure ?? 0 },
       uWeakGlow: { value: L.weakGlow ?? 1.5 }, uDetailAmt: { value: L.detail ?? 0.6 }, uBump: { value: (def.height * 0.02) / (L.detailScale ?? 12) },
       uMask: { value: L.fissureMask === 'belly' ? 1 : L.fissureMask === 'back' ? 2 : 0 },
