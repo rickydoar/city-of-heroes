@@ -215,7 +215,7 @@ export class Building {
 
     // immediate feedback
     const fxSize = clamp(0.5 + pw * 0.09, 0.5, 9);
-    fx.burst(h.p, h.n, fxSize, 4 + pw * 0.5, dust, { floor: floorY, heat: look.index === 3 ? 0.6 : 0 });
+    fx.burst(h.p, h.n, fxSize, 4 + pw * 0.4, dust, { floor: floorY, heat: look.index === 3 ? 0.6 : 0, alpha: 0.65 });
     fx.typed(look, h.p, h.n, fxSize, pw, floorY);
     if (h.explosive && pw >= 15) fx.explosion(h.p, clamp(pw * 0.16, 2.5, 14), h.n);
     const glow = look.glowAmt > 1 ? new THREE.Color(look.glow).multiplyScalar(look.glowAmt * (look.index === 3 ? 0.25 : 0.6)) : undefined;
@@ -481,7 +481,7 @@ export class Building {
     this.load(w, 1.5);
     const wc = m.world(c.x, c.y, c.z);
     const dust = H.fx.dustColor(this.dust, h.look);
-    H.fx.burst(wc, out, clamp(piece.size * 0.6, 2, 8), 16, dust, { speed: 6, life: 6 });
+    H.fx.burst(wc, out, clamp(piece.size * 0.5, 2, 6), 12, dust, { speed: 6, life: 4 });
     H.fx.chunks.burst(m.fabric, wc, H.fx.n(40, wc), piece.size * 0.6, out, 6, 0.5, this.face, this.core, { char: this.char });
     H.decals.removeWhere((d) => d.owner === this.id && baseSdf(w, ...this.l3(d.pos)) < d.size * 0.5);
     H.fx.dropOwner(this.id, (f) => baseSdf(w, ...this.l3(f.pos)) < 1);
@@ -959,8 +959,8 @@ export class Building {
       H.crush(foot, r * 1.2, 60, this.byPlayer, this.id);
       if (this.burning) fx.ignite(foot.clone().setY(g + clamp(s * 0.3, 3, 9) * 0.7), UP, 4, 50, this.id);
     } else {
-      fx.burst(c, UP, clamp(s * 0.7, 2, 9), 14, dust, { speed: 8, life: 6, floor: g });
-      if (onGround) fx.surge(foot, s * 0.5, 14, 8 + s, clamp(s * 0.6, 2.5, 9), dust, 7);
+      fx.burst(c, UP, clamp(s * 0.55, 2, 7), 12, dust, { speed: 8, life: 4.5, floor: g });
+      if (onGround) fx.surge(foot, s * 0.5, 14, 8 + s, clamp(s * 0.5, 2.5, 8), dust, this.collapse ? 7 : 5);
       fx.shake(foot, clamp(s / 15, 0.2, 0.8), 0.7, 80 + s * 8);
       fx.sound(s > 6 ? 'destruction.collapse.small' : 'destruction.crumble', foot, 1, 0.25);
       if (onGround && this.collapse?.mode !== 'crumble') {

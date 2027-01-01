@@ -93,7 +93,7 @@ export class Fx {
     const k = this.n(count, p);
     if (!k) return;
     const shade = this.sunAt(_q.copy(p).addScaledVector(n, 1.5));
-    const sp = o.speed ?? 3 + size * 2.5, life = o.life ?? 2.5 + size * 0.8;
+    const sp = o.speed ?? 3 + size * 2.5, life = o.life ?? Math.min(5, 2 + size * 0.5);
     for (let i = 0; i < k; i++) {
       const s = sp * rr(0.3, 1.3);
       _c.copy(color).multiplyScalar(rr(0.8, 1.15));
