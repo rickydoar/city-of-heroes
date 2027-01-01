@@ -114,10 +114,11 @@ function fulgurite(k: SynKit, c: Cast) {
       fx.bolt(up(prev, 0.15), up(p, 0.15), { color: P.main, width: 0.35, life: 0.6, flat: true, branches: 3, grow: 0.1 });
       fx.decal('scorch', p, 3, { color: P.deep, life: 8, power: 2 });
       grow(p, k.L(2.5, 5) * (1.3 - (s / steps) * 0.6));
-      k.impact(p, 3, k.L(12, 25));
       prev = p;
     });
   }
+  // One impact per ring of spires, so debris doesn't bury them.
+  for (let s = 1; s <= steps; s++) c.after(s * 0.12, () => k.impact(g, (R * s) / steps, k.L(12, 25)));
   for (const e of k.near(g, R, 8)) c.after(0.3, () => { if (e.alive) grow(k.ground(e.position), Math.max(2, e.height * 0.9)); });
   c.light(up(g, 6), P.main, 0.8, R * 2);
 

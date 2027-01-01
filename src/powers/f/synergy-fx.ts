@@ -205,7 +205,7 @@ export class Cast {
       const a = (i / n) * TAU + rnd(0, 1), s = h * rnd(0.35, 0.65);
       hs.push(this.own(this.fx.crystal(around(g, a, h * 0.15), s * 0.4, s, { color: i % 2 ? this.pal.deep : this.pal.main, color2: glass, life, tilt: V(Math.cos(a) * 0.7 + lean.x * 0.3, 1, Math.sin(a) * 0.7 + lean.z * 0.3), power: 0.3 })));
     }
-    this.fx.dust(g, h * 0.5, h > 6 ? 8 : 3, 0x857868, 0.4);
+    if (h > 6 || Math.random() < 0.4) this.fx.dust(g, h * 0.5, h > 6 ? 8 : 3, 0x857868, 0.4);
     this.fx.rubble(g, 6, 9, 0.22);
     return { g, h, tip: g.clone().addScaledVector(main, h * 0.85), stop: () => hs.forEach((x) => x.alive && x.stop(0.05)) };
   }
