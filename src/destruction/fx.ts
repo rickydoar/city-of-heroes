@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext, SoundHandle } from '@/contracts';
+import { Calm } from '@/core/calm';
 import { BALL, BLAST, FLAME, Flames, LICK, Smoke, Sparks, TONGUE, type Env } from './particles';
 import { Chunks, type FloorFn } from './chunks';
 import type { Shared } from './materials';
@@ -24,6 +25,7 @@ export class Fx {
   smoke: Smoke; flames: Flames; sparks: Sparks; chunks: Chunks;
   fires: Fire[] = [];
   camPos = new THREE.Vector3();
+  calm: Calm;
   private lastSound = new Map<string, number>();
   private shakeT = 0;
   trailColor = new THREE.Color(0.4, 0.37, 0.33);
@@ -33,6 +35,8 @@ export class Fx {
     this.flames = new Flames(B.fire, sh, env);
     this.sparks = new Sparks(B.sparks, sh);
     this.chunks = new Chunks(sh, B.chunks, B.shards, B.shadows, floorAt);
+    this.calm = this.smoke.calm = this.flames.calm = this.chunks.calm = new Calm(ctx.events);
+    this.chunks.cam = this.camPos;
     this.chunks.onTrail = (p, v, s) => {
       if (this.smoke.load > 0.6) return;
       this.smoke.add({ x: p.x, y: p.y, z: p.z, vx: v.x * 0.1, vy: v.y * 0.1, vz: v.z * 0.1, s0: s * 0.8, s1: s * 2.6, life: rr(1.2, 2.2), color: this.trailColor, alpha: 0.35, soft: true, drag: 2 });
@@ -351,6 +355,7 @@ export class Fx {
         });
       }
     }
+    this.calm.update(dt);
     this.chunks.update(dt);
     this.smoke.update(dt, cam);
     this.flames.update(dt);
@@ -359,7 +364,7 @@ export class Fx {
 
   clear() {
     for (const f of [...this.fires]) this.extinguish(f);
-    this.smoke.clear(); this.flames.clear(); this.sparks.clear(); this.chunks.clear();
+    this.calm.clear(); this.smoke.clear(); this.flames.clear(); this.sparks.clear(); this.chunks.clear();
   }
-  dispose() { this.clear(); this.smoke.dispose(); this.flames.dispose(); this.sparks.dispose(); this.chunks.dispose(); this.group.removeFromParent(); }
+  dispose() { this.clear(); this.calm.dispose(); this.smoke.dispose(); this.flames.dispose(); this.sparks.dispose(); this.chunks.dispose(); this.group.removeFromParent(); }
 }

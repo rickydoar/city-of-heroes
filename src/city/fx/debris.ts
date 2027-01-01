@@ -1,3 +1,4 @@
+import { calmKeep, calmSize, type Calm } from '@/core/calm';
 import * as THREE from 'three';
 import { Geo } from '../geo';
 import { chunk } from '../models/props';
@@ -62,12 +63,15 @@ class Pool {
 
 export class Debris {
   pools: Pool[];
+  calm: Calm | null = null;
   onLand: ((x: number, y: number, z: number, size: number) => void) | null = null;
   constructor(parent: THREE.Object3D, total: number, shadow: boolean) {
     const share = [0.3, 0.1, 0.08, 0.2, 0.1, 0.08, 0.14];
     this.pools = share.map((s, i) => new Pool(parent, i as D, Math.max(32, Math.floor(total * s)), shadow));
   }
   add(kind: D, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, c: THREE.Color, floor: number, life = 6) {
+    const thin = this.calm?.active ? this.calm.at('debris', x, z) : 1;
+    if (thin < 1) { if (!calmKeep(thin)) return; size *= calmSize(thin); }
     const P = this.pools[kind], i = P.head, o = i * STRIDE, d = P.d;
     P.head = (i + 1) % P.cap; if (P.n < P.cap) P.n++;
     d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = vx; d[o + 4] = vy; d[o + 5] = vz;

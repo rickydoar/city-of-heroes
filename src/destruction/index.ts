@@ -491,7 +491,8 @@ class Destruction implements Host {
     }
     const own = this.craters.filter((c) => c.external === undefined);
     if (own.length >= this.B.craters) this.removeCrater(own[0]);
-    const c = this.makeCrater(p.x, p.z, rr0, kind, look, scorch, this.canCut);
+    const cap = this.fx.calm.depth(p.x, p.z), full = clamp(rr0 * 0.28, 0.4, 5);
+    const c = this.makeCrater(p.x, p.z, rr0, kind, look, scorch, this.canCut, this.canCut && cap < full ? { depth: cap, rim: Math.min(clamp(rr0 * 0.09, 0.12, 1.6), cap * 0.3) } : {});
     this.decals.removeWhere((d) => d.owner === -1 && Math.hypot(d.pos.x - c.x, d.pos.z - c.z) < c.r);
     if (!soft) this.decals.add({ pos: p, normal: UP, size: c.r * 2.2, mask: MASK.crack2, opacity: 0.6, depth: 0.6 });
     if (look.index > 2) this.decals.forType(look, p, UP, c.r * 1.8, -1, 0.7);
@@ -527,7 +528,7 @@ class Destruction implements Host {
     const c: Crater = { x, z, y: this.ground(x, z), r, depth: sunk ? clamp(r * 0.28, 0.4, 5) : 0, rim: clamp(r * 0.09, 0.12, 1.6), sunk, scorch, born: this.time,
       group: new THREE.Group(), seed: this.seed++ * 7919, heal: 1, expires: Infinity, collide: true, form: 'bowl', maxSink: Infinity, ...o };
     c.group.name = 'destruction-crater';
-    buildCrater(c, kind, look, (a, b) => this.ground(a, b), this.craterMat, this.B.detail, this.B.shadows, bare);
+    buildCrater(c, kind, look, (a, b) => this.ground(a, b), this.craterMat, this.B.detail, this.B.shadows, bare, this.fx.calm.at('slabs', x, z));
     this.root.add(c.group);
     this.craters.push(c);
     this.cutsDirty = true;

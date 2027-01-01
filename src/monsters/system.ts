@@ -1,3 +1,4 @@
+import { Calm } from '@/core/calm';
 import { BURST, packBudget } from '@/core/balance';
 import * as THREE from 'three';
 import { type DamageInfo, type DamageType, type Entity, type GameContext, type GameModule, type MonsterInfo, type MonsterSystem, type PowerId, type SpawnOpts, type StatusEffect, type StatusId } from '@/contracts';
@@ -45,7 +46,7 @@ export class Monsters implements MonsterSystem, GameModule {
 
   constructor(public ctx: GameContext) {
     this.low = ctx.quality === 'low';
-    this.fx = new MonsterFx(this.low); ctx.scene.add(this.fx.root);
+    this.fx = new MonsterFx(this.low); this.fx.calm = new Calm(ctx.events); ctx.scene.add(this.fx.root);
     this.ambientSpawning = !ctx.params?.has('nomonsters') && ctx.params?.get('ambient') !== '0';
     this.passive = !!ctx.params?.has('passive');
     this.ownStatus = (ctx.combat as any)?.manageStatuses !== true;

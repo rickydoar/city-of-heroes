@@ -68,7 +68,7 @@ export function trackThrown(k: K, o: Prop | Entity, onImpact: (at: Vec3) => void
 }
 
 /** A crack racing through the pavement, buckling plates upward as it goes. */
-export function fissure(k: K, from: Vec3, dir: Vec3, len: number, o: { w?: number; dmg?: number; speed?: number; h?: number; main?: boolean; up?: number; d?: number; onStep?: (p: Vec3, i: number) => void; onEnd?: (p: Vec3) => void; st?: Hit['st']; type?: Hit['type'] } = {}) {
+export function fissure(k: K, from: Vec3, dir: Vec3, len: number, o: { w?: number; dmg?: number; speed?: number; h?: number; main?: boolean; up?: number; d?: number; onStep?: (p: Vec3, i: number) => void; calm?: number; onEnd?: (p: Vec3) => void; st?: Hit['st']; type?: Hit['type'] } = {}) {
   const w = o.w ?? 2.5, speed = o.speed ?? 40, d = flat(dir), stepLen = Math.max(1.8, w * 0.9);
   const seen = new Set<Entity>(); let done = 0, i = 0; const start = k.ground(from); let cur = start.clone();
   k.fx.sfx('collapse', start, 0.5, 1.3);
@@ -81,10 +81,13 @@ export function fissure(k: K, from: Vec3, dir: Vec3, len: number, o: { w?: numbe
       // A crack that reaches a building breaks against its wall.
       if (k.inBuilding(p)) { k.smash(above(p, 2), w + 3, (o.d ?? 12) * 2, d); k.ph.chunks(above(cur, 1.5), 14, 10, 0.3, { dir: d.clone().negate(), kind: 2 }); k.ph.dustBurst(above(cur, 1), w, 4); return false; }
       cur = p;
-      k.ph.buckle(p, d, w, o.h ?? 2.5, 5);
-      k.ph.chunks(p, 7, 10, 0.12 + w * 0.05, { r: w * 0.6 });
-      k.ph.dustBurst(p, w * 0.8, 3, { a: 0.5, up: 3, life: 2.2 });
-      k.ph.grit(p, 10, 12);
+      // `calm` keeps the first metres of the crack visually quiet around the hero.
+      if (done > (o.calm ?? 0)) {
+        k.ph.buckle(p, d, w, o.h ?? 2.5, 5);
+        k.ph.chunks(p, 7, 10, 0.12 + w * 0.05, { r: w * 0.6 });
+        k.ph.dustBurst(p, w * 0.8, o.calm ? 1 : 3, { a: 0.5, up: 3, life: 2.2 });
+        k.ph.grit(p, 10, 12);
+      }
       if (i % 2 === 0) k.ph.cracks(p, w * 2, 6);
       for (const e of k.foes(p, w + 1)) if (!seen.has(e)) { seen.add(e); k.hit(e, o.dmg ?? 25, { kb: 4, up: o.up ?? 13, dir: d, st: o.st, type: o.type, tags: o.main ? ['aoe'] : ['proc'] }); }
       for (const pr of k.props(p, w, 5000).slice(0, 2)) if (pr.velocity.lengthSq() < 100) k.fling(pr, V(rand(-4, 4), 12, rand(-4, 4)), 10);

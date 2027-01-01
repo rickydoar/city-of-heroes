@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { calmAlpha, calmKeep, calmLife, calmSize, type Calm } from '@/core/calm';
 import { getNoise } from '../atlas';
 import { U } from '../util';
 
@@ -268,6 +269,7 @@ export class Particles {
   private head = 0; private lo = Infinity; private hi = -1; private wrapped = false;
   readonly o: Puff = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, s0: 1, s1: 1, r: 1, g: 1, b: 1, a: 1, drag: 1, grav: 0, type: P.Smoke, delay: 0, floor: -1e5, heat: 0 };
   emitted = 0;
+  calm: Calm | null = null;
   readonly anchors = Array.from({ length: ANCHORS }, () => new THREE.Vector4());
 
   constructor(parent: THREE.Object3D, public cap: number, order: number) {
@@ -298,6 +300,17 @@ export class Particles {
   }
   emit() {
     const o = this.o, i = this.head, k = i * 4;
+    if (this.calm?.active) {
+      const t = o.type, fire = t === P.Fire || t === P.Blast;
+      if (fire || t === P.Smoke || t === P.Dust || t === P.Burst) {
+        const thin = this.calm.at(fire ? 'fire' : 'dust', o.x, o.z);
+        if (thin < 1) {
+          if (thin <= 0.01 || (fire ? t !== P.Blast && !calmKeep(thin) : !this.calm.puff(thin))) return;
+          o.a *= calmAlpha(thin); o.s0 *= calmSize(thin); o.s1 *= calmSize(thin);
+          if (!fire) o.life *= calmLife(thin);
+        }
+      }
+    }
     const B = this.bufs;
     let a = B[0].array as Float32Array; a[k] = o.x; a[k + 1] = o.y; a[k + 2] = o.z; a[k + 3] = U.uTime.value + o.delay;
     a = B[1].array as Float32Array; a[k] = o.vx; a[k + 1] = o.vy; a[k + 2] = o.vz; a[k + 3] = Math.max(0.01, o.life);
@@ -307,6 +320,17 @@ export class Particles {
     if (i < this.lo) this.lo = i; if (i > this.hi) this.hi = i;
     this.head = (i + 1) % this.cap; if (this.head === 0) this.wrapped = true;
     this.emitted++;
+  }
+  /** Thin smoke and dust that is already in the air. */
+  thin(calm: Calm) {
+    const A = this.bufs[0].array as Float32Array, C = this.bufs[3].array as Float32Array, T = this.bufs[4].array as Float32Array, L = this.bufs[1].array as Float32Array;
+    let hit = false;
+    for (let k = 0; k < this.cap * 4; k += 4) {
+      if (U.uTime.value - A[k + 3] > L[k + 3] || (T[k] !== P.Smoke && T[k] !== P.Dust && T[k] !== P.Burst)) continue;
+      const s = calm.at('dust', A[k], A[k + 2]);
+      if (s < 1) { C[k + 3] = Math.min(C[k + 3], calmAlpha(s) * 0.6); hit = true; }
+    }
+    if (hit) { this.wrapped = true; this.lo = 0; this.hi = this.cap - 1; }
   }
   flush() {
     if (this.hi < 0) return;

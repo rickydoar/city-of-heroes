@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Shared } from './materials';
+import { calmAlpha, calmKeep, calmLife, calmSize, type Calm } from '@/core/calm';
 import { R, rr } from './config';
 
 export interface Env {
@@ -42,7 +43,7 @@ float softFade(float vz, float range){
 
 const S = 32;
 const PX = 0, PY = 1, PZ = 2, VX = 3, VY = 4, VZ = 5, AGE = 6, LIFE = 7, S0 = 8, S1 = 9, ROT = 10, SPIN = 11, CR = 12, CG = 13, CB = 14, ALPHA = 15,
-  DRAG = 16, RISE = 17, F0 = 18, F1 = 19, FMAX = 20, FLOOR = 21, SHADE = 22, HEAT = 23, WIND = 24, SEED = 25, FADEIN = 26, ASPECT = 27, CLOUD = 28, PROBE = 29, FLOW = 30;
+  DRAG = 16, RISE = 17, F0 = 18, F1 = 19, FMAX = 20, FLOOR = 21, SHADE = 22, HEAT = 23, WIND = 24, SEED = 25, FADEIN = 26, ASPECT = 27, CLOUD = 28, PROBE = 29, FLOW = 30, THIN = 31;
 
 export interface Puff {
   x: number; y: number; z: number; vx?: number; vy?: number; vz?: number;
@@ -71,6 +72,7 @@ export class Smoke {
   private cloudN = 0;
   /** Height of the obstacle top at x,z, or -Infinity. */
   obstacle: (x: number, z: number) => number = () => -Infinity;
+  calm: Calm | null = null;
 
   constructor(private cap: number, sh: Shared, private env: Env) {
     this.st = new Float32Array(cap * S);
@@ -165,6 +167,8 @@ void main(){
   }
 
   add(p: Puff) {
+    const thin = this.calm?.active ? this.calm.at('dust', p.x, p.z) : 1;
+    if (thin < 1 && !this.calm!.puff(thin)) return;
     let i = this.n;
     if (i >= this.cap) {
       // Recycle the oldest of a few candidates.
@@ -186,6 +190,8 @@ void main(){
     s[o + FLOOR] = p.floor ?? -1e4; s[o + SHADE] = p.shade ?? 1; s[o + HEAT] = p.heat ?? 0; s[o + WIND] = p.wind ?? 1;
     s[o + SEED] = (R() < 0.5 ? -1 : 1) * rr(0.01, 1); s[o + FADEIN] = p.fadeIn ?? 0.08;
     s[o + ASPECT] = p.aspect ?? 1; s[o + CLOUD] = p.cloud ?? 0; s[o + PROBE] = rr(0, 0.3); s[o + FLOW] = R() < 0.5 ? 1 : -1;
+    s[o + THIN] = thin;
+    if (thin < 1) { s[o + LIFE] *= calmLife(thin); s[o + S0] *= calmSize(thin); s[o + S1] *= calmSize(thin); }
   }
 
   clear() { this.n = 0; this.g.instanceCount = 0; this.clouds.length = 0; }
@@ -233,6 +239,11 @@ void main(){
       s[o + ROT] += s[o + SPIN] * dt * (1.5 - u);
       const minY = s[o + FLOOR] + s[o + S0] * 0.3;
       if (s[o + PY] < minY) { s[o + PY] = minY; if (s[o + VY] < 0) s[o + VY] = 0; }
+      if (this.calm?.active) {
+        // Puffs already in the air, or drifting in, thin out quickly and stay thin.
+        const want = this.calm.at('dust', s[o], s[o + 2]);
+        if (want < s[o + THIN]) { s[o + THIN] = Math.max(want, s[o + THIN] - dt * 3); s[o + AGE] += dt; }
+      }
       this.key[i] = e[2] * s[o] + e[6] * s[o + 1] + e[10] * s[o + 2] + e[14];
       this.order[n++] = i;
     }
@@ -245,7 +256,7 @@ void main(){
       P[q] = s[o]; P[q + 1] = s[o + 1]; P[q + 2] = s[o + 2]; P[q + 3] = s[o + S0] + (s[o + S1] - s[o + S0]) * grow;
       C[q] = s[o + CR]; C[q + 1] = s[o + CG]; C[q + 2] = s[o + CB];
       const fin = Math.min(1, age / Math.max(0.01, s[o + FADEIN] * s[o + LIFE]));
-      C[q + 3] = s[o + ALPHA] * fin * Math.min(1, (1 - u) * 2.2);
+      C[q + 3] = s[o + ALPHA] * fin * Math.min(1, (1 - u) * 2.2) * (s[o + THIN] < 1 ? calmAlpha(s[o + THIN]) : 1);
       M[q] = s[o + ROT]; M[q + 1] = s[o + F0] + (s[o + F1] - s[o + F0]) * u;
       M[q + 2] = Math.max(0, u - 0.4) * 0.8; M[q + 3] = s[o + FLOOR];
       let gr = 0, gg = 0, gb = 0;
@@ -290,6 +301,7 @@ interface Fl { x: number; y: number; z: number; vx: number; vy: number; vz: numb
 export class Flames {
   mesh: THREE.Mesh;
   private list: Fl[] = [];
+  calm: Calm | null = null;
   private a: Record<string, THREE.InstancedBufferAttribute>;
   private g: THREE.InstancedBufferGeometry;
   mat: THREE.ShaderMaterial;
@@ -373,6 +385,12 @@ void main(){
   }
   get load() { return this.list.length / this.cap; }
   add(kind: number, x: number, y: number, z: number, w: number, h: number, life: number, gain: number, o: { vx?: number; vy?: number; vz?: number; grow?: number; a?: number; delay?: number; bx?: number; bz?: number; heat?: number } = {}) {
+    const thin = this.calm?.active ? this.calm.at('fire', x, z) : 1;
+    if (thin < 1) {
+      if (kind !== BLAST && !calmKeep(thin)) return;
+      if (thin <= 0.01) return;
+      w *= calmSize(thin); h *= calmSize(thin); o = { ...o, a: (o.a ?? 1) * calmAlpha(thin) };
+    }
     if (this.list.length >= this.cap) { if (kind === BLAST) this.list.shift(); else return; }
     this.list.push({ x, y, z, vx: o.vx ?? 0, vy: o.vy ?? 0, vz: o.vz ?? 0, age: -(o.delay ?? 0), life, w, h, grow: o.grow ?? 0, kind, phase: R() * 64, gain, a: o.a ?? 1,
       rot: kind === BLAST ? rr(-0.4, 0.4) : rr(0, 6.28), bx: o.bx ?? 0, bz: o.bz ?? 0, rate: (o.heat ?? 1) * (R() < 0.5 ? -1 : 1) });

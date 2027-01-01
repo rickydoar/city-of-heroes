@@ -23,6 +23,12 @@ CC0 PBR textures from [Poly Haven](https://polyhaven.com), resized and recompres
 - `scorch*`, `gboom*`, `aboom*`, `blaze`: generated for this project's shared library, CC0.
 - `crack*` was generated for this pack (`dev/powers-a/tools/bake_cracks.py`).
 
+## Synergy effects (`public/powers/a/syn/`)
+Packed by `dev/powers-a/tools/pack_syn.py`.
+- `lava`: Lava004 from [ambientCG](https://ambientcg.com), CC0.
+- `noise`: generated for this project's shared library, CC0.
+- `cells`, `marks`: generated for this pack.
+
 ## Test harness only (`dev/powers-a/assets/`)
 - Props `concrete_road_barrier`, `covered_car`, `barrel_03`, `old_tyre`: Poly Haven, CC0.
 - `sky.hdr`, `sky_bg.jpg`: "Wide Street 02" from Poly Haven (https://polyhaven.com/a/wide_street_02), via the PlayCanvas engine examples, which list it as CC BY 4.0. Downscaled and re-encoded.

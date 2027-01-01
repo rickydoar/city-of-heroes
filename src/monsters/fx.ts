@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import type { Calm } from '@/core/calm';
 import { assetUrl, sharedUniforms } from './material';
 import type { FxKind } from './roster';
 
@@ -178,6 +179,7 @@ export class MonsterFx {
   private tethers: { line: THREE.Mesh; a: THREE.Vector3; b: THREE.Vector3; life: number; max: number }[] = [];
   private tetherGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
 
+  calm: Calm | null = null;
   constructor(low: boolean) {
     this.density = low ? 0.4 : 1; const q = low ? 0.4 : 1;
     const P = (sh: Sheet) => { const p = new Particles({ ...sh, max: Math.ceil(sh.max * q) }, this.light); this.root.add(p.mesh); return p; };
@@ -245,10 +247,11 @@ export class MonsterFx {
     e.m.position.set(p.x, p.y + 0.05, p.z); e.m.scale.set(r, 1, r); e.m.rotation.y = Math.random() * 6.28; e.m.visible = true; e.t = 14;
   }
   impact(p: THREE.Vector3, r: number) {
+    const thin = this.calm?.active ? this.calm.at('dust', p.x, p.z) : 1;
     const w = Math.min(r, 8);
-    this.ring.emit(p.x, p.y, p.z, 0, 0, 0, 1.5, w * 0.8, w, 0.6, 0.58, 0.55, 0.3, 0);
+    this.ring.emit(p.x, p.y, p.z, 0, 0, 0, 1.5, w * 0.8, w, 0.6, 0.58, 0.55, 0.3 * thin, 0);
     const k = Math.min(r, 5);
-    this.dust.emit(p.x, p.y, p.z, 0, 0, 0, 1.6, k * 0.55, k * 0.7, 0.6, 0.58, 0.55, 0.25, 0);
+    this.dust.emit(p.x, p.y, p.z, 0, 0, 0, 1.6, k * 0.55, k * 0.7, 0.6, 0.58, 0.55, 0.25 * thin, 0);
     if (r > 3) this.mark('crack', p, r * 0.8);
   }
   burst(kind: FxKind, p: THREE.Vector3, r: number, n = 10, ground = true) {
@@ -285,6 +288,7 @@ export class MonsterFx {
     for (let i = 0; i < this.count(n); i++) this.glow.emit(p.x, p.y, p.z, rnd(7), rnd(5) + 3, rnd(7), 0.3 + Math.random() * 0.3, 0.04, 0.02, r, g, b, 1, 1, 12, 0.04);
   }
   puff(p: THREE.Vector3, size: number, kind: FxKind = 'dust', a = 0.4) {
+    if (kind === 'dust' && this.calm?.active) a *= this.calm.at('dust', p.x, p.z);
     const st = STYLES[kind];
     this.smoke.emit(p.x + rnd(size * 0.5), p.y + size * 0.4, p.z + rnd(size * 0.5), rnd(1), 0.4 + Math.random() * 0.8, rnd(1), 1.2 + Math.random(), size * 0.6, size * 1.6, st.smoke[0], st.smoke[1], st.smoke[2], a, 1.5, -0.2);
   }
@@ -331,6 +335,7 @@ export class MonsterFx {
   }
 
   update(dt: number) {
+    this.calm?.update(dt);
     for (const p of this.all) p.update(dt);
     for (const e of this.marks) if (e.m.visible) { e.t -= dt; (e.m.material as THREE.MeshStandardMaterial).opacity = Math.min(1, e.t / 3); if (e.t <= 0) e.m.visible = false; }
     this.blobs.count = this.nb; this.spikes.count = this.ns;
@@ -345,5 +350,5 @@ export class MonsterFx {
     }
   }
   clear() { for (const p of this.all) { p.clear(); p.update(0); } this.blobs.count = this.spikes.count = 0; if (this.rocks) this.rocks.count = 0; for (const e of this.marks) e.m.visible = false; }
-  dispose() { this.root.removeFromParent(); }
+  dispose() { this.calm?.dispose(); this.root.removeFromParent(); }
 }

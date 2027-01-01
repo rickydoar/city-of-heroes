@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext, HeroAnim, HeroAvatar, HeroSocket, PowerId, Vec3 } from '@/contracts';
+import { Calm } from '@/core/calm';
 import { loadHeroModel } from './model';
 import { loadMocap } from './anim';
 import { buildClips } from './clips';
@@ -73,12 +74,13 @@ export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
   };
   applyForm();
 
+  const calm = new Calm(ctx.events); offs.push(() => calm.dispose());
   const grounded = () => !anim.airborne && (ctx.player?.onGround ?? true);
 
   anim.onHit = (c) => {
     pulse = Math.max(pulse, 0.6);
     const big = c.name === 'slam' || c.name === 'stomp' || c.name === 'landHard' || c.name === 'castGround';
-    if (big && grounded()) fx.dust(wpos, c.name === 'castGround' ? 10 : 26, c.name === 'slam' || c.name === 'landHard' ? 7 : 4.5, 0.6, scale);
+    if (big && grounded()) fx.dust(wpos, (c.name === 'castGround' ? 10 : 26) * calm.at('dust', wpos.x, wpos.z), c.name === 'slam' || c.name === 'landHard' ? 7 : 4.5, 0.6, scale);
     if (auraPower && !PHYSICAL.has(auraPower) && c.limb && c.limb !== 'both' && auraLevel > 0.05) {
       const i = limbNames.indexOf(c.limb);
       if (/punch|hook|upper|kick/.test(c.name)) fx.burst(limbs[i], 4 + auraLevel * 14, 4, scale);
@@ -272,7 +274,7 @@ export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
       const ru = ctx.render?.uniforms;
       if (ru?.sunColor) fx.setLighting(ru.sunColor.value, ru.sunDir?.value, ru.fogColor?.value, ru.night?.value ?? 0);
       ctx.camera?.getWorldPosition(camPos);
-      fx.update(dt, wpos, camPos, scale, grounded(), limbs);
+      calm.update(dt); fx.update(dt, wpos, camPos, scale, grounded(), limbs);
     },
   };
 
