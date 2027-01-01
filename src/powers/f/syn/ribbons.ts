@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { COMMON, blend } from './glsl';
 
-/** bolt: thin white core in a coloured sheath. flow: turbulent energy stream. smoke: dark or lit vapour stream. beam: dense column. */
-export const RIB = { bolt: 0, flow: 1, smoke: 2, beam: 3 } as const;
+/** bolt: thin white core in a coloured sheath. flow: turbulent energy stream. smoke: dark or lit vapour stream. beam: dense column. comet: smooth bright filament in a soft halo. ink: solid dark tendril with a lit rim. */
+export const RIB = { bolt: 0, flow: 1, smoke: 2, beam: 3, comet: 4, ink: 5 } as const;
 export type RibStyle = keyof typeof RIB;
 
 export class Ribbons {
@@ -31,7 +31,7 @@ export class Ribbons {
         side = l>1e-5 ? side/l : vec3(1,0,0);
         float w = max(aUv.z, -mv.z*0.004);
         mv.xyz += side*aUv.x*w;
-        vCol = aCol; vCol.a *= mix(1.0, aUv.z/w, 0.6) * (aUv.w < 0.5 ? smoothstep(0.8, 4.0, -mv.z) : smoothstep(1.5+w, 4.0+w*3.5, -mv.z));
+        vCol = aCol; vCol.a *= mix(1.0, aUv.z/w, 0.6) * (aUv.w < 0.5 ? smoothstep(0.8, 4.0, -mv.z) : aUv.w > 3.5 ? smoothstep(1.5+w*1.5, 4.5+w*4.0, -mv.z) : smoothstep(1.5+w, 4.0+w*3.5, -mv.z));
         float facing = l/max(length(t),1e-5); vCol.a *= mix(0.45,1.0,smoothstep(0.03,0.35,facing));
         vUv = vec4(aUv.xy, aUv.w, -mv.z); vEx = aEx; vZ = -mv.z;
         gl_Position = projectionMatrix*mv;
@@ -66,6 +66,22 @@ export class Ribbons {
           vec3 c = vCol.rgb*(uAmb*(0.6+f.r) + uSunCol*0.35*f.g)*a;
           float vein = smoothstep(0.75,1.0,f.g*0.7+nz(q*1.7).b*0.5)*body;
           gl_FragColor = outc(c + vec3(0.3,1.0,0.35)*vein*I*min(A,1.0)*uGain*0.6, a);
+        } else if (st > 4.5) {
+          vec3 f = fl(vec2(y*0.12 - uTime*spd, x*0.2+seed));
+          float e = d + (f.r-0.5)*0.5 + (f.g-0.5)*0.25 + (1.0-min(A,1.0))*0.7;
+          float body = smoothstep(0.75,0.45,e)*smoothstep(1.0,0.8,d);
+          float rim = smoothstep(0.45,0.62,e)*body*smoothstep(0.3,0.7,f.g);
+          float vein = smoothstep(0.85,1.0,f.g)*body*(1.0-rim)*0.5;
+          float a = body*occ*min(A*1.5,1.0);
+          vec3 c = vCol.rgb*(uAmb + uSunCol*0.25*(0.5+0.5*x))*a;
+          gl_FragColor = outc(c + vec3(0.25,1.0,0.3)*(rim*0.7+vein*0.5)*I*min(A,1.0)*uGain, a);
+        } else if (st > 3.5) {
+          vec3 f = fl(vec2(y*0.06 - uTime*spd, x*0.25+seed));
+          float core = exp(-d*d*45.0), halo = exp(-d*d*6.0)*smoothstep(1.0,0.6,d);
+          float fil = 0.65+0.7*f.g;
+          vec3 c = (h*h*halo*0.6*fil + mix(h,vec3(1.0),0.35)*core*1.1)*I*A;
+          float o = halo*occ*0.6*min(A,1.0);
+          gl_FragColor = outc((c + h*h*o*0.5)*uGain, o);
         } else {
           vec2 q = vec2(y*0.05 - uTime*spd, x*0.3+seed);
           vec3 f = fl(q); vec3 f2 = fl(q*vec2(2.3,1.7)+f.r*0.2);

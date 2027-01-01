@@ -1,6 +1,6 @@
 import type { Entity, PowerId, PowerRuntime, SynergyDef, Vec3 } from '@/contracts';
 import { synFx } from '../f/syn/kit';
-import { Kit, ability, icon, type Ab, type AoeOpts } from './core';
+import { Kit, ability, icon, type Ab } from './core';
 import { frostOf, type Frost } from './frost';
 import * as S from './syn/effects';
 import * as E from './vfx/effects';
@@ -22,13 +22,6 @@ function syn(id: string, name: string, other: PowerId, desc: string, ic: string,
   return { id: `syn.${id}`, name, description: desc, powers: ['ice', other], icon: icon(ic), ability: ability('synergy', { id, name, desc, icon: ic, slot: 'synergy1', ...a, ensure: kitFor }), install: (rt) => { const k = kitFor(rt); passive?.(k); } };
 }
 const VOLT = 0x5c9cff;
-/** Area damage whose world impact runs along the ground, scuffing the street instead of digging a crater under the effect. */
-function quake(k: Kit, c: Vec3, r: number, base: number, o: AoeOpts & { destr: number }) {
-  const hits = k.aoe(c, r, base, { ...o, destr: 0 });
-  k.ctx.destruction.impact({ point: c.clone(), radius: r, power: o.destr, type: o.type ?? k.type, dir: graze(k, c), byPlayer: true });
-  return hits;
-}
-const graze = (k: Kit, c: Vec3) => flat(V().subVectors(c, k.pos));
 
 const superconductor = syn('superconductor', 'Superconductor', 'lightning',
   'Raise a ring of supercooled ice pylons. Current races between them without resistance, caging and shocking everything inside until the pylons overload and burst.',
@@ -37,7 +30,7 @@ const superconductor = syn('superconductor', 'Superconductor', 'lightning',
     const f = F(k), c = k.aimGround(50), r = k.L(10, 16), n = 6, dur = 6; const bases: Vec3[] = [];
     for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; bases.push(k.ground(c.clone().add(V(Math.cos(a) * r, 0, Math.sin(a) * r)))); }
     const vis = k.own(S.superconductor(k.fx, k.sock(), c, r, bases, dur));
-    f.surface(c, r, dur + 4); k.impact(c, r, 25, graze(k, c)); k.fx.shake(0.5, 0.5); k.fx.sound('ice.burst', c); k.fx.sound('thunder', c, 0.8);
+    f.surface(c, r, dur + 4); k.impact(c, r, 25); k.fx.shake(0.5, 0.5); k.fx.sound('ice.burst', c); k.fx.sound('thunder', c, 0.8);
     k.every(0.2, dur, (i) => {
       vis.pulse(i);
       if (i % 2) return;
@@ -47,7 +40,7 @@ const superconductor = syn('superconductor', 'Superconductor', 'lightning',
         if (!k.heavy(e) && e.position.distanceTo(c) > r * 0.7) e.applyImpulse(flat(V().subVectors(c, e.position)).multiplyScalar(8)); }
     });
     k.after(dur, () => { vis.finish();
-      for (const e of quake(k, c, r + 4, 60, { type: 'electric', id: 'syn.superconductor', kb: 12, up: 8, destr: 55, tags: ['ultimate', 'aoe'] })) f.shatter(e, 25, 5);
+      for (const e of k.aoe(c, r + 4, 60, { type: 'electric', id: 'syn.superconductor', kb: 12, up: 8, destr: 55, tags: ['ultimate', 'aoe'] })) f.shatter(e, 25, 5);
       k.fx.shake(0.7, 0.6); k.fx.sfx?.flash(VOLT, 0.15, 0.3); k.fx.sound('thunder', c); k.fx.sound('ice.shatter', c); });
   } },
   // frozen enemies conduct: electric hits arc onward
@@ -67,12 +60,12 @@ const permafrost = syn('permafrost', 'Permafrost', 'earth',
     for (let ring = 1; ring <= 3; ring++) k.after(ring * 0.4, () => {
       const rr = (R * ring) / 3.2, n = 6 + ring * 4;
       vis.wave(rr, n, ring);
-      for (const e of quake(k, c, rr + 3, 22, { type: 'physical', id: 'syn.permafrost', up: 8, destr: 45 })) { f.root(e, 4); f.add(e, 2); }
+      for (const e of k.aoe(c, rr + 3, 22, { type: 'physical', id: 'syn.permafrost', up: 8, destr: 45 })) { f.root(e, 4); f.add(e, 2); }
     });
     f.surface(c, R, 12, { walls: true });
     k.every(1, 5, () => { for (const e of k.dot(c, R, 8, { id: 'syn.permafrost' })) { f.add(e, 1); k.status(e, 'slow', 1.5, 0.6); } }, false);
     k.after(6, () => { vis.finish();
-      quake(k, c, R, 45, { type: 'physical', id: 'syn.permafrost', kb: 10, up: 8, destr: 60, tags: ['ultimate', 'aoe'] }); k.fx.shake(0.7, 0.6); k.fx.sound('ice.shatter', c, 1, 0.6); });
+      k.aoe(c, R, 45, { type: 'physical', id: 'syn.permafrost', kb: 10, up: 8, destr: 60, tags: ['ultimate', 'aoe'] }); k.fx.shake(0.7, 0.6); k.fx.sound('ice.shatter', c, 1, 0.6); });
   } });
 
 const zeroDash = syn('absoluteZeroDash', 'Absolute Zero Dash', 'speed',
@@ -90,14 +83,14 @@ const zeroDash = syn('absoluteZeroDash', 'Absolute Zero Dash', 'speed',
         k.after(0.9, () => { k.fx.sfx?.hitStop(0.1); k.fx.shake(0.6, 0.4); k.fx.sound('ice.shatter', k.pos, 1, 0.8);
           vis.finish();
           stops.forEach((p, j) => { const e = list[j]; if (e) { if (!f.shatter(e, 55, 5)) k.hit(e, 55, { id: 'syn.absoluteZeroDash', tags: ['ultimate'] }); }
-            quake(k, p, 5, 15, { type: 'kinetic', id: 'syn.absoluteZeroDash', kb: 10, destr: 25 }); }); });
+            k.aoe(p, 5, 15, { type: 'kinetic', id: 'syn.absoluteZeroDash', kb: 10, destr: 25 }); }); });
         return;
       }
       const from = k.pos.clone(), tgt = stops[i], d = flat(V().subVectors(tgt, from));
       const to = k.ground(tgt.clone().addScaledVector(d, list.length ? 1.8 : 0));
       k.p.yaw = Math.atan2(-d.x, -d.z); k.anim('dash', 0.15); k.fx.sound('whoosh', from, 0.8, 1.4);
       vis.leg(from, to, i);
-      k.dash(to, 0.1, () => { const e = list[i]; if (e) { k.hit(e, 20, { type: 'kinetic', id: 'syn.absoluteZeroDash', tags: ['melee'] }); f.freeze(e, 4); } vis.hit(to, e ?? null, d); if (i === 0) k.impact(to, 3, 12, d); k.after(0.03, () => step(i + 1)); });
+      k.dash(to, 0.1, () => { const e = list[i]; if (e) { k.hit(e, 20, { type: 'kinetic', id: 'syn.absoluteZeroDash', tags: ['melee'] }); f.freeze(e, 4); } vis.hit(to, e ?? null, d, e ? f.chill.get(e)?.shell : undefined, i === stops.length - 1); k.impact(to, 3, 12, d); k.after(0.03, () => step(i + 1)); });
     };
     step(0);
   } });
@@ -109,14 +102,14 @@ const avalanche = syn('avalancheFist', 'Avalanche Fist', 'strength',
     const f = F(k), from = k.ground(k.pos), d = flat(k.aimDir()), len = k.L(40, 70);
     const vis = k.own(S.avalanche(k.fx, () => k.sock('handR'), from, d, len));
     k.after(0.3, () => {
-      vis.slam(); k.impact(from, 6, 25, d); k.fx.shake(0.9, 1.5); k.fx.sound('collapse', from); k.fx.sfx?.hitStop(0.08);
+      vis.slam(); k.impact(from, 6, 25); k.fx.shake(0.9, 1.5); k.fx.sound('collapse', from); k.fx.sfx?.hitStop(0.08);
       const hit = new Set<Entity>();
       k.run((dt, t) => {
         const u = t / 2.2, w = 5 + u * 10, c = from.clone().addScaledVector(d, 3 + u * len);
         if (u >= 1) { vis.end(); return false; }
         vis.move(c, w, u, dt, t);
         const g = k.ground(c);
-        if (k.cd('avaD', 0.6)) { k.impact(g, w * 0.7, 30, d); for (const p of k.ctx.props.query(g, w, 5000).slice(0, 6)) if (!p.held) p.launch(d.clone().multiplyScalar(22).setY(8), k.p, k.info(20)); }
+        if (k.cd('avaD', 0.6)) { k.impact(g, w * 0.7, 30); for (const p of k.ctx.props.query(g, w, 5000).slice(0, 6)) if (!p.held) p.launch(d.clone().multiplyScalar(22).setY(8), k.p, k.info(20)); }
         for (const e of k.foes(g, w)) { if (!k.heavy(e)) e.applyImpulse(d.clone().multiplyScalar(60 * dt * 3).setY(2)); if (!hit.has(e)) { hit.add(e); vis.bury(e); k.hit(e, 60, { type: 'physical', id: 'syn.avalancheFist', tags: ['ultimate', 'aoe'], kb: 20, up: 8, from }); k.after(0.8, () => f.freeze(e, 3)); } }
       });
     });

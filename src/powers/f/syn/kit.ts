@@ -181,6 +181,10 @@ export class SynFx {
     if (!w?.setGroundCuts || !this.ctx.events?.emitAny || w.isWater?.(c.x, c.z) || Math.abs(w.groundHeight(c.x, c.z) - c.y) > 1.5) return;
     this.ctx.events.emitAny('ground:cut', { id: `syn.${++this.cutN}`, x: c.x, z: c.z, r: Math.min(r, 9), depth: o.depth ?? 0.25, scorch: o.scorch ?? 0.8, type: o.type ?? 'physical', debris: false, collide: false, duration: o.life ?? 14 });
   }
+  /** Thin the dust, fire and debris that world destruction throws up around an effect. Damage is untouched. */
+  calm(p: Vec3, r: number, life: number, o: { dust?: number; fire?: number; debris?: number; id?: string } = {}) {
+    this.ctx.events?.emitAny?.('destruction:calm', { point: p.clone(), radius: r, duration: life, dust: o.dust ?? 0.15, fire: o.fire ?? 0.1, debris: o.debris ?? 0.35, slabs: 0.2, id: o.id });
+  }
   lamp(p: Vec3, c: C, i = 2, range = 20, life = 0.4) {
     const q = p.clone(); q.y = Math.max(q.y, this.floor(p.x, p.z, p.y) + 2.5);
     return this.ctx.render?.light?.(q, c, Math.min(3, i * 0.75), Math.min(36, range), life) ?? null;
@@ -294,7 +298,7 @@ export class SynFx {
   strip(o: StripOpts): Strip {
     const n = o.n ?? 24;
     const s: Strip & { st: number; seed: number; speed: number; occ: number } = {
-      pts: new Float32Array(n * 3), n, c: new THREE.Color(o.c), I: o.I ?? 1.5, a: 1, w: 0.5, dead: false, st: RIB[o.style ?? 'flow'], seed: o.seed ?? Math.random() * 10, speed: o.speed ?? 1, occ: o.occ ?? (o.style === 'smoke' ? 0.85 : 0.35),
+      pts: new Float32Array(n * 3), n, c: new THREE.Color(o.c), I: o.I ?? 1.5, a: 1, w: 0.5, dead: false, st: RIB[o.style ?? 'flow'], seed: o.seed ?? Math.random() * 10, speed: o.speed ?? 1, occ: o.occ ?? (o.style === 'smoke' || o.style === 'ink' ? 0.85 : 0.35),
       width: (u) => s.w * Math.sin(Math.PI * Math.min(1, u * 1.0)) ** 0.6, alpha: () => 1,
       set(i, x, y, z) { s.pts[i * 3] = x; s.pts[i * 3 + 1] = y; s.pts[i * 3 + 2] = z; },
     };
@@ -303,7 +307,7 @@ export class SynFx {
   }
   /** A ribbon trailing a moving point. */
   trail(get: () => Vec3 | null, o: StripOpts & { w: number; len?: number; every?: number }) {
-    const n = o.len ?? 20, s = this.strip({ ...o, n }); s.w = o.w; s.a = 0;
+    const n = o.len ?? 20, s = this.strip({ style: 'comet', ...o, n }); s.w = o.w; s.a = 0;
     s.width = (u) => s.w * (1 - u * 0.85) * Math.min(1, 0.4 + u * 8); s.alpha = (u) => 1 - u;
     let init = false, acc = 0, fade = 1; const every = o.every ?? 1 / 60;
     this.run((dt) => {
@@ -319,13 +323,20 @@ export class SynFx {
     });
     return s;
   }
+  /** A lightning arc that leaps over the gap between two points. */
+  arc(a: Vec3, b: Vec3, lift: number, o: BoltOpts = {}) {
+    const segs = 4, pts: Vec3[] = [], hs: { stop(): void }[] = [];
+    for (let i = 0; i <= segs; i++) { const u = i / segs; pts.push(V().lerpVectors(a, b, u).setY(a.y + (b.y - a.y) * u + Math.sin(u * Math.PI) * lift)); }
+    for (let i = 0; i < segs; i++) hs.push(this.bolt(pts[i], pts[i + 1], { ...o, grow: o.grow ? o.grow * (1 + i) / segs : 0 }));
+    return { stop: () => hs.forEach((h) => h.stop()) };
+  }
   /** A straight or bowed stream between two points. */
-  stream(a: Vec3, b: Vec3, o: StripOpts & { w: number; life?: number; bow?: Vec3; wobble?: number; grow?: number; follow?: () => [Vec3, Vec3] | null; taper?: number }) {
+  stream(a: Vec3, b: Vec3, o: StripOpts & { w: number; life?: number; bow?: Vec3; wobble?: number; grow?: number; follow?: () => [Vec3, Vec3] | null; taper?: number; shape?: (u: number) => number }) {
     const len = a.distanceTo(b), n = o.n ?? Math.max(8, Math.min(40, Math.ceil(len / 1.2)));
     const s = this.strip({ ...o, n }); s.w = o.w;
     const A = a.clone(), B = b.clone(), d = V(), u1 = V(), u2 = V(), ph = rnd(0, 10), grow = o.grow ?? 0.08, taper = o.taper ?? 0.15;
     let g = grow > 0 ? 0 : 1, env = 1;
-    s.width = (u) => s.w * (0.35 + 0.65 * env) * Math.min(1, 0.25 + u / taper) * Math.min(1, 0.3 + (1 - u) / taper + (o.style === 'beam' ? 1 : 0));
+    s.width = (u) => s.w * (0.35 + 0.65 * env) * (o.shape ? o.shape(u) : 1) * Math.min(1, 0.25 + u / taper) * Math.min(1, 0.3 + (1 - u) / taper + (o.style === 'beam' ? 1 : 0));
     s.alpha = (u) => (u <= g ? 1 : 0);
     const place = (t: number) => {
       d.subVectors(B, A); const L = d.length() || 1; d.divideScalar(L);

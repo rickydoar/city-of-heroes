@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Entity, Vec3 } from '@/contracts';
-import { Scope, VOLT, VOLT2, aim, front, strike, zap as zapFx } from '../../f/syn/common';
+import { Scope, VOLT, VOLT2, front, strike, zap as zapFx } from '../../f/syn/common';
 import { TAU, UP, V, out3, polar, rdir, ring, rnd, sat, smooth, synFx, up, type Live, type Solid, type Spr, type SynFx } from '../../f/syn/kit';
 import * as E from '../vfx/effects';
 import type { Fx, Ice } from '../vfx/fx';
@@ -36,6 +36,8 @@ export function zap(ice: Fx, a: Vec3, b: Vec3, w = 0.3) {
 export function superconductor(ice: Fx, hand: Vec3, c: Vec3, r: number, bases: Vec3[], dur: number) {
   const sc = new Scope(ice.ctx), fx = sc.fx, n = bases.length, H = 8;
   const g = E.group();
+  fx.calm(c, r * 2.4 + 10, dur + 6);
+  fx.claim(c, 7, { type: 'cold', scorch: 0.1 });
   zap(ice, hand, up(c, 1), 0.5);
   coldFront(fx, c, r * 1.4, VOLT, 1.3);
   fx.surge(c, r, 14, { col: SNOW, a: 0.5 });
@@ -119,6 +121,7 @@ export function superconductor(ice: Fx, hand: Vec3, c: Vec3, r: number, bases: V
 // ------------------------------------------------------------------ Permafrost
 export function permafrost(ice: Fx, from: Vec3, c: Vec3, R: number) {
   const sc = new Scope(ice.ctx), fx = sc.fx, g = E.group(), blocks: Solid[] = [], end = 6;
+  fx.calm(c, R * 2.2, end + 6, { dust: 0.2, debris: 0.4 });
   fx.claim(c, 8, { type: 'cold', scorch: 0.1, life: 16, depth: 0.3 });
   // A fissure races from the hero to the epicentre.
   const d = V().subVectors(c, from).setY(0), len = d.length(); d.normalize();
@@ -206,64 +209,82 @@ export function zeroDash(ice: Fx, avatar: THREE.Object3D, start: Vec3, stops: Ve
   const mid = stops.reduce((s, p) => s.add(p), V()).divideScalar(stops.length);
   const span = Math.max(8, ...stops.map((p) => p.distanceTo(mid)));
   const total = stops.length * 0.14 + 0.9;
-  const ghosts: { h: Live | null; p: Vec3 }[] = [], lines: { stop(f?: number): void }[] = [], marks: { p: Vec3; e: Entity | null }[] = [];
-  fx.skirt(fx.ground(start), 3, { col: SNOW, a: 0.5, life: 1 });
+  fx.calm(mid, span * 2 + 30, total + 5, { dust: 0.08, fire: 0.05, debris: 0.2 });
+  const ghosts: { h: Live | null; p: Vec3 }[] = [], lines: { stop(f?: number): void }[] = [], marks: { p: Vec3; e: Entity | null; d: Vec3 }[] = [];
+  const route: Vec3[] = [up(start, 1.2)];
   fx.shock(up(start, 1), 6, { c: FROST, I: 1, life: 0.4 });
+  fx.star(up(start, 1.2), 3, SPEED, 0.8, 0.25);
   const sfx = ice.sfx; sfx?.speedLines(0.2); fx.after(stops.length * 0.14 + 0.1, () => sfx?.speedLines(0));
   let clock = 0;
   const hang: Spr[] = [];
   sc.live(total + 1, (dt) => { clock += dt; });
+  const left = () => Math.max(0.4, total - clock) + 0.6;
+  const lens = (u: number) => Math.sin(Math.PI * Math.min(1, Math.max(0, u))) ** 0.7;
 
   return {
     leg(from: Vec3, to: Vec3, i: number) {
+      const end = i === stops.length - 1;
       const d = V().subVectors(to, from).setY(0), len = d.length(); if (len < 0.1) return; d.divideScalar(len);
-      const side = V(-d.z, 0, d.x), left = Math.max(0.3, total - clock) + 0.3;
-      const A = up(from, 1.1), B = up(to, 1.1);
+      const side = V(-d.z, 0, d.x), L = left();
+      const A = up(from, 1.2), B = up(to, 1.2); route.push(B);
+      const H = end ? B.clone().addScaledVector(d, -Math.min(3, len * 0.5)) : B;
       // Speed streaks in the speedster's amber, wrapped in frozen air.
-      fx.stream(A, B, { c: SPEED, w: 0.9, life: 0.5, style: 'beam', I: 2.4, speed: 6, grow: 0.08, occ: 0.8 });
-      fx.stream(A, B, { c: FROST, w: 1.3, life: 0.8, I: 1.6, speed: 4, grow: 0.1, wobble: 0.2 });
-      for (let j = 0; j < 3; j++) { const o = side.clone().multiplyScalar(rnd(-0.6, 0.6)).setY(rnd(-0.8, 0.8)); fx.bolt(A.clone().add(o), B.clone().add(o), { c: j ? SPEED : 0xffc060, w: 0.9, life: 0.45, jag: 0.05, br: 2, grow: 0.08, I: 2.2 }); }
-      lines.push(fx.stream(A, B, { c: FROST, w: 0.8, life: left + 0.5, I: 1.4, speed: 0.3, grow: 0.1, occ: 0.5 }));
-      lines.push(fx.bolt(A, B, { c: SPEED, w: 1.1, life: left + 1.5, jag: 0.04, br: 2, grow: 0.1, re: 0.5, I: 2 }));
-      // Vapour cone at the launch point.
-      const cone = fx.flow('cone', A, { mode: 2, c1: 0xbfe4ff, c2: SPEED, p: 0.9, q: 0.25, speed: 3, tiles: 3, life: 0.4, fadeIn: 0, fadeOut: 0.3, tick: (s, _, k) => { const L = 2 + 3 * out3(k); aim(s.obj, A.clone().addScaledVector(d, 1 + k * 3), A.clone().addScaledVector(d, 1 + k * 3 - L), L * 0.8); } });
-      aim(cone.obj, A.clone().addScaledVector(d, 1), A.clone().addScaledVector(d, -1), 1.6);
+      fx.stream(A, B, { c: SPEED, w: 0.9, life: 0.45, style: 'comet', I: 2.2, speed: 6, grow: 0.08, occ: 0.9 });
+      fx.stream(A, B, { c: FROST, w: 1.2, life: 0.7, I: 1.6, speed: 4, grow: 0.1, wobble: 0.2, occ: 0.5 });
+      for (let j = 0; j < 4; j++) {
+        const o = side.clone().multiplyScalar(rnd(-0.9, 0.9)).setY(rnd(-0.8, 1));
+        fx.stream(A.clone().add(o).addScaledVector(d, len * rnd(0, 0.3)), B.clone().add(o).addScaledVector(d, -len * rnd(0, 0.3)), { c: j % 2 ? SPEED : 0xbfe8ff, w: 0.3, life: rnd(0.3, 0.6), style: 'comet', I: 1.8, grow: 0.1, shape: lens, occ: 0.6 });
+      }
+      // The route stays drawn in the frozen air until the release.
+      lines.push(fx.stream(A, H, { c: SPEED, w: 0.5, life: L, style: 'comet', I: 1.6, speed: 0.4, grow: 0.1, occ: 1 }));
+      lines.push(fx.stream(up(from, 0.2), up(to, 0.2), { c: FROST, w: 0.7, life: L, style: 'comet', I: 1, speed: 0.2, grow: 0.1, occ: 0.6 }));
+      lines.push(fx.bolt(A, H, { c: 0xffb050, w: 0.7, life: L + 1, jag: 0.05, br: 2, grow: 0.1, re: 0.4, I: 1.8 }));
       // A wake of ice blades raked forward.
       const n = Math.min(6, Math.ceil(len / 3));
       for (let j = 0; j < n; j++) {
-        const u = (j + 0.5) / n, sg = j % 2 ? 1 : -1, p = fx.ground(from.clone().lerp(to, u).addScaledVector(side, sg * rnd(0.7, 1.3)));
-        g.pieces.push(ice.ice(j % 3 ? 'splinter' : 'blade', p, rnd(0.5, 1.1) * (0.6 + u * 0.7), { dir: V(d.x * 1.2 + side.x * sg * 0.6, 1, d.z * 1.2 + side.z * sg * 0.6), life: left + 1, delay: u * 0.1, grow: 0.12, clarity: 0.9, glow: 0.5 }));
-        if (j % 3 === 0) fx.s('wisp', up(p, 0.6), { v: d.clone().multiplyScalar(4), drag: 3, s0: 0.6, s1: 1.4, life: 1.2, col: SNOW, a: 0.5, occ: 0.3, delay: u * 0.1 });
+        const u = (j + 0.5) / n, sg = j % 2 ? 1 : -1, p = fx.ground(from.clone().lerp(to, u).addScaledVector(side, sg * rnd(0.8, 1.4)));
+        g.pieces.push(ice.ice(j % 3 ? 'splinter' : 'blade', p, rnd(0.6, 1.2) * (0.6 + u * 0.7), { dir: V(d.x * 1.2 + side.x * sg * 0.6, 1, d.z * 1.2 + side.z * sg * 0.6), life: L + 1, delay: u * 0.1, grow: 0.12, clarity: 0.9, glow: 0.6 }));
       }
       // Snowflakes stopped dead in midair.
       for (let j = fx.n(Math.min(30, len * 2)); j > 0; j--) {
         const p = A.clone().lerp(B, Math.random()).add(V(rnd(-1.2, 1.2), rnd(-0.9, 1.4), rnd(-1.2, 1.2)));
-        hang.push(fx.s('flake', p, { col: 0xffffff, s0: rnd(0.03, 0.06), life: left + 1.5, heat: 5, delay: rnd(0, 0.1) }));
+        hang.push(fx.s('flake', p, { col: 0xffffff, s0: rnd(0.03, 0.06), life: L + 1.2, heat: 5, delay: rnd(0, 0.1) }));
       }
       g.decals.push(ice.decal(from.clone().lerp(to, 0.5), 1.5, { kind: 'glaze', along: d, stretch: Math.max(1, len / 3), grow: 0.12, life: 7, glow: 0.4 }));
-      if (i < 8) { const p = from.clone().lerp(to, 0.5); ghosts.push({ p, h: afterimage(fx, avatar, p, left + 0.5, FROST, SPEED) }); }
+      if (i < 8) { const p = from.clone().lerp(to, 0.55); ghosts.push({ p, h: afterimage(fx, avatar, p, L, FROST, SPEED) }); }
     },
-    hit(p: Vec3, e: Entity | null, d: Vec3) {
-      const m = e ? chest(e) : up(p, 1.2), gp = fx.ground(e ? e.position : p);
-      marks.push({ p: gp, e });
-      fx.star(m, 3, FROST, 0.8, 0.25); fx.shock(m, 5, { c: FROST, I: 0.8, life: 0.35 });
-      fx.sparks(m, SPEED, 14, 18, { dir: d, cone: 0.6, life: 0.4, grav: 4 });
-      // A frozen slash hanging across the target.
-      const side = V(-d.z, 0, d.x).multiplyScalar(2.2).setY(rnd(-1.2, 1.2));
-      lines.push(fx.stream(m.clone().sub(side), m.clone().add(side), { c: 0x9fdcff, w: 0.3, life: Math.max(0.3, total - clock) + 0.6, style: 'beam', I: 1.6, grow: 0.06 }));
-      const h = e ? e.height : 2;
-      for (let j = 0; j < (e ? 0 : 3); j++) { const o = d.clone().applyAxisAngle(UP, (j - 1) * 1.3 + rnd(-0.3, 0.3)); g.pieces.push(ice.ice('splinter', gp.clone().addScaledVector(o, (e?.radius ?? 0.5) + 0.3), Math.min(2.2, h * rnd(0.4, 0.7)), { dir: tilt(o.x, o.z, 0.8), life: 4, grow: 0.1, clarity: 0.9, glow: 0.6 })); }
+    /** `shell` is the ice that encased the target; the last one is thinned so it does not wall off the view. */
+    hit(p: Vec3, e: Entity | null, d: Vec3, shell?: E.Group, last = false) {
+      const m = e ? chest(e) : up(p, 1.2), gp = fx.ground(e ? e.position : p), L = left();
+      marks.push({ p: gp, e, d: d.clone() });
+      if (shell && last) shell.pieces.forEach((q) => (q.alive = false));
+      const h = Math.min(3, e ? e.height : 2);
+      fx.star(m, 3.5, FROST, 0.9, 0.25); fx.shock(m, 5, { c: FROST, I: 0.8, glow: 0.3, life: 0.35 });
+      fx.sparks(m, SPEED, 16, 20, { dir: d, cone: 0.6, life: 0.4, grav: 4 });
+      // Crossed slashes hanging in front of the target.
+      const side = V(-d.z, 0, d.x), r = 1 + h * 0.35, face = m.clone().addScaledVector(d, -((e?.radius ?? 0.5) + 0.4));
+      for (const sg of last ? [] : [-1, 1]) {
+        const o = side.clone().multiplyScalar(r * sg).setY(r * 0.7);
+        lines.push(fx.stream(face.clone().sub(o), face.clone().add(o), { c: sg > 0 ? 0x8fd4ff : SPEED, w: 0.45, life: L, style: 'comet', I: 1.8, grow: 0.06, bow: d.clone().multiplyScalar(-0.8), shape: lens, occ: 0.9 }));
+      }
+      for (let j = 0; j < (e && !last ? 0 : 4); j++) {
+        const o = d.clone().applyAxisAngle(UP, (j - 1.5) * 0.9 + rnd(-0.2, 0.2));
+        g.pieces.push(ice.ice('splinter', gp.clone().addScaledVector(o, (e?.radius ?? 0.5) + 0.4), h * rnd(0.35, 0.6), { dir: tilt(o.x, o.z, 0.8), life: 4, grow: 0.1, clarity: 0.9, glow: 0.6 }));
+      }
       glitter(fx, m, 20, 6, 0.5, 1.2);
     },
     finish() {
       sc.stop(0.1);
       lines.forEach((l) => l.stop(0.08));
+      for (let i = 1; i < route.length; i++) fx.stream(route[i - 1], route[i], { c: FROST, w: 1.4, life: 0.35, style: 'comet', I: 2, grow: 0, speed: 6, occ: 0.6 });
       for (const q of ghosts) { q.h?.stop(0.15); ice.shards(up(q.p, 1), 14, 7, 0.15, { spread: 0.5 }); }
       for (const s of hang) if (!s.dead) { s.v.set(rnd(-1, 1), 0, rnd(-1, 1)); s.grav = 6; s.drag = 1; }
       g.shatter(1.3);
-      marks.forEach(({ p, e }, i) => {
-        const m = up(p, (e?.height ?? 2) * 0.55);
-        fx.star(m, 4.5, i % 2 ? FROST : 0x9fdcff, 0.9, 0.35);
+      marks.forEach(({ p, e, d }, i) => {
+        const m = up(p, Math.min(3, (e?.height ?? 2) * 0.55));
+        fx.star(m, 5, i % 2 ? FROST : 0x9fdcff, 1, 0.35);
+        if (i < marks.length - 1) fx.stream(up(p, 0), up(p, 7), { c: FROST, w: 1.4, life: 0.4, style: 'comet', I: 1.6, grow: 0.05, shape: (u) => 1.2 - u, occ: 0.6 });
+        fx.sparks(m, SPEED, 14, 18, { dir: d, cone: 0.8, life: 0.5 });
         ice.shards(m, 20, 12, 0.2, { spread: 0.8, floor: p.y, life: 2.5 });
         ice.shards(m, 2, 9, 0.25, { kind: 'chunk', floor: p.y, life: 3 });
         if (i % 2) snowBurst(fx, m, 1.6, { n: 1, a: 0.4, life: 1.4 });
@@ -282,6 +303,8 @@ export function zeroDash(ice: Fx, avatar: THREE.Object3D, start: Vec3, stops: Ve
 // ------------------------------------------------------------------ Avalanche Fist
 export function avalanche(ice: Fx, hand: () => Vec3, from: Vec3, d: Vec3, len: number) {
   const sc = new Scope(ice.ctx), fx = sc.fx, side = V(-d.z, 0, d.x);
+  fx.calm(from.clone().addScaledVector(d, len / 2), len + 30, 8, { dust: 0.12, fire: 0.05, debris: 0.3 });
+  fx.claim(from, 6, { type: 'cold', scorch: 0.1 });
   // Ice packs onto the fist.
   const fist: Ice[] = [];
   for (let i = 0; i < 5; i++) fist.push(ice.ice(i ? 'splinter' : 'chunk', hand(), i ? 0.9 : 0.75, { life: 0.5, grow: 0.25, mode: 'scale', clarity: 0.7, glow: 0.6, dir: rdir() }));

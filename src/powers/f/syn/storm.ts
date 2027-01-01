@@ -10,6 +10,7 @@ export function ionStorm(ctx: GameContext, hand: Vec3, g: Vec3, R: number, H: nu
   const sc = new Scope(ctx), fx = sc.fx;
   // The deck hangs low enough to read from the street.
   const top = Math.min(H, 11 + R * 0.25), sky = up(g, top);
+  fx.calm(g, R * 2.2, dur + 6);
   fx.claim(g, 7, { type: 'electric', scorch: 1 });
 
   // Opening: a braided uplink seeds the cloud.
@@ -30,9 +31,9 @@ export function ionStorm(ctx: GameContext, hand: Vec3, g: Vec3, R: number, H: nu
     const y = wall ? -top * 0.22 + rnd(-1, 1) : rnd(-1, 3) + (1 - d / (R * 1.5)) * 5;
     const s = fx.s('puff', sky, { hold: true, col: STORM.clone().multiplyScalar(wall ? 0.7 : rnd(0.8, 1.5)), em: i % 3 ? VOLT : AMBER, heat: 0, a: 0 });
     s.frame = rnd(8, 18);
-    puffs.push({ s, a: rnd(0, TAU), d, y, size, fl: 0, spin: 0.5 / (0.4 + d / R), base: wall ? 0.35 : 0.05 });
+    puffs.push({ s, a: rnd(0, TAU), d, y, size, fl: 0, spin: 0.5 / (0.4 + d / R), base: wall ? 0.18 : 0.03 });
   }
-  const flashAt = (p: Vec3, c: C = VOLT, k = 1.6) => { for (const q of puffs) { const d = Math.hypot(q.s.p.x - p.x, q.s.p.z - p.z), f = k * (1 - d / (R * 0.7)); if (f > q.fl) { q.fl = f; q.s.em.set(c); } } };
+  const flashAt = (p: Vec3, c: C = VOLT, k = 1.1) => { for (const q of puffs) { const d = Math.hypot(q.s.p.x - p.x, q.s.p.z - p.z), f = k * (1 - d / (R * 0.55)); if (f > q.fl) { q.fl = f; q.s.em.set(c); } } };
   let charge = 0;
   fx.live(dur + 3.5, (dt, t, env) => {
     charge = smooth(dur - 1.2, dur + 0.7, t) * (t < dur + 0.8 ? 1 : 0);
@@ -42,14 +43,14 @@ export function ionStorm(ctx: GameContext, hand: Vec3, g: Vec3, R: number, H: nu
       const d = q.d * (0.2 + 0.8 * open) * (1 - charge * 0.25);
       q.s.p.set(sky.x + Math.cos(q.a) * d, sky.y + q.y * open + (1 - env) * 4, sky.z + Math.sin(q.a) * d);
       q.s.size = q.size * (0.4 + 0.6 * open);
-      q.fl = Math.max(0, q.fl - dt * 4);
+      q.fl = Math.max(0, q.fl - dt * 5);
       q.s.heat = Math.max(q.fl, q.base + charge * (1 - q.d / (R * 1.5)) * 1.2);
       q.s.alpha = env;
       q.s.rot += dt * 0.05;
     }
     if (t < dur + 0.5 && Math.random() < dt * (5 + charge * 15)) {
       const a = puffs[(Math.random() * N) | 0].s.p, b = puffs[(Math.random() * N) | 0].s.p;
-      flashAt(a, Math.random() < 0.6 ? VOLT : AMBER, 1.2);
+      flashAt(a, Math.random() < 0.6 ? VOLT : AMBER, 0.8);
       if (Math.random() < 0.6) fx.bolt(up(a, -R * 0.2), up(b, -R * 0.2), { c: VOLT, w: 0.6, life: 0.2, br: 5 });
     }
   }, { fadeIn: 0.5, fadeOut: 2.5, end: () => puffs.forEach((q) => q.s.kill()) });
@@ -74,7 +75,9 @@ export function ionStorm(ctx: GameContext, hand: Vec3, g: Vec3, R: number, H: nu
     energy(p: Vec3, w: number, r: number) {
       const from = V(p.x + (g.x - p.x) * 0.3, sky.y - 3, p.z + (g.z - p.z) * 0.3);
       flashAt(from, AMBER);
-      lance(fx, from, p, w * 2.2, 0.5, AMBER, 0xffd27a);
+      fx.stream(from, p, { c: 0xff7a20, w: w * 3, life: 0.45, style: 'comet', I: 1.8, speed: 5, grow: 0.05, occ: 1 });
+      fx.bolt(from, p, { c: AMBER, w: w * 2.5, life: 0.4, jag: 0.04, br: 3, I: 2 });
+      fx.s('gblast', p, { s0: r * 0.8, s1: r * 1.3, life: 1.2, col: SOOT, em: AMBER, heat: 1.3 });
       pop(fx, up(p, 1), r * 1.3, AMBER, 0xffc060);
       front(fx, p, r * 2.2, AMBER, { life: 0.5 });
       fx.decal(0, p, 4.5, { c1: AMBER, c2: EMBER, p: 1.4, x: 0.5, life: 8, cool: 1.5, grow: 0.1 });
@@ -102,6 +105,7 @@ export function ionStorm(ctx: GameContext, hand: Vec3, g: Vec3, R: number, H: nu
 export interface Spire { g: Vec3; h: number; tip: Vec3; stop(): void }
 export function fulgurite(ctx: GameContext, from: Vec3, g: Vec3, R: number, hold: number) {
   const sc = new Scope(ctx), fx = sc.fx, HOT = 0xffa040, SAND = 0x9a8a74;
+  fx.calm(g, R * 2.2, hold + 6, { debris: 0.4 });
   fx.claim(g, 7, { type: 'physical', scorch: 0.6, life: 16 });
   // The stomp drives current through the ground to the target.
   for (let i = 0; i < 3; i++) fx.bolt(up(from, 0.2), up(g, 0.2), { c: VOLT, w: 0.8, life: 0.6, flat: true, grow: 0.15, br: 5, jag: 0.1 + i * 0.05 });
@@ -179,6 +183,7 @@ export function fulgurite(ctx: GameContext, from: Vec3, g: Vec3, R: number, hold
 export function ballWell(ctx: GameContext, hand: Vec3, core: Vec3, g: Vec3, r: number, R: number, dur: number, size: () => number) {
   const sc = new Scope(ctx), fx = sc.fx, GRAV = 0xffa04a, GRAV2 = 0x8a6cff;
   const rr = r * 1.6;
+  fx.calm(g, R * 2.2, dur + 6);
   fx.claim(g, 6, { type: 'physical', scorch: 0.6 });
   fx.bolt(hand, core, { c: VOLT, w: 0.9, life: 0.45, br: 6 });
   fx.stream(hand, core, { c: GRAV2, w: 0.8, life: 0.5, speed: 3, wobble: 0.5 });

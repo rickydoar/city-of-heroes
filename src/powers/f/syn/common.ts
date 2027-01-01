@@ -4,7 +4,7 @@ import { mushroom as baseCloud } from '../vfx/effects';
 import { getFx } from '../vfx/fx';
 import { TAU, UP, V, rdir, ring, rnd, synFx, up, type C, type Live, type Spr, type SynFx } from './kit';
 
-export const VOLT = 0x4a86ff, VOLT2 = 0x9a78ff, AMBER = 0xff9a3a, GAMMA = 0x7ee04a, TOXIC = 0x40c890, CHERENKOV = 0x2a86ff, SHADE = 0x7a5ad8, PSI = 0xa088f0, EMBER = 0xff6a1a;
+export const VOLT = 0x4a86ff, VOLT2 = 0x9a78ff, AMBER = 0xff9a3a, GAMMA = 0x7ee04a, CHERENKOV = 0x2a86ff, SHADE = 0x7a5ad8, PSI = 0xa088f0, EMBER = 0xff6a1a;
 export const SOOT = 0x3a3634, ASH = 0x6a6560, DUST = 0x9a9086;
 
 /** Effects belonging to one cast. */
@@ -35,8 +35,8 @@ export function strike(fx: SynFx, g: Vec3, s: number, c: C = VOLT, o: { h?: numb
     fx.s('sparks', up(g, 1.2 * s), { s0: 2.5 + 2 * s, life: 0.7, em: c, heat: 1.4, f0: 0.12 });
     fx.crawl(g, 3 + 3.5 * s, Math.round(4 + s * 3), c);
     fx.decal(2, g, 3 + 3 * s, { c1: c, c2: EMBER, p: 1.6, life: 9, cool: 1.2, grow: 0.12 });
-    fx.plume(g, 2.5 + 2.5 * s, { em: c, heat: 1.2, cool: 0.35, col: ASH, life: 2.2 + s * 0.4 });
-    if (s >= 1.5) { fx.shock(m, 8 + 6 * s, { c, I: 1.2 }); fx.surge(g, 5 + 4 * s, 10 + s * 4, { em: c, heat: 0.8 }); fx.debris(g, 6 + 5 * s, 10 + 4 * s, 0.18 + s * 0.08, { em: c, heat: 1 }); }
+    fx.plume(g, 2 + 2 * s, { em: c, heat: 1.2, cool: 0.35, col: ASH, a: 0.6, life: 1.8 + s * 0.3 });
+    if (s >= 1.5) { fx.shock(m, 8 + 6 * s, { c, I: 1.2 }); fx.surge(g, 5 + 4 * s, 8 + s * 3, { em: c, heat: 0.8, a: 0.5 }); fx.debris(g, 6 + 5 * s, 10 + 4 * s, 0.18 + s * 0.08, { em: c, heat: 1 }); }
     else fx.debris(g, 5, 10, 0.15);
     if (!o.quiet) fx.ctx.audio?.play('thunder', { at: g, volume: Math.min(1, 0.5 + s * 0.2), pitch: rnd(0.9, 1.15) });
   });
@@ -67,16 +67,17 @@ export function front(fx: SynFx, g: Vec3, r: number, c: C, o: { life?: number; I
 }
 
 /** Climax blast: flash, fireball, pressure wave, ground surge, ejecta and a lingering scar. */
-export function detonate(fx: SynFx, p: Vec3, r: number, c: C, c2: C, o: { nat?: number; smoke?: C; scar?: boolean; sound?: boolean; reach?: number } = {}) {
+export function detonate(fx: SynFx, p: Vec3, r: number, c: C, c2: C, o: { nat?: number; smoke?: C; scar?: boolean; sound?: boolean; reach?: number; life?: number; light?: boolean } = {}) {
   const g = fx.ground(p), air = p.y - g.y > r * 0.7, m = air ? p.clone() : up(g, r * 0.35), reach = o.reach ?? r * 2.4;
   fx.star(m, r * 2.2, c, 1.1, 0.45);
   fx.flare(m, c, r * 2, 0.45, 1.5);
   fx.flash(m, c2, r * 3, 0.6, 1);
-  fx.blast(air ? p : up(g, r * 0.2), r, c, { c2, nat: o.nat ?? 0, smoke: o.smoke ?? SOOT, heat: 1.2, n: Math.round(3 + 4 * fx.q), life: 2.6 + r * 0.15 });
+  if (o.light) for (let i = 0; i < 3; i++) fx.s(i ? 'blast' : 'gblast', i ? ring(m, i * 3, r * 0.4) : g, { s0: r, s1: r * 1.6, life: 1.3, f1: 0.55, col: o.smoke ?? SOOT, em: i === 1 ? c2 : c, heat: 1.4, a: 0.85 });
+  else fx.blast(air ? p : up(g, r * 0.2), r, c, { c2, nat: o.nat ?? 0, smoke: o.smoke ?? SOOT, heat: 1.2, n: Math.round(3 + 4 * fx.q), life: o.life ?? 2.4 + r * 0.1 });
   fx.shock(m, reach * 1.2, { c, I: 1.6, glow: 0.25, life: 0.8 });
   fx.after(0.12, () => fx.shock(m, reach * 0.8, { c: c2, I: 1, life: 0.7 }));
   front(fx, g, reach, c, { life: 0.9, I: 1.4 });
-  fx.surge(g, reach * 0.7, 14, { em: c, heat: 1, nat: o.nat, life: 2.4, a: 0.5 });
+  fx.surge(g, reach * 0.7, 14, { em: c, heat: 1, nat: o.nat, life: o.light ? 1.4 : 2.4, a: o.light ? 0.35 : 0.5 });
   fx.sparks(m, c, 60, r * 4 + 15, { life: 1, size: 0.07, len: 1.6, nat: o.nat });
   fx.sparks(m, c2, 40, r * 3 + 10, { life: 1.2, size: 0.06, flat: true });
   fx.motes(m, c2, 50, r * 2, { spread: r * 0.6, life: 3, size: 0.1 });
@@ -90,7 +91,7 @@ export function detonate(fx: SynFx, p: Vec3, r: number, c: C, c2: C, o: { nat?: 
 /** Small repeated impact. */
 export function pop(fx: SynFx, p: Vec3, r: number, c: C, c2: C, nat = 0) {
   fx.star(p, r * 1.8, c, 1, 0.25);
-  fx.blast(p, r * 0.8, c, { c2, nat, n: 2, life: 1.4, smoke: ASH });
+  fx.blast(p, r * 0.75, c, { c2, nat, n: 2, life: 1.1, smoke: ASH });
   fx.sparks(p, c2, 16, 10 + r * 3, { life: 0.7 });
   fx.shock(p, r * 2.5, { c, I: 0.6, life: 0.4 });
   fx.lamp(p, c, 2, 14 + r * 3, 0.3);
@@ -98,21 +99,21 @@ export function pop(fx: SynFx, p: Vec3, r: number, c: C, c2: C, nat = 0) {
 
 /** Energy lance from a to b. */
 export function lance(fx: SynFx, a: Vec3, b: Vec3, w: number, life: number, c: C, c2: C) {
-  fx.stream(a, b, { c, w: w * 1.6, life, style: 'beam', I: 2.2, speed: 4, grow: 0.05, occ: 0.4 });
-  fx.stream(a, b, { c: c2, w: w * 2, life: life * 1.3, style: 'flow', I: 1.3, speed: 3, grow: 0.07, wobble: w * 0.5 });
+  fx.stream(a, b, { c, w: w * 2.4, life, style: 'comet', I: 2, speed: 4, grow: 0.05, occ: 0.8 });
+  fx.stream(a, b, { c: c2, w: w * 1.8, life: life * 1.3, style: 'flow', I: 1.5, speed: 3, grow: 0.07, wobble: w * 0.5, occ: 0.6 });
 }
 
 /** Lingering contaminated ground. */
-export function fallout(fx: SynFx, g: Vec3, r: number, life: number, c: C = GAMMA, o: { fire?: boolean; c2?: C; follow?: Vec3 } = {}): Live {
-  const at = o.follow ?? g.clone();
-  const d = fx.decal(o.fire ? 1 : 0, at, r, { c1: c, c2: o.fire ? c : o.c2 ?? c, p: 1, x: o.fire ? 0.6 : 0, life, grow: 0.6, fadeOut: 2, tick: (s) => { s.obj.position.copy(at); s.u.uP.value = (o.fire ? 0.9 : 0.45) * (0.5 + 0.5 * Math.exp(-s.t / 3)); } });
+export function fallout(fx: SynFx, g: Vec3, r: number, life: number, c: C = GAMMA, o: { fire?: boolean; c2?: C; follow?: Vec3; mode?: number; I?: number; mist?: C } = {}): Live {
+  const at = o.follow ?? g.clone(), I = o.I ?? (o.fire ? 0.9 : 0.45);
+  const d = fx.decal(o.mode ?? (o.fire ? 1 : 0), at, r, { c1: c, c2: o.fire ? c : o.c2 ?? c, p: 1, x: o.fire ? 0.6 : 0, life, grow: 0.6, fadeOut: 2, tick: (s) => { s.obj.position.copy(at); s.u.uP.value = I * (0.5 + 0.5 * Math.exp(-s.t / 3)); } });
   const l = fx.glow(up(at, 3), o.fire ? EMBER : c, 1, r * 2, life);
   return fx.live(life, (dt) => {
     for (let i = fx.n((6 + r * 1.5) * dt); i > 0; i--) {
       const p = ring(at, rnd(0, TAU), Math.sqrt(Math.random()) * r * 0.8, 0.2), roll = Math.random();
       if (roll < 0.6) fx.s('mote', p, { v: V(rnd(-0.4, 0.4), rnd(0.8, 2.5), rnd(-0.4, 0.4)), em: c, s0: rnd(0.04, 0.09), s1: 0.02, life: rnd(1.5, 3), heat: 2.5, turb: 2, nat: o.fire && roll < 0.3 ? 1 : 0 });
       else if (o.fire && roll < 0.8) fx.s('flame', p, { s0: rnd(0.8, 1.8), life: rnd(0.6, 1.2), nat: roll < 0.72 ? 1 : 0, em: c, heat: 1.2 });
-      else fx.s('wisp', up(p, 0.8), { v: V(rnd(-0.5, 0.5), rnd(0.4, 1), rnd(-0.5, 0.5)), s0: 1.5 + r * 0.1, s1: 3 + r * 0.2, life: rnd(2, 3), col: o.fire ? SOOT : ASH, em: c, heat: 0.5, a: 0.6, occ: 0.5 });
+      else fx.s('wisp', up(p, 0.8), { v: V(rnd(-0.5, 0.5), rnd(0.4, 1), rnd(-0.5, 0.5)), s0: 1.5 + r * 0.1, s1: 3 + r * 0.2, life: rnd(2, 3), col: o.mist ?? (o.fire ? SOOT : ASH), em: c, heat: o.mist ? 0.15 : 0.35, a: 0.6, occ: o.mist ? 0.8 : 0.5 });
     }
   }, { end: () => { d?.stop(1.5); l.stop(1); } });
 }

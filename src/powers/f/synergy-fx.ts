@@ -17,11 +17,6 @@ export class SynKit extends Kit {
   }
   info(base: number, o: HitOpts = {}): DamageInfo { return super.info(base, { id: this.id, tags: ['ultimate'], ...o }); }
   aoe(c: Vec3, r: number, base: number, o: AoeOpts = {}) { return super.aoe(c, r, base, { tags: ['ultimate', 'aoe'], ...o }); }
-  /** Same blow, sent along the ground so each of a cast's many hits scuffs the street instead of digging another crater. */
-  impact(p: Vec3, r: number, power: number, dir?: Vec3) {
-    const d = dir ?? V(p.x - this.pos.x, 0, p.z - this.pos.z);
-    super.impact(p, r, power, d.lengthSq() > 1e-4 ? d.normalize() : this.fwd());
-  }
   n(a: number, b: number) { return Math.round(this.L(a, b)); }
   /** Ground point on a circle around c. */
   ring(c: Vec3, a: number, r: number) { return this.ground(around(c, a, r)); }

@@ -40,7 +40,7 @@ None beyond three.js.
 ## Synergy effects
 - `src/powers/f/syn/` draws the synergies of packs F and G. `kit.ts` is the shared effect engine (one per game context, advanced by `updateFx`), `common.ts` holds reusable pieces, and `storm.ts` and `rad.ts` hold one function per synergy. `synergies.ts` keeps the rules and calls these at the same moments as before.
 - The engine reads scene depth and colour through an `afterFog` post hook, only while an effect is alive. Without that hook, projected decals and heat haze are skipped.
-- Synergy impacts on the world travel along the ground, and large effects open a shallow `ground:cut` bed first. Buildings take the same blow, while the street under the effect is scuffed instead of cratered.
+- Each synergy emits `destruction:calm` before it damages the world, which thins destruction dust, fire and debris around it. Large effects also open a shallow `ground:cut` bed at their centre so a deep crater does not swallow them.
 - Atlases `public/powers/f/syn_*.jpg` come from `python3 dev/powers-f/pack_synergy_vfx.py <library root>`.
 - `node dev/powers-f/synergy-shots.mjs stills|video <out> [ids,...] [--root dir]` captures synergies in the real game at 4 PM. `--root` points at another checkout for comparison shots.
 

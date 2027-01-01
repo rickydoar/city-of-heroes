@@ -36,7 +36,7 @@ None beyond three.js. `bake_textures.py` needs numpy, scipy and Pillow, and is o
 
 ## Synergy effects
 - `src/powers/g/syn/` draws the ice synergies on top of this pack's ice and the synergy engine in `src/powers/f/syn/`. `ghost.ts` freezes a copy of the hero's pose for Absolute Zero Dash.
-- Area impacts on the world travel along the ground, and Absolute Zero Dash sends one world impact for the whole run of stops, so craters and dust do not bury the effect.
+- Each synergy emits `destruction:calm` before it damages the world, so destruction dust and debris do not bury it.
 - `node dev/powers-f/synergy-shots.mjs stills|video <out> [ids,...]` captures them in the real game.
 
 ## Requested contract changes

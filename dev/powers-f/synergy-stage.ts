@@ -21,7 +21,7 @@ interface Shot { d: number; path?: [number, number][]; kinds?: string[]; spread?
 const SHOTS: Record<string, Shot> = {
   ionStorm: { d: 32, spread: 7, pitch: 0.12, stills: [0.4, 2.45, 5.95, 7.2], clip: [[0, 2.2], [5.3, 7.6]] },
   fulguriteField: { d: 24, spread: 6, pitch: 0.03, stills: [0.6, 2.15, 4.3, 5.4], clip: [[0, 2], [3.6, 5.6]] },
-  meltdown: { d: 30, spread: 7, pitch: 0.08, stills: [0.5, 2.8, 4.6, 5.6], clip: [[0, 2.2], [3.8, 7]] },
+  meltdown: { d: 30, spread: 7, pitch: 0.08, stills: [0.5, 2.8, 4.6, 5.3], clip: [[0, 2.2], [3.8, 7]] },
   falloutShroud: { d: 9, spread: 5, pitch: -0.1, stills: [0.5, 2.5, 6.25, 7.4], clip: [[0, 2.4], [5.7, 7.6]] },
   isotopeSwarm: { d: 18, spread: 5, pitch: 0.02, stills: [1.3, 2.5, 4.6, 5.8], clip: [[0.3, 2.8], [4.2, 5.8]] },
   ballLightningWell: { d: 22, spread: 6, pitch: 0.12, stills: [0.7, 2.6, 5.7, 6.6], clip: [[0, 2.6], [4.9, 6.8]] },
@@ -29,7 +29,7 @@ const SHOTS: Record<string, Shot> = {
   fusionIgnition: { d: 38, spread: 8, pitch: 0.14, stills: [1, 3.6, 5.4, 6.2], clip: [[1, 3], [4.6, 8]] },
   superconductor: { d: 24, spread: 6, pitch: 0.03, stills: [0.6, 2.45, 6.2, 7.2], clip: [[0, 2.4], [5.5, 7.4]] },
   permafrost: { d: 28, spread: 7, pitch: 0, stills: [0.6, 1.6, 3.5, 6.3], clip: [[0, 2.6], [5.8, 7.4]] },
-  absoluteZeroDash: { d: 22, path: [[-5, 22], [-6, 29], [-2, 35], [4, 34], [6, 27], [3, 20], [-1, 13]], kinds: ['werewolf', 'hound'], pitch: -0.14, stills: [0.5, 1.4, 2.1, 2.9], clip: [[0, 3.4]] },
+  absoluteZeroDash: { d: 26, path: [[-6, 26], [-7, 33], [-3, 39], [3, 39], [7, 33], [6, 26], [0, 22]], kinds: ['werewolf', 'hound'], pitch: -0.14, stills: [1.15, 1.6, 2.05, 2.8], clip: [[0, 3.4]] },
   avalancheFist: { d: 24, spread: 6, pitch: -0.02, stills: [0.25, 0.9, 1.6, 3.2], clip: [[0, 3.8]] },
 };
 
