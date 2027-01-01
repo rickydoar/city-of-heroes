@@ -112,8 +112,8 @@ export function shimmer(fx: Fx, get: () => Vec3 | null, height: number, life: nu
 }
 
 export function radPreview(ctx: GameContext, at: Vec3) {
-  const { fx, end } = openPreview(ctx);
-  const P = (x: number, y: number, z: number) => V(at.x + x, at.y + y, at.z + z);
+  const { fx, end, place } = openPreview(ctx);
+  const P = place(at);
   const src = P(-3, 1.3, 0), tgt = P(2.5, 1.2, 0), tg = P(2.5, 0, 0), sg = P(-3, 0, 0);
   shimmer(fx, () => sg, 1.8, Infinity);
   const shoot = (from: Vec3, to: Vec3, dur: number, r: number, arc: number, end: () => void) => {

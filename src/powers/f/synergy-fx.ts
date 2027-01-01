@@ -80,7 +80,7 @@ export class Cast {
     else { b.setHeld(false); if (v && b.alive) b.applyImpulse(v); }
   }
   props(c: Vec3, r: number, n: number) {
-    return this.k.ctx.props.query(c, r, 8000).filter((p) => !p.held && p.health > 0).slice(0, n).map((p) => this.hold(p));
+    return this.k.ctx.props.query(c, r, 8000).filter((p) => !p.held && !p.anchored && p.health > 0).slice(0, n).map((p) => this.hold(p));
   }
   liftable(c: Vec3, r: number, n: number) {
     return this.k.near(c, r, n * 2).filter((e) => !this.k.heavy(e) && !e.statuses.has('held') && e !== this.k.ctx.kit.held()).slice(0, n).map((e) => { this.k.status(e, 'held', 8); return this.hold(e); });
@@ -200,12 +200,12 @@ export class Cast {
     const hs: Handle[] = [];
     const main = V(lean.x * 0.3, 1, lean.z * 0.3).normalize();
     hs.push(this.own(this.fx.crystal(g, h * 0.36, h, { color: this.pal.main, color2: glass, life, tilt: main, power: 0.35 })));
-    const n = h > 4 ? this.k.n(2, 3) : 1;
+    const n = h > 6 ? 2 : 0;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * TAU + rnd(0, 1), s = h * rnd(0.35, 0.65);
       hs.push(this.own(this.fx.crystal(around(g, a, h * 0.15), s * 0.4, s, { color: i % 2 ? this.pal.deep : this.pal.main, color2: glass, life, tilt: V(Math.cos(a) * 0.7 + lean.x * 0.3, 1, Math.sin(a) * 0.7 + lean.z * 0.3), power: 0.3 })));
     }
-    this.fx.dust(g, h * 0.7, 8, 0x857868);
+    this.fx.dust(g, h * 0.5, h > 6 ? 8 : 3, 0x857868, 0.4);
     this.fx.rubble(g, 6, 9, 0.22);
     return { g, h, tip: g.clone().addScaledVector(main, h * 0.85), stop: () => hs.forEach((x) => x.alive && x.stop(0.05)) };
   }

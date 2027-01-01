@@ -60,7 +60,7 @@ export class RibbonBatch {
           occ = uDay*pres*(exp(-d*d*14.0)*0.38 + glow*0.25)*edge;
           c += hue*hue*occ*0.35;
         }
-        gl_FragColor = vec4(clamp(c,0.0,40.0),occ);
+        gl_FragColor = vec4(clamp(c,0.0,40.0)*uGain,occ);
       }`,
     }));
     this.mesh = new THREE.Mesh(this.geo, m);

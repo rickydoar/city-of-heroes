@@ -72,13 +72,13 @@ void main(){
   } else {
     a = exp(-r2*6.0)*edge * (0.55+0.45*sin(uTime*17.0+vSeed*90.0)) * sin(vT*3.14159) * 1.4;
   }
-  gl_FragColor = vec4(clamp(col * a * vCol.a * vFade, 0.0, 40.0), 1.0);
+  gl_FragColor = vec4(clamp(col * a * vCol.a * vFade, 0.0, 40.0)*uGain, 1.0);
 }`;
 
 const vertSmoke = /* glsl */`${MOTION}
 attribute vec4 aEm;
 uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uPL[3]; uniform vec3 uPLc[3];
-varying vec4 vEm; varying vec3 vL; varying vec3 vPLdir; varying vec3 vPLcol; varying float vFrame; varying float vH;
+varying vec4 vEm; varying vec3 vL; varying vec3 vPLdir; varying vec3 vPLcol; varying float vFrame; varying float vH; varying float vR;
 void main(){
   float age = uTime - aTime.x; float t = age / aTime.y;
   if (t < 0.0 || t >= 1.0) { gl_Position = vec4(2.0,2.0,2.0,1.0); return; }
@@ -98,7 +98,7 @@ void main(){
   vFrame = aMisc.x > 7.5 ? t*31.0 : 32.0 + floor(fract(seed*13.7)*4.0)*8.0 + t*6.99;
   // soften intersection with the ground the puff was born near
   vH = (p.y - aEm.w) + off.y;
-  vH /= max(size*0.5, 0.3);
+  vH /= max(size*0.5, 0.3); vR = clamp(size*0.5, 0.3, 6.0);
   vUv = position.xy; vCol = aCol; vT = t; vKind = aMisc.x; vSeed = seed; vEm = aEm;
   vFade = smoothstep(0.5, 2.0 + size*0.8, -mv.z);
   gl_Position = projectionMatrix * mv;
@@ -107,7 +107,7 @@ void main(){
 const fragSmoke = /* glsl */`${NOISE}
 uniform sampler2D uSmokeA; uniform sampler2D uSmokeB; uniform vec3 uLight; uniform vec3 uSunCol; uniform float uHasSmoke;
 varying vec2 vUv; varying vec4 vCol; varying float vT; varying float vKind; varying float vSeed; varying float vFade;
-varying vec4 vEm; varying vec3 vL; varying vec3 vPLdir; varying vec3 vPLcol; varying float vFrame; varying float vH;
+varying vec4 vEm; varying vec3 vL; varying vec3 vPLdir; varying vec3 vPLcol; varying float vFrame; varying float vH; varying float vR;
 vec2 cell(float f, vec2 uv){ return (vec2(mod(f,8.0), 7.0-floor(f/8.0)) + uv)/8.0; }
 float six(vec4 A, vec4 B, vec3 L){
   vec3 w = L*L;
@@ -128,10 +128,10 @@ void main(){
   float env = blast ? (1.0-smoothstep(0.6,1.0,vT)) : smoothstep(0.0,0.15,vT)*(1.0-smoothstep(0.45,1.0,vT));
   // erode thin edges first as the puff ages
   float ero = blast ? 0.0 : smoothstep(0.3,1.0,vT)*0.6;
-  float a = clamp((A.a-ero)/(1.0-ero),0.0,1.0) * env * vCol.a * vFade * smoothstep(-0.2,1.0,vH);
+  float a = clamp((A.a-ero)/(1.0-ero),0.0,1.0) * env * vCol.a * vFade * (uDepthP.w>0.0 ? softZ(vR) : smoothstep(-0.2,1.0,vH));
   float sun = six(A,B,normalize(vL));
   float amb = 0.35 + 0.65*A.g;
-  vec3 col = vCol.rgb * (uLight*amb*0.55 + uSunCol*sun*1.1) + (vCol.rgb+0.05)*vPLcol*six(A,B,vPLdir)*1.2;
+  vec3 col = (vCol.rgb*0.85+0.03) * (uLight*amb*0.7 + uSunCol*sun*1.1) + (vCol.rgb+0.05)*vPLcol*six(A,B,vPLdir)*1.2;
   vec3 em = vec3(0.0);
   if (vEm.r+vEm.g+vEm.b > 0.0) {
     float temp = blast ? B.b : (1.0-A.b)*A.a*(1.0-vT)*0.9;
@@ -139,7 +139,7 @@ void main(){
     // blackbody-like ramp toward white
     vec3 hot = vEm.rgb*vEm.rgb/max(max(vEm.r,max(vEm.g,vEm.b)),1e-3)*0.5; hot = mix(hot, vEm.rgb, smoothstep(0.2,0.7,temp));
     hot = mix(hot, vec3(max(vEm.r,max(vEm.g,vEm.b)))*1.3, smoothstep(0.8,1.2,temp)*0.6);
-    em = hot*temp*smoothstep(0.05,0.7,temp)*1.3*vFade*(1.0-smoothstep(0.7,1.0,vT))*smoothstep(-0.2,0.6,vH);
+    em = hot*temp*smoothstep(0.05,0.7,temp)*1.3*vFade*(1.0-smoothstep(0.7,1.0,vT))*(uDepthP.w>0.0 ? softZ(vR) : smoothstep(-0.2,0.6,vH))*uGain;
   }
   if (a < 0.003 && em.r+em.g+em.b < 0.003) discard;
   gl_FragColor = vec4(col*a + em, a);

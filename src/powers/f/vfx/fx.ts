@@ -3,11 +3,13 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadInto, loadTex } from './assets';
 import { Billows, type Puff } from './billows';
 import { Distortion } from './distort';
-import type { GameContext, ScreenFx, Vec3 } from '@/contracts';
+import type { GameContext, RenderSystem, ScreenFx, Vec3 } from '@/contracts';
 import { makeNoiseTexture, premul } from './glsl';
 import { ParticlePool, type Emit, type PKind } from './particles';
 import { RibbonBatch, genBolt, type BoltPath } from './ribbons';
 import { SHADERS } from './shaders';
+import { FulguriteKit } from './fulgurite';
+import { Sims, type Sim } from './sims';
 
 export type Col = THREE.ColorRepresentation;
 const colCache = new Map<Col, THREE.Color>();
@@ -24,7 +26,7 @@ export function col(c: Col): THREE.Color {
   return v;
 }
 const WARM = new THREE.Color(1.0, 0.62, 0.3);
-const tmpC = new THREE.Color(), SOOT = new THREE.Color(0.09, 0.085, 0.08);
+const tmpC = new THREE.Color(), SOOT = new THREE.Color(0.16, 0.15, 0.14);
 export const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export function randDir(out = V()) {
@@ -60,6 +62,7 @@ export interface BurstOpts {
 }
 const pick = (v: number | [number, number] | undefined, d: number) => v === undefined ? d : typeof v === 'number' ? v * rnd(0.7, 1.3) : rnd(v[0], v[1]);
 
+interface EngineRender extends RenderSystem { lighting?: { exposure: number; lightIntensity: number }; exposureBias?: number; depthTexture?: THREE.Texture }
 interface Debris { p: Vec3; v: Vec3; r: THREE.Euler; w: Vec3; s: number; t: number; life: number; floor: number }
 
 export class Fx {
@@ -77,9 +80,10 @@ export class Fx {
   private live = new Set<Handle>();
   private debrisMesh: THREE.InstancedMesh; private debris: Debris[] = [];
   private lights = 0; private glare = 0;
-  private glowLights: { p: Vec3; c: THREE.Color; s: number; t: number; life: number; h?: { position: Vec3 } | null; dead?: boolean }[] = [];
-  private billows: Billows; private dist: Distortion; private rockMat: THREE.MeshStandardMaterial;
+  private glowLights: { p: Vec3; c: THREE.Color; s: number; t: number; life: number; h?: { position: Vec3; release(): void } | null; dead?: boolean }[] = [];
+  private billows: Billows; private sims: Sims; private fulg: FulguriteKit; private dist: Distortion; private rockMat: THREE.MeshStandardMaterial;
   lastCtxTime = -1;
+  gain = 1;
   spawned = 0;
 
   constructor(public ctx: GameContext) {
@@ -88,14 +92,14 @@ export class Fx {
     this.uniforms = {
       uNoise: { value: makeNoiseTexture() }, uTime: { value: 0 }, uLight: { value: new THREE.Color(0.5, 0.55, 0.62) },
       uSunDir: { value: V(0.4, 0.6, 0.3).normalize() }, uSunCol: { value: new THREE.Color(1.2, 1.05, 0.9) },
-      uSmokeA: sm, uSmokeB: loadInto({ value: null }, 'smoke_b.png', [100, 80, 0, 255]), uHasSmoke: { value: 0 }, uDay: { value: 0 },
+      uSmokeA: sm, uSmokeB: loadInto({ value: null }, 'smoke_b.png', [100, 80, 0, 255]), uHasSmoke: { value: 0 }, uSims: loadInto({ value: null }, 'blast.webp', [0, 0, 0, 0]), uScorch: loadInto({ value: null }, 'scorch.webp', [0, 0, 0, 0]), uScorchGlow: loadInto({ value: null }, 'scorch_glow.webp', [0, 0, 0, 0]), uHasScorch: { value: 0 }, uDay: { value: 0 }, uGain: { value: 1 }, uDepth: { value: null }, uDepthP: { value: new THREE.Vector4() },
       uPL: { value: [V(), V(), V()] }, uPLc: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
     };
     const cap = Math.round(16000 * this.scale);
     this.add = new ParticlePool(cap, false, this.uniforms);
     this.smoke = new ParticlePool(Math.round(1800 * this.scale), true, this.uniforms);
     this.rib = new RibbonBatch(Math.round(90000 * Math.max(0.5, this.scale)), this.uniforms);
-    this.billows = new Billows(this.uniforms);
+    this.billows = new Billows(this.uniforms); this.sims = new Sims(this.uniforms); this.fulg = new FulguriteKit(this.scale);
     this.dist = new Distortion(this.uniforms, ctx.quality === 'low' ? 6 : 24); this.dist.camera = ctx.camera;
     const seg = this.scale < 0.5 ? 0.6 : 1;
     const cyl = (rt: number, rb: number, hs = 1) => new THREE.CylinderGeometry(rt, rb, 1, Math.round(40 * seg), hs, true).translate(0, 0.5, 0);
@@ -104,13 +108,12 @@ export class Fx {
       shell: new THREE.IcosahedronGeometry(1, this.scale < 0.5 ? 3 : 5),
       dome: new THREE.SphereGeometry(1, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2),
       beam: cyl(1, 1, 4), cone: cyl(1, 0.08, 8), tornado: cyl(1, 0.2, 16),
-      crystal: shardGeometry(),
     };
     this.rockMat = new THREE.MeshStandardMaterial({ color: 0x8a8580, map: loadTex('rubble_diff.jpg', true), normalMap: loadTex('rubble_nor.jpg'), roughnessMap: loadTex('rubble_rough.jpg'), roughness: 1 });
     this.debrisMesh = new THREE.InstancedMesh(roughGeometry(new THREE.IcosahedronGeometry(1, 3), 0.45), this.rockMat, Math.round(240 * this.scale));
     this.debrisMesh.count = 0; this.debrisMesh.frustumCulled = false; this.debrisMesh.castShadow = this.scale >= 1;
     this.root.name = 'powers-f-fx';
-    this.root.add(this.dist.mesh, this.billows.mesh, this.add.mesh, this.smoke.mesh, this.rib.mesh, this.debrisMesh);
+    this.root.add(this.dist.mesh, this.billows.mesh, this.sims.mesh, this.add.mesh, this.smoke.mesh, this.rib.mesh, this.debrisMesh);
     // Self-drive when no runtime ticks us (e.g. the preview screen).
     const driver = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     driver.frustumCulled = false; driver.renderOrder = -1000;
@@ -136,15 +139,28 @@ export class Fx {
   update(dt: number) {
     this.time += dt;
     this.uniforms.uTime.value = this.time;
-    const U = this.uniforms, ru = this.ctx.render?.uniforms;
+    const U = this.uniforms, R = this.ctx.render as EngineRender | undefined, ru = R?.uniforms as (GameContext['render']['uniforms'] & { skyFill?: { value: THREE.Color } }) | undefined;
     const night = ru?.night?.value ?? 0;
+    U.uHasScorch.value = ((U.uScorch.value as THREE.Texture).image as { width: number })?.width > 1 ? 1 : 0;
     U.uHasSmoke.value = ((U.uSmokeA.value as THREE.Texture).image as { width: number })?.width > 1 ? 1 : 0;
     if (ru?.sunDir?.value && ru.sunDir.value.lengthSq() > 0.1) (U.uSunDir.value as Vec3).copy(ru.sunDir.value).normalize();
-    (U.uLight.value as THREE.Color).setRGB(0.42, 0.47, 0.55).multiplyScalar(1 - night * 0.8);
-    const sc = U.uSunCol.value as THREE.Color; if (ru?.sunColor?.value) sc.copy(ru.sunColor.value); sc.multiplyScalar(ru?.sunColor?.value ? 1.3 * (1 - night * 0.85) : 1);
-    const tod = this.ctx.render?.timeOfDay ?? 18;
-    const noon = THREE.MathUtils.clamp(1 - (Math.abs(tod - 13) - 3) / 2.5, 0, 1);
-    U.uDay.value = Math.max(0.25, noon) * (1 - Math.min(1, night * 1.6));
+    const amb = U.uLight.value as THREE.Color, sc = U.uSunCol.value as THREE.Color;
+    if (ru?.skyFill && R?.lighting) {
+      // Engine lighting is in scene-referred units and exposure swings from ~0.6 at noon to ~1.5 at night.
+      const L = R.lighting, ex = (L.exposure || 1) * (R.exposureBias ?? 1);
+      amb.copy(ru.skyFill.value).multiplyScalar(0.5);
+      sc.copy(ru.sunColor.value).multiplyScalar(0.22);
+      U.uGain.value = THREE.MathUtils.clamp(Math.pow(1 / ex, 1.1) * 1.15, 0.7, 2.1) * this.gain;
+      U.uDay.value = THREE.MathUtils.smoothstep(L.lightIntensity, 1.5, 6.5) * (1 - Math.min(1, Math.max(R.weather?.storm ?? 0, (R.weather?.overcast ?? 0) * 0.7)));
+      const depth = R.depthTexture, img = depth?.image as { width: number; height: number } | undefined;
+      if (depth && img) { U.uDepth.value = depth; (U.uDepthP.value as THREE.Vector4).set(1 / img.width, 1 / img.height, this.ctx.camera.near, this.ctx.camera.far); }
+    } else {
+      amb.setRGB(0.42, 0.47, 0.55).multiplyScalar(1 - night * 0.8);
+      if (ru?.sunColor?.value) sc.copy(ru.sunColor.value).multiplyScalar(1.3 * (1 - night * 0.85));
+      const tod = R?.timeOfDay ?? 18;
+      U.uDay.value = Math.max(0.25, THREE.MathUtils.clamp(1 - (Math.abs(tod - 13) - 3) / 2.5, 0, 1)) * (1 - Math.min(1, night * 1.6));
+      U.uGain.value = this.gain;
+    }
     this.stepGlows(dt); this.glare = Math.max(0, this.glare - dt * (2 + this.glare * 4));
     const list = this.ticks;
     for (let i = 0; i < list.length; i++) {
@@ -153,7 +169,7 @@ export class Fx {
     }
     this.drawBolts(dt);
     this.stepDebris(dt);
-    this.billows.update(this.ctx.camera); this.dist.update(dt);
+    this.billows.update(this.ctx.camera); this.sims.update(this.ctx.camera); this.dist.update(dt);
     this.add.flush(); this.smoke.flush();
   }
   run(fn: Tick) { const k = { fn, t: 0 }; this.ticks.push(k); return () => { k.fn = () => false; }; }
@@ -351,7 +367,7 @@ export class Fx {
       for (let i = 0; i < Math.min(n, 40); i++) {
         const d = randDir(); if (o.half || p.y - g < R) d.y = Math.abs(d.y) * 0.9;
         const at = p.clone().addScaledVector(d, R * rnd(0.05, 0.4));
-        this.smoke.emit(this.time, { kind: 'fire', p: at, v: d.multiplyScalar(R * rnd(0.6, 1.8)).add(tv.set(0, R * 0.3, 0)), drag: 2.5, gravity: -R * 0.08, life: life * rnd(0.7, 1.3), size: R * rnd(0.35, 0.55), size1: R * rnd(0.7, 1.0), color: SOOT, alpha: 0.9, glow: mixed && i % (c.b > c.g ? 1 : 3) === 0 ? natural : glow, floor: g, delay: rnd(0, 0.08) });
+        this.smoke.emit(this.time, { kind: 'fire', p: at, v: d.multiplyScalar(R * rnd(0.6, 1.8)).add(tv.set(0, R * 0.3, 0)), drag: 2.5, gravity: -R * 0.08, life: life * rnd(0.7, 1.3), size: R * rnd(0.35, 0.55), size1: R * rnd(0.7, 1.0), color: SOOT, alpha: 0.8, glow: mixed && i % (c.b > c.g ? 1 : 3) === 0 ? natural : glow, floor: g, delay: rnd(0, 0.08) });
       }
       const h = this.proxy(p, { life: o.life ?? 1.2 }, () => {}); h.obj.scale.setScalar(radius); return h;
     }
@@ -404,16 +420,21 @@ export class Fx {
     }
     return h;
   }
-  /** Jagged spire of fused rock and glass that thrusts out of the ground. */
+  /** A group of simulated fire/smoke sprites driven by one callback. */
+  simGroup(p: Vec3, life: number, parts: (Partial<Sim> & { pos: THREE.Vector3 })[], drive: (s: Sim, i: number, t: number) => void, fadeOut = 2) {
+    const list = parts.map((q) => this.sims.add(q));
+    return this.proxy(p, { life, fadeIn: 0, fadeOut }, (h) => { list.forEach((q, i) => { drive(q, i, h.t); q.alpha *= h.u.uAlpha.value; }); }, () => list.forEach((q) => this.sims.remove(q)));
+  }
+  /** Branching fulgurite that thrusts out of the ground, glowing as it cools. */
   crystal(p: Vec3, width: number, height: number, o: ShapeOpts & { tilt?: Vec3 } = {}) {
-    const mat = this.rockMat.clone(); mat.color.copy(col(o.color2 ?? 0x6a5a48)).multiplyScalar(2.2); mat.roughness = 0.45; mat.metalness = 0.15;
-    mat.emissive.copy(col(o.color ?? 0x5aa8ff)); mat.emissiveMap = this.rockMat.map; mat.side = THREE.DoubleSide;
-    const m = new THREE.Mesh(this.geos.crystal, mat); m.castShadow = true; this.root.add(m);
-    const glow = Math.min(1.5, (o.power ?? 1) * 1.5);
-    const h = this.proxy(p, { life: 4, fadeIn: 0, fadeOut: 0.6, ...o }, (h, _dt, k) => {
-      const e = Math.min(1, h.t / 0.22), up = 1 - Math.pow(1 - e, 3);
-      m.position.copy(h.pos); m.quaternion.copy(h.obj.quaternion); m.scale.set(width * 1.3, Math.max(0.01, height * up * h.u.uAlpha.value), width * 1.3);
-      mat.emissiveIntensity = glow * (0.08 + 3 * Math.exp(-h.t * 2)) * (1 - k * 0.5) * rnd(0.85, 1.1);
+    const { m: mat, u } = this.fulg.material(col(o.color ?? 0x5aa8ff));
+    const m = new THREE.Mesh(this.fulg.geos[(Math.random() * this.fulg.geos.length) | 0], mat); m.castShadow = this.scale >= 0.6; m.receiveShadow = true; this.root.add(m);
+    const w = height * THREE.MathUtils.clamp(width / height / 0.36, 0.7, 1.4);
+    const h = this.proxy(p, { life: 4, fadeIn: 0, fadeOut: 0.6, ...o }, (h) => {
+      const e = Math.min(1, h.t / 0.3), up = 1 - Math.pow(1 - e, 4), k = Math.max(0.01, h.u.uAlpha.value);
+      m.position.copy(h.pos); m.position.y -= (1 - up) * height * 0.6; m.quaternion.copy(h.obj.quaternion);
+      m.scale.set(w * (0.5 + 0.5 * up) * k, height * (0.4 + 0.6 * up) * k, w * (0.5 + 0.5 * up) * k);
+      u.uHeat.value = (0.18 + 1.1 * Math.exp(-h.t * 1.3)) * (0.85 + 0.15 * Math.sin(h.t * 23));
     }, () => { this.root.remove(m); mat.dispose(); });
     m.scale.setScalar(0.01); m.position.copy(p);
     if (o.tilt) h.obj.quaternion.setFromUnitVectors(UP, o.tilt.clone().normalize());
@@ -423,6 +444,7 @@ export class Fx {
 
   // ---------- debris
   rubble(p: Vec3, count: number, speed = 10, size = 0.25, floor = p.y) {
+    size = Math.min(size, 0.35) * 0.7;
     const cap = this.debrisMesh.instanceMatrix.count;
     for (let i = 0, n = this.n(count); i < n; i++) {
       if (this.debris.length >= cap) this.debris.shift();
@@ -449,12 +471,15 @@ export class Fx {
   /** Shimmering heat haze. */
   haze(p: Vec3, radius: number, strength = 0.5, life = 2, follow?: Vec3) { if (this.scale >= 0.6) this.dist.add(p, radius, strength, life, true, follow); }
 
-  // ---------- engine feedback. `strength` 1 is a modest flash; mapped to candela for ctx.render.light.
+  // ---------- engine feedback. `strength` 1 is a modest flash; the engine's useful range is 1-4.
   light(p: Vec3, color: Col, strength = 1, range = 15, life = 0.3) {
     const g = { p: p.clone(), c: col(color), s: strength, t: 0, life, h: null as { position: Vec3; intensity: number; release(): void } | null, dead: false };
-    if (this.glowLights.length < 40) this.glowLights.push(g);
-    if (!this.ctx.render?.light || (this.lights > 8 && life !== Infinity)) return life === Infinity ? { position: g.p, intensity: 0, release: () => { g.dead = true; } } : null;
-    const l = this.ctx.render.light(p, col(color), Math.min(strength, 3 + strength * 0.3) * 14 * Math.max(1, range / 12), range, life);
+    if (this.glowLights.length >= 40) { const i = this.glowLights.findIndex((x) => x.life !== Infinity); if (i >= 0) this.glowLights.splice(i, 1); }
+    this.glowLights.push(g);
+    if (!this.ctx.render?.light || (this.lights > 16 && life !== Infinity)) return life === Infinity ? { position: g.p, intensity: 0, release: () => { g.dead = true; } } : null;
+    // Engine lights are normalized by range, so cap both and keep them off the floor.
+    const at = p.clone(); if (life !== Infinity) at.y = Math.max(at.y, this.floorAt(p) + 1.5);
+    const l = this.ctx.render.light(at, col(color), Math.min(3.5, 0.3 + strength * 0.6), Math.min(range, 45), life);
     g.h = l;
     if (l && life !== Infinity) { this.lights++; this.after(life, () => { this.lights--; }); }
     if (l && life === Infinity) return { position: l.position, get intensity() { return l.intensity; }, set intensity(v: number) { l.intensity = v; }, release: () => { g.dead = true; l.release(); } };
@@ -490,6 +515,7 @@ export class Fx {
 
   clear() {
     for (const h of this.live) h.alive = false;
+    for (const g of this.glowLights) g.h?.release(); this.sims.list = [];
     this.bolts = []; this.trails.clear(); this.debris = []; this.glowLights = []; this.dist.clear();
     this.update(0); this.ticks = []; this.lights = 0;
     this.add.clear(); this.smoke.clear();
@@ -523,26 +549,3 @@ function roughGeometry(src: THREE.BufferGeometry, amt: number) {
   return g;
 }
 
-/** Cluster of fractured, flat-faced shards of fused glass, one unit tall. */
-function shardGeometry() {
-  let seed = 7; const R = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const P: number[] = [], UV: number[] = [];
-  const shards = [[0, 0, 1, 0.34, 0.1, 0], [0.3, 0.1, 0.62, 0.24, 0.6, 0.1], [-0.25, 0.2, 0.5, 0.22, -0.5, 0.4], [0, -0.3, 0.7, 0.2, -0.1, -0.6], [-0.3, -0.15, 0.38, 0.2, -0.8, -0.3]];
-  for (const [ox, oz, h, w, lx, lz] of shards) {
-    const n = 5 + Math.floor(R() * 2), rings = 6, a0 = R() * 6;
-    const rad = Array.from({ length: n }, () => 0.6 + R() * 0.7);
-    const pts: number[][][] = [];
-    for (let j = 0; j <= rings; j++) {
-      const f = j / rings, taper = j === rings ? 0.04 : (1 - f * f * 0.85) * (0.85 + R() * 0.3);
-      const cx = ox + lx * f * h * 1.6 + (R() - 0.5) * 0.06, cz = oz + lz * f * h * 1.6 + (R() - 0.5) * 0.06;
-      pts.push(rad.map((rr, i) => { const a = a0 + (i / n) * 6.283 + f * 0.4, r = w * rr * taper * (0.8 + R() * 0.4); return [cx + Math.cos(a) * r, f * h - 0.05 + (j && j < rings ? (R() - 0.5) * 0.08 : 0), cz + Math.sin(a) * r]; }));
-    }
-    for (let j = 0; j < rings; j++) for (let i = 0; i < n; i++) {
-      const A = pts[j][i], B = pts[j][(i + 1) % n], C = pts[j + 1][i], D = pts[j + 1][(i + 1) % n];
-      for (const q of [A, C, B, B, C, D]) { P.push(q[0], q[1], q[2]); UV.push(q[0] + q[2] * 0.7, q[1] * 2); }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.computeVertexNormals();
-  return g;
-}
