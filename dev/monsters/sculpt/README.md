@@ -4,18 +4,16 @@ Procedurally sculpted replacements for the monster roster. `tools/core.cpp` and 
 
 ## Files per creature
 
-Each creature `<kind>` (the roster id) owns only these paths. Workers edit nothing else.
+Each creature `<kind>` (the roster id) owns these paths.
 
 | Path | Contents |
 |---|---|
 | `dev/monsters/sculpt/tools/kinds/<kind>.py` | Builder script |
 | `dev/monsters/sculpt/tools/kinds/<kind>_tex/` | Optional extra textures, read as `tex('<kind>/<name>')` (`<name>.jpg` and `<name>_h.jpg`) |
-| `dev/monsters/sculpt/tools/kinds/_<group>.py` | Optional helpers shared inside one batch only |
+| `dev/monsters/sculpt/tools/kinds/_<group>.py` | Optional helpers shared by several creatures |
 | `public/monsters/creatures/<kind>/` | Generated `model.bin`, `model_a/_n/_m/_e.webp` |
 | `public/monsters/portraits/<kind>.webp` | Generated bestiary portrait |
-| `src/monsters/creatures/<kind>.ts` | Runtime entry. Its presence switches the game to the new model |
-
-Do not edit `src/monsters/roster.ts`, `system.ts`, `monster.ts`, `anim.ts`, `model.ts`, `material.ts`, `clips.ts`, `looks.ts`, `creatures.ts`, `dev/monsters/CREDITS.md`, `dev/monsters/NOTES.md` or the shared tools. Leave the old assets in `public/monsters/models/` and `clips/` alone; they are removed at assembly. If a shared helper needs a change, copy it into your own file. Report any extra licensed source in your handoff.
+| `src/monsters/creatures/<kind>.ts` | Runtime entry. Every roster kind needs one |
 
 ## Setup and commands
 
@@ -65,7 +63,7 @@ def shade(sf): ...              # optional; defaults to the style shader
 - Set `s.bone` (or pass `bone=`) before each primitive. Skin weights come from that assignment. `make.py` warns about bones missing from the rig and about sculpts clipped by the grid.
 - Call `s.base()` after the core body and before `plate`, `band`, `wrap`, `arc` or `drape`.
 - Separate parts (`s.horn`, `s.sweep`, `s.blade`, `s.shard`, `s.ball`) are rigid. `s.sheet(A, B, mat, skin=[bones])` makes a skinned membrane for wings and fins. A custom shader can start from `r = S.shade(sf, kind)` and adjust `r['alb']`, `r['rough']`, `r['metal']`, `r['h']`, `r['emi']`.
-- The `hound()` and `stalker()` functions in each `styles/<style>.py` are worked examples. Reference renders are `media/monster-options/option-1..4.png` in the Project store.
+- The `hound()` and `stalker()` functions in each `styles/<style>.py` are worked examples.
 
 | Style | Body materials | Part shaders | Helpers | `s.opt` knobs |
 |---|---|---|---|---|
