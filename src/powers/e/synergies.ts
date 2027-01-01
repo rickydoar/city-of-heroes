@@ -28,21 +28,21 @@ const voidMaw = syn({
   icon: '<circle cx="12" cy="12" r="3"/><path d="M12 3a9 9 0 0 1 9 9M12 21a9 9 0 0 1-9-9M12 6.5a5.5 5.5 0 0 0-5.5 5.5M12 17.5a5.5 5.5 0 0 0 5.5-5.5"/>',
   cast: (k) => {
     k.pl.faceAim(); k.anim('castForward', 0.8);
-    const g = k.aimGround(45), c = g.clone().setY(g.y + 5), r = 16 * k.sc(0.5), dur = 4;
+    const g = k.aimGround(45), c = g.clone().setY(g.y + 6), r = 16 * k.sc(0.5), dur = 4;
     const o = k.own(() => F.orb(k.fx, c, 0.3, VOID, 1, { trail: false, disc: true, light: true }));
     F.decal(k.fx, D.ink, g, r * 0.8, VOID, dur + 2);
     F.sfx(k.fx, 'shadow.blast', c, 1, 0.5);
     k.fx.debris(g, 40, 3, 0.25, g.y, c);
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; F.tendril(k.fx, g.clone().add(v3(Math.cos(a) * 8, 0, Math.sin(a) * 8)), 10, 0.6, VOID, dur, { toward: c, delay: i * 0.08 }); }
-    const props = k.props(g, r, 6000).slice(0, 8); props.forEach((p) => k.hold(p));
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * 6.283 + rnd(-0.4, 0.4), d = rnd(6, 10); F.tendril(k.fx, g.clone().add(v3(Math.cos(a) * d, 0, Math.sin(a) * d)), 10, rnd(0.3, 0.5), VOID, dur, { toward: c.clone().add(v3(Math.cos(a) * 2, -1, Math.sin(a) * 2)), delay: rnd(0, 0.6) }); }
+    const props = k.props(g, r, 6000, true).slice(0, 8); props.forEach((p) => k.hold(p));
     const caught = new Set<Entity>();
     let acc = 0;
     k.loop(dur, (t, dt) => {
-      o.setScale(0.3 + 1.9 * easeOut(t / 0.8) * (t > dur - 0.3 ? (dur - t) / 0.3 : 1));
+      o.setScale(0.3 + 2.6 * easeOut(t / 0.8) * (t > dur - 0.3 ? (dur - t) / 0.3 : 1));
       F.chargeTick(k.fx, c, VOID, 1, 9);
       const spin = (p: Vec3, i: number) => { const a = t * 2.5 + i * 1.3, rr = Math.max(2.5, 7 - t * 1.5); p.lerp(v3(c.x + Math.cos(a) * rr, c.y - 1 + Math.sin(i * 2 + t) * 1.5, c.z + Math.sin(a) * rr), Math.min(1, dt * 3)); };
-      let i = 0; for (const e of caught) spin(e.position, i++);
-      props.forEach((p, j) => spin(p.position, j + 20));
+      let i = 0; for (const e of caught) { spin(e.position, i++); k.place(e); }
+      props.forEach((p, j) => { spin(p.position, j + 20); k.place(p); });
       if ((acc += dt) > 0.4) {
         acc = 0;
         for (const e of k.foes(g, r)) {
@@ -72,23 +72,24 @@ const nightfall = syn({
     if (B.distanceTo(A) < 10) B.copy(k.ground(A.clone().addScaledVector(k.fwd(), 25)));
     const dir = flat(B.clone().sub(A)), side = v3(-dir.z, 0, dir.x), T = 2.6;
     k.buff('invulnerable', T + 0.3); k.anim('fly', T, true);
-    F.smoke(k.fx, k.chest(), 14, 1.5, SHADOW, 6); F.sfx(k.fx, 'whoosh', A, 1, 0.6);
+    F.smoke(k.fx, k.chest(), 14, 1.5, SHADOW, 6); F.sfx(k.fx, 'whoosh.large', A, 1, 0.7);
     const path = (u: number) => { const p = A.clone().lerp(B, u < 0.8 ? (u / 0.8) * 0.85 : 0.85 + ((u - 0.8) / 0.2) * 0.15); p.y += u < 0.8 ? 16 * easeOut(u / 0.3) : 16 * (1 - Math.pow((u - 0.8) / 0.2, 2)); return p; };
     const tr = k.fx.trail({ style: R.smoke, c: SHADOW.ink, c2: SHADOW.mid, w: 2.5 }, 1.2);
     let last = 0;
-    k.ctx.render.fx.speedLines(0.6); k.on(() => k.ctx.render.fx.speedLines(0));
+    k.ctx.render.fx.speedLines(0.25); k.on(() => k.ctx.render.fx.speedLines(0));
     k.dash((t) => path(Math.min(1, t / T)).sub(k.pos).multiplyScalar(12), T, (t) => {
       const c = k.chest(); tr.push(c, k.fx.time);
       const flap = Math.sin(t * 9) * 1.5;
-      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
-        const tip = c.clone().addScaledVector(side, s * (6 - i)).addScaledVector(dir, -1 - i * 1.6).setY(c.y + flap + 1 - i * 0.4);
-        const mid = c.clone().lerp(tip, 0.5).setY(c.y + 1.5 + flap * 0.5);
-        const pts = new THREE.QuadraticBezierCurve3(c, mid, tip).getPoints(10);
-        k.fx.ribbon(pts, { style: R.smoke, c: SHADOW.ink, c2: SHADOW.mid, w: (u) => 1.1 * (1 - u * 0.7), seed: i + s });
+      for (const s of [-1, 1]) for (let i = 0; i < 5; i++) {
+        const tip = c.clone().addScaledVector(side, s * (9 - i * 1.3)).addScaledVector(dir, -1.5 - i * 1.4).setY(c.y + flap * 1.5 + 1.5 - i * 0.6);
+        const mid = c.clone().lerp(tip, 0.45).addScaledVector(dir, 1.5).setY(c.y + 3 + flap);
+        const pts = new THREE.QuadraticBezierCurve3(c, mid, tip).getPoints(12);
+        k.fx.ribbon(pts, { style: R.smoke, c: SHADOW.ink, c2: SHADOW.mid, w: (u) => 1.8 * (1 - u * 0.6), seed: i + s, scale: 2, scroll: 3 });
+        if (i === 0) k.fx.emit({ p: tip, v: dir.clone().multiplyScalar(-4), kind: P.wisp, c: SHADOW.ink, c2: SHADOW.deep, size: 1.2, size1: 2.5, life: 0.9, a: 0.7 });
       }
       if (t - last > 0.25 && t < T * 0.8) {
         last = t; const g = k.ground(k.pos);
-        F.cloud(k.fx, g.clone().setY(g.y + 2), v3(8, 4, 8), SHADOW, 5, { density: 0.8 });
+        F.cloud(k.fx, g.clone().setY(g.y + 1.5), v3(7, 3, 7), SHADOW, 4, { density: 0.4 });
         F.decal(k.fx, D.ink, g, 7, SHADOW, 6);
         F.beam(k.fx, c, g, 0.8, SHADOW, 0.5, 0.4);
         k.zone(g, 7, 4, 0.5, (fs) => fs.forEach((e) => k.hit(e, 6, { tags: ['aoe', 'dot'], status: ['blind', 1.5], id: 'syn.nightfall' })));
@@ -113,8 +114,8 @@ const frozenNight = syn({
     k.anim('castGround', 1);
     const g = k.ground(k.pos), r = 20 * k.sc(0.4), frozen: Entity[] = [];
     F.decal(k.fx, D.frost, g, r * 1.1, FROST, 8);
-    F.cloud(k.fx, g.clone().setY(g.y + 1), v3(r, 3.5, r), FROST, 4, { density: 0.7, albedo: col(0x30363e), swirl: 0.4 });
-    k.ctx.render.fx.tint(0x7090b0, 0.2, 3); F.sfx(k.fx, 'ice.shatter', g, 1, 0.6);
+    F.cloud(k.fx, g.clone().setY(g.y + 1), v3(r * 0.8, 2.5, r * 0.8), FROST, 4, { density: 0.3, albedo: col(0x1c2026), swirl: 0.4 });
+    F.sfx(k.fx, 'ice.freeze', g, 1, 0.7);
     k.fx.burst({ p: g.clone().setY(g.y + 1), n: 50, kind: P.smoke, c: col(0x8090a0), c2: F.NONE, flat: true, speed: [r, r * 2], size: 2, grow: 2.5, life: [1.5, 2.5], drag: 2, a: 0.35 });
     for (let i = 0; i < 14; i++) { const a = rnd(0, 6.28), d = rnd(4, r); F.spikes(k.fx, k.ground(g.clone().add(v3(Math.cos(a) * d, 0, Math.sin(a) * d))), rnd(1, 2.2), FROST, 3.5, d / 30); }
     k.loop(0.8, (t) => {
@@ -152,8 +153,7 @@ const eclipse = syn({
   cast: (k) => {
     k.pl.faceAim(); k.anim('castUp', 1.5);
     const g = k.aimGround(50), c = g.clone().setY(g.y + 26), r = 24 * k.sc(0.4), dur = 5;
-    const fx = k.ctx.render.fx; fx.desaturate(0.7, dur); fx.tint(0x201830, 0.35, dur);
-    k.ctx.events.emitAny('powers-e:darken', { amount: 0.7, duration: dur });
+    const fx = k.ctx.render.fx; fx.desaturate(0.35, dur); k.darken(dur, 1);
     F.sfx(k.fx, 'charge', c, 1, 0.4);
     k.own(() => k.fx.shell('flare', { p: c, c: DUSK.mid, c2: DRAIN.mid, s: 4, dur: dur + 0.2, params: [2, 0, 0, 0], fadeIn: 0.1, fadeOut: 0.03,
       update: (m, t, _d, age) => { m.scale.setScalar(4 + 14 * easeOut(age / 1.2)); m.u.uP.value.y = clamp01((t - 0.8) * 5) * 2; } }));
@@ -163,8 +163,9 @@ const eclipse = syn({
     k.after(1, () => k.every(dur - 1.2, 0.22, (i) => {
       const fs = k.foes(g, r), e = fs.length ? fs[i % fs.length] : null;
       const p = e ? center(e) : g.clone().add(v3(rnd(-r, r) * 0.7, 0, rnd(-r, r) * 0.7));
-      F.beam(k.fx, c.clone().add(randDir().setY(0).multiplyScalar(6)), p, 0.7, DUSK, 0.6, 0.35);
-      F.explosion(k.fx, p, 3.5, DUSK, 0.3, { quiet: i % 3 !== 0 });
+      const an = rnd(3.4, 6.0), rt = v3().crossVectors(c.clone().sub(k.ctx.camera.position).normalize(), v3(0, 1, 0)).normalize();
+      F.beam(k.fx, c.clone().addScaledVector(rt, Math.cos(an) * 7.6).add(v3(0, Math.sin(an) * 7.6, 0)), p, 0.7, DUSK, 0.6, 0.35);
+      F.explosion(k.fx, p, 3.5, DUSK, 0.3, { quiet: i % 3 !== 0, minor: i % 3 !== 0 });
       k.aoe(p, 4.5, 22, { kb: 6, up: 6, dest: 25, tags: ULT, id: 'syn.eclipse', type: i % 2 ? 'shadow' : 'energy' });
     }));
     k.after(dur, () => {
@@ -193,13 +194,13 @@ const lightLance = syn({
     F.sfx(k.fx, 'energy.blast', A, 1, 1.4);
     k.pl.avatar.setVisible(false); k.on(() => k.pl.avatar.setVisible(true));
     F.beam(k.fx, a, b, 1.4, ENERGY, 1, 0.9);
-    for (let d = 0; d < L; d += 6) { const p = a.clone().lerp(b, d / L); F.distort(k.fx, p, 6, 0, 1, 0.5); F.decal(k.fx, D.scorch, p, 3, ENERGY, 8); }
+    for (let d = 0; d < L; d += 6) { const p = a.clone().lerp(b, d / L); if (d % 18 === 0) F.distort(k.fx, p, 6, 0, 1, 0.5); F.decal(k.fx, D.scorch, p, 3, ENERGY, 8); }
     for (const e of victims) k.hit(e, 30, { tags: ULT, status: ['stun', 1.5], id: 'syn.lightspeedLance' });
     k.after(0.12, () => { k.blink(B); k.pl.avatar.setVisible(true); k.anim('land', 0.5); F.impact(k.fx, k.chest(), ENERGY, 1); });
     const n = Math.ceil(L / 7);
     for (let i = 0; i <= n; i++) k.after(0.6 + i * 0.05, () => {
       const p = a.clone().lerp(b, i / n);
-      F.explosion(k.fx, p, 5, ENERGY, 0.4, { quiet: i % 3 !== 0, ground: true });
+      F.explosion(k.fx, p, 4.5, ENERGY, 0.2, { quiet: i % 3 !== 0, ground: true, minor: i % 3 !== 0 });
       k.aoe(p, 6, 28, { kb: 18, up: 14, dest: 45, tags: ULT, id: 'syn.lightspeedLance' });
     });
   },

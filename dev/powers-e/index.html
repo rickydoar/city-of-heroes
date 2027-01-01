@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>Powers E harness</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: #e8e8ea; font: 12px/1.35 system-ui, sans-serif; user-select: none; }
+  #app, #app canvas { position: fixed; inset: 0; display: block; }
+  body.nohud #hud { display: none; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #fff; box-shadow: 0 0 2px #000; pointer-events: none; }
+  #bottom { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 4px; align-items: center; }
+  .bar { width: 100%; height: 6px; background: #0008; border-radius: 3px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; }
+  #hp { background: #c8463c; } #en { background: #4a90d9; }
+  #hotbar { display: flex; gap: 4px; }
+  .slot { position: relative; width: 46px; height: 46px; background: #15171ccc; border: 1px solid #ffffff30; border-radius: 6px; display: grid; place-items: center; overflow: hidden; cursor: pointer; }
+  .slot svg, .slot img { width: 24px; height: 24px; }
+  .slot.off { opacity: .45; } .slot.on { border-color: #ffd36a; box-shadow: 0 0 8px #ffd36a88; }
+  .slot b { position: absolute; left: 3px; top: 1px; font-size: 9px; opacity: .7; font-weight: 600; }
+  .slot .cd { position: absolute; inset: 0; background: #000a; display: grid; place-items: center; font-weight: 700; transform-origin: bottom; }
+  #panel { position: fixed; top: 10px; right: 10px; width: 270px; max-height: calc(100% - 20px); overflow: auto; background: #121418d9; border: 1px solid #ffffff22; border-radius: 8px; padding: 10px; box-sizing: border-box; backdrop-filter: blur(6px); }
+  #panel.closed .body { display: none; }
+  #panel h3 { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; opacity: .7; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; align-items: center; }
+  button, select, input[type=number] { background: #2a2d35; color: inherit; border: 1px solid #ffffff26; border-radius: 4px; padding: 3px 7px; font: inherit; cursor: pointer; }
+  button.sel { background: #5b6cff; border-color: #8a96ff; }
+  input[type=number] { width: 48px; }
+  label.t { display: flex; gap: 6px; align-items: flex-start; padding: 1px 0; cursor: pointer; }
+  label.t input { margin: 2px 0 0; }
+  label.t small { opacity: .5; margin-left: auto; }
+  #info { position: fixed; left: 10px; top: 10px; text-shadow: 0 1px 2px #000; pointer-events: none; white-space: pre; }
+  #err { position: fixed; left: 10px; bottom: 90px; max-width: 50%; color: #ff8a80; text-shadow: 0 1px 2px #000; white-space: pre-wrap; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="hud">
+  <div id="cross"></div>
+  <div id="info"></div>
+  <div id="err"></div>
+  <div id="bottom"><div class="bar"><i id="hp"></i></div><div class="bar"><i id="en"></i></div><div id="hotbar"></div></div>
+  <div id="panel"></div>
+</div>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

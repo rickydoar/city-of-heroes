@@ -1,5 +1,5 @@
 import type { Entity, GameContext, PowerDef, Prop, Vec3 } from '@/contracts';
-import { ability, branch, center, flat, isBig, makeK, svg, tree, type K } from './kit';
+import { ability, branch, center, flat, isBig, makeK, stage, svg, tree, type K } from './kit';
 import { getVfx, P, R, D, v3, UP, rnd, clamp01, easeOut, randDir, type Vfx } from './vfx/core';
 import * as F from './vfx/fx';
 import { ENERGY as E, SOLAR } from './vfx/fx';
@@ -14,8 +14,8 @@ const hands = (k: K) => k.muzzle();
 const mult = (k: K) => ((S(k).over ?? 0) > k.now ? 1.4 : 1);
 const pal = (k: K) => ((S(k).over ?? 0) > k.now ? SOLAR : E);
 
-function boom(k: K, p: Vec3, r: number, dmg: number, o: { kb?: number; up?: number; dest?: number; id?: string; tags?: string[]; stun?: number } = {}) {
-  F.explosion(k.fx, p, r, pal(k), k.m);
+function boom(k: K, p: Vec3, r: number, dmg: number, o: { kb?: number; up?: number; dest?: number; id?: string; tags?: string[]; stun?: number; minor?: boolean } = {}) {
+  F.explosion(k.fx, p, r, pal(k), k.m, { minor: o.minor, quiet: o.minor });
   const hit = k.aoe(p, r, dmg * mult(k), { kb: o.kb ?? 8, up: o.up ?? 4, dest: o.dest ?? Math.min(100, r * 3 * k.sc(1)), id: o.id, tags: o.tags ?? ['aoe'], status: o.stun ? ['stun', o.stun] : undefined });
   k.shove(p, r, 6 + r);
   return hit;
@@ -63,7 +63,7 @@ function overcharge(k: K, dur: number) {
   const s = S(k); s.charge = 0; s.over = k.now + dur; k.proc('capacitor');
   k.buff('empower', dur, 0.2); k.buff('haste', dur, 0.25);
   F.explosion(k.fx, k.chest(), 3, SOLAR, k.m, { ground: false });
-  F.sfx(k.fx, 'energy.charge', k.pos, 1, 0.8);
+  F.sfx(k.fx, 'energy.shield', k.pos, 1, 0.8);
   k.pl.avatar.flash(SOLAR.hex, 1);
   k.every(dur, 0.08, () => { F.auraTick(k.fx, k.pos, SOLAR, 1); if (Math.random() < 0.3) F.arc(k.fx, k.chest(), k.chest().add(randDir().multiplyScalar(1.3)), SOLAR, 0.06, 0.12); });
 }
@@ -102,7 +102,7 @@ const boltAb = ability({
 const blastAb = ability({
   id: 'energy.blast', name: 'Power Blast', kind: 'charge', description: 'Hold to compress energy between your hands, then release a heavy blast that hurls enemies away. A full charge stuns.',
   powerId: 'energy', icon: svg('<circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'),
-  cooldown: 5, energy: 15, range: 90, preferredSlot: 'secondary',
+  cooldown: 5, energy: 15, range: 90, preferredSlot: 'secondary', maxCharge: 1.4, maxDuration: 6,
   cast: (k) => {
     k.pl.faceAim(); k.anim('castForward', 2, true);
     const o = k.own(() => F.orb(k.fx, hands(k), 0.2, pal(k), k.m, { trail: false, light: true }));
@@ -141,10 +141,10 @@ function fireBlast(k: K, c: number) {
     const wh = k.ctx.world.raycast(from, a.dir, 120);
     // bores through the first surfaces it meets
     const to = wh && k.m < 0.5 ? wh.point.clone().addScaledVector(a.dir, 6) : far;
-    F.beam(k.fx, from, to, 1.1 * k.sc(0.8), pal(k), 1, 0.8);
+    F.beam(k.fx, from, to, 0.8 * k.sc(0.6), pal(k), 1, 0.8);
     for (const e of k.inLine(from, to, 2.5)) k.hit(e, dmg * 1.3 * mult(k), { kb: a.dir.clone().multiplyScalar(30), up: 8, id: 'energy.blast', tags: ['projectile'] });
     const L = from.distanceTo(to);
-    for (let d = 8; d < L; d += 10) { const q = from.clone().addScaledVector(a.dir, d); k.wreck(q, 4, 45, a.dir); F.distort(k.fx, q, 5, 0, 1, 0.5); }
+    for (let d = 8; d < L; d += 10) { const q = from.clone().addScaledVector(a.dir, d); k.wreck(q, 4, 45, a.dir); }
     F.feel(k.fx, from, 0.7, E, true);
     det(a.p);
     return;
@@ -169,7 +169,7 @@ function stopTorrent(k: K) {
 const torrentAb = ability({
   id: 'energy.torrent', name: 'Energy Torrent', kind: 'hold', description: 'Hold to pour a continuous beam of energy from both hands, pushing back everything in its path.',
   powerId: 'energy', icon: svg('<path d="M3 9h13M3 15h13M3 12h18M17 7l4 5-4 5"/>'),
-  cooldown: 8, energy: 20, range: 70, preferredSlot: 'slot1',
+  cooldown: 8, energy: 20, energyPerSecond: 5, maxDuration: 5, range: 70, preferredSlot: 'slot1',
   cast: (k) => {
     k.pl.faceAim(); k.anim('beam', 4, true);
     const t: Torrent = { end: k.aim(70).p, acc: 0.2, t: 0, stop: () => {}, done: false, snd: k.ctx.audio?.play('beam.loop', { at: k.pos, loop: true, volume: 0.8 }) ?? null };
@@ -189,14 +189,15 @@ const torrentAb = ability({
     const t = S(k).torrent; if (!t) return;
     t.t = held;
     const max = k.has('ramp') ? 5 : 3.5;
-    if (held > max || (held > 1 && !k.pl.spendEnergy(6 * dt))) { stopTorrent(k); return; }
+    if (held > max) { stopTorrent(k); k.ctx.events.emitAny('ability:end', { abilityId: 'energy.torrent' }); return; }
     k.pl.faceAim();
     const a = k.aim(70), from = hands(k), dir = a.p.clone().sub(from).normalize();
     const cut = k.has('cutting');
     const wh = k.ctx.world.raycast(from, dir, 70);
     let len = wh ? wh.dist : 70;
-    if (!cut && a.e) len = Math.min(len, from.distanceTo(a.p));
+    if (a.e) len = Math.min(len, from.distanceTo(a.p) + (cut ? 14 : 0));
     t.end.lerp(from.clone().addScaledVector(dir, len), Math.min(1, dt * 18));
+    t.end.y = Math.max(t.end.y, F.floorAt(k.fx, t.end) + 0.3);
     t.L?.position.copy(t.end).addScaledVector(dir, -1);
     F.sparks(k.fx, t.end, 3, 14, pal(k), dir.clone().negate());
     if (Math.random() < 0.5) k.fx.emit({ p: t.end, v: randDir().multiplyScalar(3), kind: P.plasma, c: pal(k).mid, c2: pal(k).deep, size: 0.8 * k.sc(1), size1: 1.6 * k.sc(1), life: 0.45, drag: 2 });
@@ -251,18 +252,18 @@ const burstAb = ability({
     lob(k, from, target, 1);
     if (k.use('cluster')) for (let i = 0; i < 4; i++) {
       const an = (i / 4) * 6.283 + 0.6;
-      k.after(0.08 * (i + 1), () => lob(k, k.muzzle(-1), k.ground(target.clone().add(v3(Math.cos(an) * 7, 0, Math.sin(an) * 7))), 0.55));
+      k.after(0.25 + 0.15 * i, () => lob(k, k.muzzle(-1), k.ground(target.clone().add(v3(Math.cos(an) * 10, 0, Math.sin(an) * 10))), 0.5));
     }
   },
 });
 function lob(k: K, from: Vec3, to: Vec3, s: number) {
-  const r = 6 * k.sc(0.8) * s, A = from.clone(), T = 0.35 + A.distanceTo(to) / 60, h = 2 + A.distanceTo(to) * 0.12;
+  const r = 5 * k.sc(0.6) * s, A = from.clone(), T = 0.35 + A.distanceTo(to) / 60, h = 2 + A.distanceTo(to) * 0.12;
   const o = k.own(() => F.orb(k.fx, A, 0.5 * s * k.sc(0.6), pal(k), k.m, { light: s === 1 }));
   F.sfx(k.fx, 'energy.cast', A, 0.8, 0.7);
   k.loop(T, (t) => { const u = Math.min(1, t / T); o.pos.lerpVectors(A, to, u); o.pos.y += Math.sin(u * Math.PI) * h; }, (ab) => {
     o.kill(); if (ab) return;
-    const hit = boom(k, to.clone().setY(to.y + 0.5), r, 34 * s, { kb: 14, up: 9, id: 'energy.burst', dest: 25 * s * k.sc(1.2) });
-    if (k.use('flashbang')) { for (const e of hit) k.status(e, 'blind', 3); F.flare(k.fx, to.clone().setY(to.y + 2), r * 3, E, 0.5); }
+    const hit = boom(k, to.clone().setY(to.y + 0.5), r, 34 * s, { kb: 14, up: 9, id: 'energy.burst', dest: 25 * s * k.sc(1.2), minor: s < 1 });
+    if (k.use('flashbang')) { for (const e of hit) k.status(e, 'blind', 3); if (s === 1) F.flare(k.fx, to.clone().setY(to.y + 2), r, E, 0.25); }
     k.ctx.destruction.debris(to, 'concrete', 12 * s, 12);
     if (s === 1 && k.use('shrapnel')) for (let i = 0; i < 6; i++) {
       // chunks of street blown out of the crater
@@ -276,18 +277,18 @@ function lob(k: K, from: Vec3, to: Vec3, s: number) {
 // ---------- Nova ----------
 function novaFx(f: Vfx, c: Vec3, r: number, m: number, pl = E) {
   const g = v3(c.x, F.floorAt(f, c), c.z);
-  F.explosion(f, c, r * 0.6, pl, 1, { ground: true });
+  F.explosion(f, g.clone().setY(g.y + r * 0.2), r * 0.45, pl, 1, { ground: true });
   F.light(f, g.clone().setY(g.y + 6), pl, 5, 2.5);
   F.flare(f, c, r, pl, 0.6, 1.2);
   F.decal(f, D.scorch, g, r * 0.8, pl, 14);
   // rolling secondary fireballs racing outward along the ground
-  for (let i = 0; i < 10; i++) { const an = i * 2.4, d = r * (0.35 + 0.05 * i); f.after(0.08 + i * 0.05, () => { const q = g.clone().add(v3(Math.cos(an) * d, 1.5, Math.sin(an) * d)); f.burst({ p: q, n: 6, kind: P.plasma, c: pl.mid, c2: pl.deep, speed: [3, 10], up: 4, size: [3.5, 6], grow: 1.8, life: [0.8, 1.4], drag: 2.5, radius: 1.5 }); F.soot(f, q, 2, 6); }); }
-  for (let i = 0; i < 6; i++) f.burst({ p: g.clone().setY(g.y + 3 + i * r * 0.12), n: 7, kind: P.plasma, c: pl.mid, c2: pl.deep, speed: [4, 12], up: 8, size: [r * 0.15, r * 0.28], grow: 1.6, life: [1.2, 2], drag: 2, radius: 3, delay: i * 0.07 });
+  for (let i = 0; i < 10; i++) { const an = i * 2.4, d = r * (0.35 + 0.05 * i); f.after(0.08 + i * 0.05, () => { const q = g.clone().add(v3(Math.cos(an) * d, 1.5, Math.sin(an) * d)); f.emit({ p: q.setY(q.y + 2), v: v3(0, 3, 0), kind: P.blast, c: pl.mid, c2: pl.deep, size: 4, size1: 7, life: rnd(1.8, 2.6), drag: 1 }); }); }
+  for (let i = 0; i < 5; i++) f.emit({ p: g.clone().add(v3(rnd(-3, 3), 6 + i * r * 0.16, rnd(-3, 3))), v: v3(0, 5, 0), kind: P.blast, c: pl.mid, c2: pl.deep, size: r * (0.3 + i * 0.03), size1: r * (0.45 + i * 0.05), life: 3 + i * 0.3, drag: 1, delay: 0.1 + i * 0.12 });
   const n = f.n(36);
   for (let i = 0; i < n; i++) {
     const an = (i / n) * 6.283, d = v3(Math.cos(an), 0, Math.sin(an));
     f.emit({ p: g.clone().addScaledVector(d, 2).setY(g.y + 1), v: d.clone().multiplyScalar(r * 1.8).setY(1.5), kind: P.smoke, c: F.DUST, c2: F.NONE, size: r * 0.08, size1: r * 0.22, life: rnd(2.5, 4), drag: 2.2, a: 0.4, delay: 0.2 });
-    if (i % 2) f.emit({ p: c, v: d.clone().multiplyScalar(r * 2.5).setY(rnd(0, 4)), kind: P.plasma, c: pl.mid, c2: pl.deep, size: r * 0.1, size1: r * 0.22, life: rnd(0.7, 1.2), drag: 2.5 });
+    if (i % 2) f.emit({ p: g.clone().setY(g.y + 1.5), v: d.clone().multiplyScalar(r * 2.2).setY(rnd(0, 3)), kind: P.plasma, c: pl.mid, c2: pl.deep, size: r * 0.07, size1: r * 0.15, life: rnd(0.7, 1.2), drag: 2.5, a: 0.7 });
   }
   f.debris(g, 40 + m * 30, 20, 0.28);
   F.light(f, c, pl, 6, 2);
@@ -319,7 +320,7 @@ const novaAb = ability({
       k.anim('roar', 1);
       novaFx(k.fx, c, r, k.m, pal(k));
       F.feel(k.fx, c, 1, E, true); k.ctx.render.fx.slowMo(0.35, 0.5);
-      F.sfx(k.fx, 'explosion.large', c, 1, 0.6);
+      F.sfx(k.fx, 'energy.ultimate', c, 1, 0.8); F.sfx(k.fx, 'explosion.huge', c, 1, 0.8);
       k.aoe(g, r, 150 * mult(k), { kb: 35, up: 16, dest: 70 + 30 * k.m, falloff: 0.4, id: 'energy.nova', tags: ['aoe', 'ultimate'], status: ['stun', 2.5] });
       k.shove(g, r * 1.3, 30, 16);
       k.ctx.city?.alarm(g, r * 4);
@@ -327,7 +328,7 @@ const novaAb = ability({
         for (let i = 1; i <= 3; i++) k.after(i * 0.45, () => {
           const rr = r * (1 + i * 0.35);
           F.distort(k.fx, c, rr * 0.7, 0, 1.2, 0.8); F.dust(k.fx, g, 20, rr * 0.7);
-          for (let j = 0; j < 6; j++) { const an = j * 1.047 + i; F.explosion(k.fx, g.clone().add(v3(Math.cos(an) * rr * 0.8, 1, Math.sin(an) * rr * 0.8)), 5, SOLAR, 0.5, { quiet: true }); }
+          for (let j = 0; j < 5; j++) { const an = j * 1.2566 + i; F.explosion(k.fx, g.clone().add(v3(Math.cos(an) * rr * 0.6, 1, Math.sin(an) * rr * 0.6)), 5, SOLAR, 0.3, { quiet: true, minor: true }); }
           F.feel(k.fx, g, 0.7, SOLAR); F.sfx(k.fx, 'explosion.large', g, 0.8, 0.8);
           k.aoe(g, rr, 50, { kb: 25, up: 12, dest: 90, id: 'energy.nova', tags: ['aoe', 'ultimate'] });
         });
@@ -391,7 +392,7 @@ const T = tree([
        k.proc('quake'); let last = -9;
        k.wave(k.ground(k.pos), flat(e.dir), 28, 16 * k.sc(0.8), 2.2, (f) => k.hit(f, 16, { kb: 4, up: 13 }), (p, d) => {
          if (d - last < 3) return; last = d;
-         F.explosion(k.fx, p.clone().setY(p.y + 0.3), 1.8 * k.sc(0.6), pal(k), 0, { quiet: true, ground: true });
+         F.explosion(k.fx, p.clone().setY(p.y + 0.3), 1.8 * k.sc(0.6), pal(k), 0, { quiet: true, ground: true, minor: true });
          k.fx.debris(p, 4, 9, 0.2); k.wreck(p, 2.5, 12 * k.sc(1));
        }, { ground: true });
        F.sfx(k.fx, 'explosion.small', k.pos, 0.8, 0.8);
@@ -425,7 +426,7 @@ const T = tree([
        });
      }]],
     [['torrentN', 'Energy Torrent', 'Unlocks Energy Torrent: hold to fire a continuous beam from both hands.', (k) => k.proc('torrentN'), { grants: 'energy.torrent' }],
-     ['meteor', 'Comet Landing', 'Landing from a height releases a blast around you. Your air attack drives you down in a dive.', (k) => {
+     ['meteor', 'Comet Landing', 'Landing from a height releases a blast around you, and falls no longer hurt. Air attacks drive you down into a heavier blast.', (k) => {
        k.pl.locomotion.noFallDamage = true;
        k.on(k.ctx.events.on('player:landed', (ev) => {
          if (ev.speed < 14 && !S(k).diving) return;
@@ -433,7 +434,15 @@ const T = tree([
          const p = clamp01(ev.speed / 40);
          boom(k, k.ground(ev.point).setY(ev.point.y + 0.3), (4 + p * 5) * k.sc(0.5), 12 + p * 25, { kb: 14, up: 8 });
        }));
-       k.onMove(['airAttack'], () => { S(k).diving = true; k.proc('meteor'); k.dash(flat(k.fwd()).multiplyScalar(10).setY(-40), 0.5, () => F.auraTick(k.fx, k.pos, E, 1)); });
+       k.onMove(['airAttack'], () => {
+         k.proc('meteor');
+         if (k.pl.onGround || k.pos.y - F.floorAt(k.fx, k.pos) < 1) { boom(k, k.ground(k.pos).setY(k.pos.y + 0.3), 7 * k.sc(0.5), 28, { kb: 16, up: 9 }); return; }
+         S(k).diving = true;
+         const stop = k.dash(flat(k.fwd()).multiplyScalar(10).setY(-40), 1.2, () => {
+           F.auraTick(k.fx, k.pos, E, 1);
+           if (k.pos.y - F.floorAt(k.fx, k.pos) < 0.3) { stop(); k.ctx.events.emit('player:landed', { speed: 40, point: k.pos.clone() }); }
+         }, () => { S(k).diving = false; });
+       });
      }]],
     [['cutting', 'Cutting Beam', 'Energy Torrent passes through all enemies in its path and carves through walls.'],
      ['skate', 'Jet Sprint', 'While sprinting you ride jets of energy from your hands, moving much faster and ramming through enemies.', (k) => {
@@ -478,16 +487,29 @@ const T = tree([
     [['novaN', 'Nova', 'Unlocks Nova: gather all your energy and release it in a blast that levels the block around you.', (k) => k.proc('novaN'), { grants: 'energy.nova' }]],
     [['supernova', 'Supernova', 'Nova lifts you into the air, sends out three widening shockwaves and leaves you overcharged.', null, { capstone: true }]],
   ]),
-]);
+], {
+  'energy.bolt': 'twin split ricochet focused barrage',
+  'energy.blast': 'bunker compression railgun recoilJump',
+  'energy.burst': 'cluster shrapnel flashbang',
+  'energy.torrent': 'cutting refract thrust molten ramp vent',
+  'energy.nova': 'supernova',
+  melee: 'repulse crescent uppercut quake',
+  throw: 'charged heave',
+  jump: 'thrustJump meteor',
+  dodge: 'recoil',
+  sprint: 'skate',
+  defense: 'feedback aegis lastStand',
+  passive: 'juggle overload siphonKill capacitor',
+});
 
 function preview(ctx: GameContext, at: Vec3) {
-  const f = getVfx(ctx), o = at.clone();
-  const src = o.clone().add(v3(-3, 1.4, 0)), dst = o.clone().add(v3(3, 0.6, 0));
+  const f = getVfx(ctx), o = stage(ctx, at);
+  const src = o(-4, 1.6, 0), dst = o(3, 0.6, -0.5);
   f.freeRun++;
   let shots: F.OrbHandle[] = [];
   const cycle = () => {
     for (let i = 0; i < 4; i++) f.after(i * 0.3, () => {
-      const a = src.clone().add(v3(0, 0, i % 2 ? 0.3 : -0.3)), b = dst.clone().add(v3(0, 0.8, rnd(-0.5, 0.5)));
+      const a = o(-4, 1.6, i % 2 ? 0.3 : -0.3), b = dst.clone().add(v3(0, 0.8, rnd(-0.5, 0.5)));
       const s = F.orb(f, a, 0.25, E, 0.6); shots.push(s); F.flare(f, a, 1.5, E, 0.15);
       f.fx(0.25, (t) => s.pos.lerpVectors(a, b, t), () => { s.kill(); F.impact(f, b, E, 0.7); });
     });
@@ -538,5 +560,6 @@ export const energy: PowerDef = {
     if (k.m > 0.15) k.every(Infinity, 0.25 - k.m * 0.17, () => F.auraTick(k.fx, k.pos, pal(k), k.m));
     T.install(k);
   },
-  preview,
+
+  preview, previewDistance: 15, previewHeight: 2.2,
 };

@@ -1,4 +1,4 @@
-import type { AbilityDef, BaseKitModifier, BaseMove, BaseMoveEvent, DamageInfo, DamageType, Entity, GameContext, HeroAnim, HeroSocket, Player, PowerId, PowerRuntime, Prop, StatusEffect, StatusId, TalentNode, Vec3 } from '@/contracts';
+import type { AbilityDef, BaseKitModifier, BaseMove, BaseMoveEvent, CombatSystem, DamageInfo, DamageType, Entity, GameContext, HeroAnim, HeroSocket, Player, PowerId, PowerRuntime, Prop, StatusEffect, StatusId, TalentNode, Vec3 } from '@/contracts';
 import { getVfx, v3, clamp01, type Vfx } from './vfx/core';
 import { floorAt, orb, type OrbHandle, type Palette } from './vfx/fx';
 
@@ -11,6 +11,8 @@ export const isProp = (x: Prop | Entity): x is Prop => 'launch' in x;
 export const svg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 
 export interface HitOpts { kb?: number | Vec3; up?: number; tags?: string[]; type?: DamageType; id?: string; from?: Vec3; status?: [StatusId, number, number?]; dest?: number; falloff?: number }
+
+const skyHeld = new WeakSet<object>();
 
 /** Per-runtime helper wrapping combat, props, movement and fx with automatic cleanup. */
 export class K {
@@ -127,12 +129,16 @@ export class K {
     const scaled = id === 'burn' || id === 'regen' || id === 'irradiated' || id === 'shield';
     return { id, duration, magnitude: scaled ? this.rt.dmg(magnitude) : magnitude, source: this.pl, powerId: this.pid };
   }
+  private apply(e: Entity, s: StatusEffect) {
+    const c = this.ctx.combat as CombatSystem & { applyStatus?(t: Entity, s: StatusEffect): void };
+    if (c.applyStatus) c.applyStatus(e, s); else e.addStatus(s);
+  }
   status(e: Entity, id: StatusId, dur: number, mag = 1) {
     if (!e.alive) return;
     if (isBig(e) && (id === 'stun' || id === 'fear' || id === 'lift' || id === 'freeze' || id === 'root' || id === 'confuse')) { id = 'slow'; mag = 0.4; dur *= 0.6; }
-    e.addStatus(this.st(id, dur, mag));
+    this.apply(e, this.st(id, dur, mag));
   }
-  buff(id: StatusId, dur: number, mag = 1) { this.pl.addStatus(this.st(id, dur, mag)); }
+  buff(id: StatusId, dur: number, mag = 1) { this.apply(this.pl, this.st(id, dur, mag)); }
   heal(base: number) { this.pl.heal(this.rt.dmg(base)); }
   energy(n: number) { this.pl.energy = Math.min(this.pl.maxEnergy, this.pl.energy + n); }
   hit(e: Entity, base: number, o: HitOpts = {}) {
@@ -164,9 +170,25 @@ export class K {
 
   // ---- hooks
   kit(m: Omit<BaseKitModifier, 'id'> & { id?: string }) { this.on(this.ctx.kit.addModifier({ id: `${this.pid}.${m.id ?? Math.random().toString(36).slice(2)}`, ...m })); }
+  /** React after a base move. 'sprint' handlers repeat every 0.4 s for as long as the sprint lasts. */
   onMove(moves: BaseMove[] | 'melee', fn: (e: BaseMoveEvent) => void) {
     const set = moves === 'melee' ? MELEE : moves;
-    this.kit({ after: (e) => { if (set.includes(e.move)) fn(e); } });
+    let sprinting = false;
+    this.kit({ after: (e) => {
+      if (!set.includes(e.move) || e.cancelled) return;
+      if (e.move !== 'sprint') { fn(e); return; }
+      if (sprinting) return;
+      sprinting = true;
+      // the engine reports a sprint once, when it starts
+      fn(e);
+      let acc = 0;
+      this.loop(Infinity, (_t, dt) => {
+        const p = this.pl as Player & { sprinting?: boolean };
+        const on = p.sprinting ?? (this.ctx.input.down('sprint') && Math.hypot(p.velocity.x, p.velocity.z) > 4);
+        if (!on || !p.alive) return false;
+        if ((acc += dt) >= 0.4) { acc = 0; fn(e); }
+      }, () => { sprinting = false; });
+    } });
   }
   /** React to damage dealt by the player. Tag follow-up damage 'proc' to avoid recursion. */
   onDealt(fn: (e: Entity, i: DamageInfo, dealt: number) => void, anyType = false) {
@@ -186,8 +208,10 @@ export class K {
   amplify(fn: (t: Entity, i: DamageInfo) => DamageInfo | null) { this.on(this.ctx.combat.addModifier((t, i) => (i.source === this.pl && t !== this.pl ? fn(t, i) : i))); }
 
   // ---- holding & props
-  canHold(e: Entity) { return e.alive && !isBig(e) && e.mass < 5000; }
+  canHold(e: Entity) { return e.alive && !isBig(e) && e.mass < 5000 && !e.statuses.has('held'); }
   hold(x: Entity | Prop) { x.setHeld(true, this.pl); this.held.add(x); }
+  /** Move a held body, keeping its model in step. */
+  place(x: Entity | Prop) { if (x.object && x.object.position !== x.position) x.object.position.copy(x.position); }
   release(x: Entity | Prop, v?: Vec3) {
     if (!this.held.delete(x)) return;
     x.setHeld(false);
@@ -197,16 +221,17 @@ export class K {
   carry(e: Entity, dur: number, path: (t: number, out: Vec3) => void, done?: (e: Entity) => void) {
     if (!this.canHold(e) || this.held.has(e)) { this.after(dur * 0.5, () => done?.(e)); return false; }
     this.hold(e); this.status(e, 'held', dur);
-    this.loop(dur, (t) => { if (!e.alive) return false; path(t / dur, e.position); }, (ab) => {
+    this.loop(dur, (t) => { if (!e.alive) return false; path(Math.min(1, t / dur), e.position); this.place(e); }, (ab) => {
       this.release(e); e.removeStatus('held');
       if (!ab) done?.(e);
     });
     return true;
   }
-  props(p: Vec3, r: number, maxMass = 3000) { return (this.ctx.props?.query(p, r, maxMass) ?? []).filter((x) => !x.held); }
+  /** Free props nearby. Anchored ones (lampposts, trees) are included only when `uproot` is set. */
+  props(p: Vec3, r: number, maxMass = 3000, uproot = false) { return (this.ctx.props?.query(p, r, maxMass) ?? []).filter((x) => !x.held && (uproot || !x.anchored)); }
   /** Fling nearby props outward. */
   shove(p: Vec3, r: number, speed: number, max = 6) {
-    for (const x of this.props(p, r, 4000).slice(0, max)) {
+    for (const x of this.props(p, r, 4000, speed >= 25).slice(0, max)) {
       const v = flat(x.position.clone().sub(p)).multiplyScalar(speed); v.y = speed * 0.6; x.launch(v, this.pl);
     }
   }
@@ -258,6 +283,15 @@ export class K {
   }
 
   // ---- shared behaviours
+  /** Dim the sky for a while, then restore whatever weather was there. */
+  darken(dur: number, overcast = 0.8) {
+    const r = this.ctx.render;
+    if (!r?.weather || !r.setWeather || skyHeld.has(this.ctx)) return;
+    const prev = { ...r.weather };
+    skyHeld.add(this.ctx);
+    r.setWeather({ overcast: Math.max(prev.overcast, overcast) }, 1);
+    this.loop(dur, () => {}, () => { skyHeld.delete(this.ctx); r.setWeather(prev.fog || prev.overcast || prev.storm ? prev : {}, 2); });
+  }
   /** Lingering ground zone. */
   zone(c: Vec3, r: number, dur: number, iv: number, tick: (foes: Entity[], i: number) => void, onEnd?: () => void) {
     const at = c.clone();
@@ -360,9 +394,21 @@ export function ability(d: Omit<AbilityDef, 'activate' | 'sustain' | 'release' |
 }
 
 /** Assemble talents into a tree and an installer. Each talent's effect is wrapped so tests can observe it. */
-export function tree(talents: Talent[]) {
+export function tree(talents: Talent[], enhances: Record<string, string> = {}) {
+  const map = new Map<string, string>();
+  for (const [what, ids] of Object.entries(enhances)) for (const id of ids.split(/\s+/)) map.set(id, what);
+  for (const { node } of talents) { const w = map.get(node.id.split('.')[1]); if (w) node.enhances = w; }
   return {
     talents: talents.map((t) => t.node),
     install(k: K) { for (const t of talents) if (t.apply && k.rt.has(t.node.id)) t.apply(k); },
   };
+}
+
+/** Maps preview-local offsets (x across the screen, z toward the viewer) to world space. */
+export function stage(ctx: GameContext, at: Vec3) {
+  const to = ctx.camera ? ctx.camera.position.clone().sub(at).setY(0) : v3(0, 0, 1);
+  if (to.lengthSq() < 1e-4) to.set(0, 0, 1);
+  to.normalize();
+  const right = v3(to.z, 0, -to.x);
+  return (x: number, y: number, z: number) => at.clone().addScaledVector(right, x).addScaledVector(to, z).setY(at.y + y);
 }

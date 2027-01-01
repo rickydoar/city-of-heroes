@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { COMMON, premul } from './glsl';
 
 const HEAD = COMMON + /* glsl */ `
-uniform vec3 uC1; uniform vec3 uC2; uniform float uA; uniform float uT; uniform float uAge; uniform float uSeed; uniform vec4 uP; uniform float uSteps;
+uniform vec3 uC1; uniform vec3 uC2; uniform float uA; uniform float uT; uniform float uAge; uniform float uSeed; uniform vec4 uP;
 `;
 const VARY = /* glsl */ `varying vec3 vP; varying vec3 vN; varying vec3 vV; varying vec2 vUv; varying vec3 vW;`;
 const STD_VS = HEAD + VARY + /* glsl */ `
@@ -14,9 +14,6 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*w;
 }`;
 const LIB = /* glsl */ `
-precision highp sampler3D; uniform sampler3D uN3;
-float fbm3l(vec3 p){ return texture(uN3,p*0.16).r; }
-float fbm3(vec3 p){ return texture(uN3,p*0.16).r*0.68+texture(uN3,p*0.47+0.3).r*0.32; }
 vec4 tri(vec3 p, vec3 n, float s){ vec3 w=abs(n); w*=w; w*=w; w/=w.x+w.y+w.z; return nz(p.yz*s)*w.x+nz(p.zx*s+0.3)*w.y+nz(p.xy*s+0.7)*w.z; }
 vec3 triT(sampler2D t, vec3 p, vec3 n, float s){ vec3 w=abs(n); w*=w; w*=w; w/=w.x+w.y+w.z; return texture2D(t,p.yz*s).rgb*w.x+texture2D(t,p.zx*s).rgb*w.y+texture2D(t,p.xy*s).rgb*w.z; }
 `;
@@ -26,36 +23,7 @@ void main(){
   float fr=1.-abs(dot(N,V));
   vec4 o=vec4(0.);
   ${body}
-  gl_FragColor=o*uA;
-}`;
-
-// Raymarched volume inside a unit sphere, drawn on back faces.
-const VOL_VS = HEAD + VARY + /* glsl */ `
-varying vec3 vRo; varying vec3 vSunL;
-void main(){
-  vUv=uv; vP=position; vN=normal; vV=normal;
-  mat4 inv=inverse(modelMatrix);
-  vRo=(inv*vec4(cameraPosition,1.)).xyz; vSunL=normalize(mat3(inv)*uSun);
-  vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz;
-  gl_Position=projectionMatrix*viewMatrix*w;
-}`;
-const VOL = (dens: string, shade: string) => HEAD + VARY + LIB + /* glsl */ `
-varying vec3 vRo; varying vec3 vSunL;
-${dens}
-void main(){
-  vec3 rd=normalize(vP-vRo);
-  float b=dot(vRo,rd), c=dot(vRo,vRo)-1., h=b*b-c;
-  if(h<0.)discard; h=sqrt(h);
-  float t0=max(-b-h,0.), t1=-b+h;
-  float steps=uSteps; float dt=(t1-t0)/steps;
-  float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
-  float t=t0+dt*j; vec4 acc=vec4(0.);
-  for(int i=0;i<48;i++){
-    if(float(i)>=steps||acc.a>0.97)break;
-    vec3 p=vRo+rd*t; t+=dt;
-    ${shade}
-  }
-  gl_FragColor=acc*uA;
+  o*=uA; gl_FragColor=vec4(o.rgb*uGain,o.a);
 }`;
 
 const BILL_VS = HEAD + VARY + `void main(){ vUv=uv; vP=position; vN=vec3(0.,0.,1.); vV=vN; vW=(modelMatrix*vec4(0.,0.,0.,1.)).xyz;
@@ -67,10 +35,10 @@ const TENDRIL_VS = HEAD + VARY + /* glsl */ `
 uniform vec3 uBend;
 vec3 curve(float t){
   float ph=uSeed*20.;
-  vec3 c=vec3(0.,t*uP.x,0.)+uBend*t*t;
+  vec3 c=vec3(0.,t*uP.x,0.)+uBend*t*t; c.y+=length(uBend)*0.3*sin(t*3.14159);
   float cu=uP.z*uP.x;
   c.z+=cu*(t*t*0.6-t*t*t*t*0.25); c.y-=cu*t*t*t*0.4;
-  float w=uP.w*uP.x*0.1*t;
+  float w=uP.w*max(uP.x,length(uBend))*0.12*sin(min(t*1.2,1.)*2.6);
   c.x+=sin(t*4.+uTime*2.6+ph)*w+sin(t*9.-uTime*1.7+ph)*w*0.3; c.z+=cos(t*3.5+uTime*2.1+ph*1.3)*w;
   return c;
 }
@@ -88,49 +56,39 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*w;
 }`;
 
-export type ShellKind = 'orb' | 'void' | 'cloud' | 'shield' | 'pillar' | 'vortex' | 'decal' | 'flare' | 'tendril' | 'wraith' | 'disc' | 'spikes' | 'distort';
+export type ShellKind = 'orb' | 'void' | 'shield' | 'pillar' | 'vortex' | 'decal' | 'flare' | 'tendril' | 'wraith' | 'disc' | 'spikes' | 'distort';
 interface Def { vs?: string; fs: string; side?: THREE.Side; geo: () => THREE.BufferGeometry; solid?: boolean; order?: number }
 
 const sphere = () => new THREE.IcosahedronGeometry(1, 4);
 
 const defs: Record<ShellKind, Def> = {
-  // roiling plasma core
+  // churning plasma core (billboard)
   orb: {
-    geo: sphere, vs: VOL_VS, side: THREE.BackSide,
-    fs: VOL(`float D(vec3 p){ vec3 q=p; q.xz=rot(uTime*1.8+p.y*2.)*q.xz; return fbm3l(q*3.+vec3(uSeed,-uTime*2.5,0.)); }`, `
-      float r=length(p); float n=D(p);
-      float d=sat((0.62-r)*3.+(n-0.5)*3.2)*smoothstep(1.,0.7,r);
-      float h=d*(0.5+1.3*sat(1.-r*1.6))*(0.6+n);
-      acc.rgb+=ramp(h*1.2,uC2,uC1)*dt*2.5*(1.-acc.a);
-      acc.a+=d*dt*1.2;`),
+    geo: () => new THREE.PlaneGeometry(2, 2), vs: BILL_VS,
+    fs: FS(`
+      vec2 p=vUv*2.-1.; float r=length(p); if(r>1.)discard;
+      float l1=fire(rot(uTime*1.5+uSeed)*p*0.5+0.5,uTime*24.+uSeed*10.)*1.2;
+      float l2=fire(rot(-uTime*2.3)*p*0.6+0.5,uTime*20.+31.)*1.2;
+      float h=(l1*0.8+l2*0.7)*1.1+exp(-r*r*14.)*1.3;
+      o=vec4(ramp(h,uC2,uC1),smoothstep(0.1,0.6,l1)*0.4);`),
   },
-  // light-eating core wrapped in smoke
+  // lightless core: crisp black disc, thin photon ring, lensed halo
   void: {
-    geo: sphere, vs: VOL_VS, side: THREE.BackSide,
-    fs: VOL(`float D(vec3 p){ float r=length(p); vec3 q=p; q.xz=rot(uTime*1.2+r*4.)*q.xz; q.xy=rot(r*2.)*q.xy; return fbm3l(q*3.2+uSeed); }`, `
-      float r=length(p); float n=D(p);
-      float core=smoothstep(0.46,0.38,r);
-      float d=max(core,sat((n-0.42)*4.)*smoothstep(1.,0.45,r)*0.8);
-      float x=(r-0.47)*10.; float rim=exp(-x*x)*smoothstep(0.4,0.7,n)*1.5;
-      float a=1.-exp(-d*dt*9.);
-      vec3 c=uC1*(uAmb+uSunCol*0.4*sat(dot(p,vSunL)+0.5))*2.+uC2*rim*0.9;
-      acc.rgb+=(1.-acc.a)*c*a+uC2*rim*dt*0.8*(1.-acc.a); acc.a+=(1.-acc.a)*a;`),
-  },
-  // lingering volumetric cloud. uC1 albedo, uC2 inner glow, uP.x density, uP.y flatten, uP.z swirl
-  cloud: {
-    geo: sphere, vs: VOL_VS, side: THREE.BackSide,
-    fs: VOL(``, `
-      float r=length(p);
-      vec3 q=p; q.xz=rot(uTime*uP.z*(1.5-r))*q.xz;
-      float n=fbm3(q*2.4+vec3(uSeed,-uTime*0.25,uTime*0.1));
-      float d=sat((0.85-r)*2.5+(n-0.55)*4.-uT*2.)*smoothstep(1.,0.7,r)*uP.x;
-      if(d>0.01){
-        float a=1.-exp(-d*dt*5.);
-        float l=sat(dot(p,vSunL)*0.8+0.4)*(0.3+n*1.4);
-        float g=smoothstep(0.5,0.2,r)*(0.5+n);
-        vec3 c=uC1*(uAmb*0.8+uSunCol*l)+uC2*g*0.5;
-        acc.rgb+=(1.-acc.a)*c*a; acc.a+=(1.-acc.a)*a;
-      }`),
+    geo: () => new THREE.PlaneGeometry(2, 2), vs: BILL_VS, order: 4,
+    fs: FS(`
+      vec2 p=vUv*2.-1.; float r=length(p); if(r>1.)discard;
+      float an=atan(p.y,p.x)/TAU; float x=r-0.4;
+      float core=smoothstep(0.006,-0.006,x);
+      float sw=flow(vec2(an*2.+uTime*0.25+r*1.5,r*1.2-uTime*0.1));
+      float sw2=flow(vec2(an*3.-uTime*0.15+r*3.,r*2.5));
+      float side=0.55+0.45*cos(an*TAU-0.8);
+      float ring=exp(-abs(x)*90.)*2.5+exp(-max(x,0.)*22.)*0.9*step(0.,x);
+      float halo=x>0.?exp(-x*7.)*smoothstep(0.25,0.9,sw*0.6+sw2*0.5)*1.4:0.;
+      float inner=core*smoothstep(-0.12,0.,x)*0.12;
+      float smokeA=x>0.?smoothstep(0.35,0.8,sw)*(1.-smoothstep(0.5,1.,r))*0.8:0.;
+      vec3 em=(mix(uC2,vec3(2.2),0.55)*ring+uC2*halo*1.3)*side+uC2*inner;
+      float d=max(core,smokeA);
+      o=vec4(em+uC1*uAmb*smokeA,d);`),
   },
   // thin-film interference barrier
   shield: {
@@ -190,10 +148,10 @@ const defs: Record<ShellKind, Def> = {
       vec3 gn=normalize(vec3(rn.x,1.,-rn.y));
       float lam=sat(dot(gn,uSun));
       if(k==0){
-        float mask=sat(sc.r*1.1);
+        float mask=sat(sc.r*1.1+sc.b*0.5);
         float heat=pow(1.-uT,2.5);
         float fl=0.75+0.25*sin(uTime*3.+n.r*12.);
-        vec3 hot=ramp(sc.g*1.6*heat*fl*(0.5+n.r)*smoothstep(0.9,0.2,r),uC2,uC1);
+        vec3 hot=ramp((sc.g*1.5+sc.b*0.25*n.r)*heat*fl*(0.6+n.r*0.8)*smoothstep(0.9,0.2,r),uC2,uC1);
         o=vec4(vec3(0.012)*(uAmb+uSunCol*lam)*mask+hot,sat(mask)*0.88);
       } else if(k==1){
         vec2 s=rot(uTime*0.15*(1.2-r)+n.r)*p;
@@ -207,22 +165,22 @@ const defs: Record<ShellKind, Def> = {
         float reach=smoothstep(uT,uT-0.3,r);
         float fl=0.6+0.4*sin(uTime*23.+n.r*20.);
         float pulse=0.5+0.5*sin(r*14.-uTime*6.+n.r*5.);
-        float h=(sc.g*1.8+smoothstep(0.5,1.,sc.r)*0.35*(0.5+m.r))*(0.6+pulse*0.6)*reach*fl;
+        float h=(sc.g*1.6+sc.b*0.9*(0.4+m.r))*(0.6+pulse*0.6)*reach*fl;
         o=vec4(ramp(h,uC2,uC1),max(uP.y,0.5)*sc.r*0.8*reach);
       } else if(k==3){
         float R=0.1+0.85*(1.-(1.-uT)*(1.-uT));
         float an=atan(p.y,p.x)/TAU;
         float st=nz(vec2(an*4.,r*0.3-uT*0.5)+uSeed).r;
         float x=(r-R+(n.r-0.5)*0.2)/(0.08+0.1*uT);
-        float g=exp(-x*x*0.5)*smoothstep(0.4,0.9,st+m.a*0.3);
-        o=vec4(ramp(g*(1.-uT)*0.8,uC2,uC1),0.);
+        float g=exp(-x*x*2.)*(0.15+smoothstep(0.35,0.85,st+m.a*0.3));
+        o=vec4(ramp(g*(1.-uT)*1.1,uC2,uC1)*0.7,0.);
       } else if(k==4){
         float g=1./(1.+r*r*16.)-0.0588; o=vec4(uC1*max(g,0.)*(0.5+rl*2.),0.);
       } else {
         float mask=smoothstep(0.,0.3,(1.-r)*1.2+sc.r*0.5-n.r*0.8-m.a*0.3)*smoothstep(uT*1.3,uT*1.3-0.3,r);
         float cr=pow(m.g,5.);
-        vec3 c=mix(vec3(0.55,0.65,0.75),uC1,0.3)*(uAmb+uSunCol*lam)*(0.5+rl*1.5)+uC2*cr*0.4;
-        o=vec4(c*mask*0.85,mask*0.85);
+        float fm=mask*sat(0.25+sc.r*0.9+sc.g); vec3 c=mix(vec3(0.5,0.58,0.66),uC1,0.3)*(uAmb+uSunCol*lam)*(0.6+rl)+uC2*(cr*0.2+sc.g*0.5);
+        o=vec4(c*fm*0.8,fm*0.8);
       }`),
   },
   // uP.x: 0 optical glare, 1 smoke halo, 2 eclipse corona
@@ -234,39 +192,52 @@ const defs: Record<ShellKind, Def> = {
         vec3 f=texture2D(uFlare,rot(uSeed)*p*0.5+0.5).rgb; float s=texture2D(uFlare,vUv).r;
         float g=exp(-r*6.)*0.8+exp(-r*18.);
         float e=1.-smoothstep(0.7,1.,max(abs(p.x),abs(p.y)));
-        o=vec4((uC2*exp(-r*5.)*0.15*(1.-sat(r))+uC1*(g*0.6+f.g*1.5)+mix(uC1,vec3(1.5),0.3)*s*uP.y+vec3(1.5)*exp(-r*40.))*e,0.);
+        o=vec4((uC2*exp(-r*5.)*0.15*(1.-sat(r))+uC1*(g*0.7+f.g*0.6)+mix(uC1,vec3(1.5),0.3)*s*uP.y+vec3(1.5)*exp(-r*40.))*e,0.);
       } else if(uP.x<1.5){
         vec2 uv=rot(uSeed+uTime*0.2)*p*0.5+0.5;
-        float s=spr(uv,uSeed*4.).g, s2=spr(rot(-uTime*0.5+2.)*p*0.45+0.5,uSeed*4.+1.).g;
-        float d=sat(s*1.4+s2*1.2);
-        o=vec4((uC1*(uAmb+uSunCol*0.5)*2.+uC2*exp(-r*6.)*0.6)*d,d*0.92);
+        vec3 s=vec3(0.4,flip(uCloud,uv,24.,8.).g,0.); float s2=flip(uCloud,rot(-uTime*0.6+2.)*p*0.5+0.5,30.,8.).b;
+        float d=sat(s.g*0.75+s2*0.6)*(1.-smoothstep(0.6,1.,r));
+        o=vec4((uC1*(uAmb+uSunCol*s.r)*2.5+uC2*exp(-r*7.)*0.5)*d,d*0.9);
       } else {
         if(r>1.)discard;
         float an=atan(p.y,p.x)/TAU; float x=r-0.42;
-        float rays=nz(vec2(an*3.+uSeed,uTime*0.03)).r; float fine=nz(vec2(an*12.,r*0.2-uTime*0.05)).a;
-        float cor=x>0.?(exp(-x*(9.-rays*6.))*(0.5+fine)+exp(-x*3.)*0.15)*(1.-smoothstep(0.75,1.,r)):0.;
+        vec2 cs=p/max(r,1e-3);
+        float rays=nz(cs*0.35+uSeed+uTime*0.01).r; float fine=flow(vec2(r*0.3-uTime*0.03,an*3.));
+        float eq=0.6+0.4*abs(cs.x);
+        float cor=x>0.?(exp(-x*(16.-rays*eq*12.))*(0.7+fine*0.6)+exp(-x*5.)*0.25)*(1.-smoothstep(0.7,1.,r)):0.;
         float prom=x>0.?exp(-x*40.)*smoothstep(0.5,0.8,nz(vec2(an*6.,uTime*0.05)).r):0.;
         float disc=smoothstep(0.004,-0.004,x);
         vec2 dp=p-vec2(0.3,0.295); float diamond=exp(-length(dp)*14.)*uP.y;
-        o=vec4(mix(uC1*0.6,vec3(1.2,1.15,1.1),exp(-max(x,0.)*25.))*cor*0.8+uC2*prom*2.+vec3(2.,1.9,1.7)*diamond,disc);
+        o=vec4((mix(uC1*0.6,vec3(1.3,1.25,1.2),exp(-max(x,0.)*22.))*cor*0.85+uC2*prom*1.5)*(1.-disc)+vec3(2.,1.9,1.7)*diamond,disc);
       }`),
   },
   tendril: {
     geo: () => new THREE.CylinderGeometry(1, 1, 1, 14, 40, true).translate(0, 0.5, 0),
     vs: TENDRIL_VS, solid: true,
     fs: FS(`
-      vec2 q=vec2(vUv.x*2.,vUv.y*3.-uTime*0.25)+uSeed;
-      vec3 tex=texture2D(uRock,q*0.7).rgb; vec3 nm=texture2D(uRockN,q*0.7).xyz*2.-1.;
-      vec3 Nb=normalize(N+nm*0.7);
-      float lam=sat(dot(Nb,uSun)); vec3 H=normalize(uSun+V);
-      float spec=pow(sat(dot(Nb,H)),48.)*0.8+pow(sat(dot(Nb,H)),8.)*0.06;
-      float n=nz(q*vec2(0.5,0.6)-vec2(0.,uTime*0.3)).r;
-      float dis=smoothstep(0.55,1.,vUv.y)*0.9+ (1.-uA);
-      float m=n-dis+0.15; if(m<0.)discard;
-      float vein=pow(nz(q*0.8).g,16.)*smoothstep(0.5,0.,vUv.y);
-      vec3 alb=uC1*2.+tex*0.015;
-      vec3 c=alb*(uAmb+uSunCol*lam)+uSunCol*spec*0.35+uAmb*pow(fr,4.)*0.35+uC2*(vein*0.6+smoothstep(0.08,0.,m)*0.5);
-      o=vec4(c,1.)/max(uA,0.001);`),
+      // wet, sinewed shadow matter: lit body, sky rim, flowing striations, tip dissolving to smoke
+      vec2 q=vec2(vUv.y*1.5-uTime*0.35+uSeed,vUv.x);
+      float f1=flow(q), f2=flow(vec2(vUv.y*3.-uTime*0.6,vUv.x*2.+f1*0.15));
+      float fib=f1*0.6+f2*0.4;
+      float e1=flow(q+vec2(0.,0.01))-f1, e2=flow(q+vec2(0.01,0.))-f1;
+      vec3 T=normalize(cross(N,vec3(0.01,1.,0.02))), B=cross(N,T);
+      vec3 Nb=normalize(N+T*e1*5.+B*e2*4.);
+      float dis=smoothstep(0.6,1.,vUv.y)*1.1+(1.-uA)*1.2;
+      float m=fib+0.25-dis-fr*0.25*smoothstep(0.3,1.,vUv.y);
+      float d=smoothstep(0.,0.12,m); if(d<0.02)discard;
+      float lam=sat(dot(Nb,uSun));
+      float wrap=sat(dot(Nb,uSun)*0.5+0.5);
+      vec3 H=normalize(uSun+V); float nh=sat(dot(Nb,H));
+      float fres=pow(1.-sat(abs(dot(N,V))),3.5)*(0.6+fib*0.8);
+      vec3 alb=uC1*2.+vec3(0.006,0.006,0.008);
+      vec3 c=alb*(uAmb*(0.4+0.4*Nb.y)+uSunCol*(lam+wrap*0.15))*(0.3+fib*1.3);
+      c+=uSunCol*(pow(nh,120.)*0.35+pow(nh,20.)*0.01);
+      vec3 R=reflect(-V,Nb);
+      c+=mix(uAmb*0.2,uAmb*1.3+uSunCol*0.25,sat(R.y*0.5+0.6))*fres*0.35;
+      float vein=smoothstep(0.82,0.97,f2)*(1.-vUv.y*0.7);
+      float pulse=0.6+0.4*sin(vUv.y*10.-uTime*5.+uSeed);
+      c+=uC2*(vein*0.8*pulse+fres*0.55+smoothstep(0.12,0.,m)*0.4);
+      o=vec4(c*d,d)/max(uA,0.001);`),
   },
   spikes: {
     geo: () => shardGeo(), solid: true,
@@ -276,8 +247,8 @@ const defs: Record<ShellKind, Def> = {
       float lam=sat(dot(Nb,uSun)); float spec=pow(sat(dot(Nb,normalize(uSun+V))),40.);
       float tl=dot(tex,vec3(0.33));
       float vein=(1.-smoothstep(0.02,0.07,tl))*smoothstep(0.7,0.,vP.y);
-      vec3 alb=mix(tex*0.8+uC1*0.3,tex*0.12+uC1,uP.x);
-      vec3 c=alb*(uAmb+uSunCol*lam*1.2)+uSunCol*spec*mix(1.5,0.6,uP.x)+uC2*vein*(1.-uT)*(1.-uT);
+      vec3 alb=mix(vec3(0.35,0.45,0.55)*(0.5+tl*2.)+uC1*0.4,tex*0.12+uC1,uP.x);
+      vec3 c=alb*(uAmb+uSunCol*lam*1.2)+uSunCol*spec*mix(1.5,0.6,uP.x)+uC2*vein*(1.-uT)*(1.-uT)+uC2*(1.-uP.x)*(0.15+pow(fr,2.)*0.8+tl);
       o=vec4(c,1.);`),
   },
   wraith: {
@@ -319,10 +290,10 @@ const defs: Record<ShellKind, Def> = {
     fs: HEAD + VARY + /* glsl */ `
     uniform sampler2D uScene; uniform vec2 uRes; varying vec3 vC;
     void main(){
-      vec2 p=vUv*2.-1.; float r=length(p); if(r>1.)discard;
+      vec2 p=vUv*2.-1.; float r=length(p); if(r>1.||uP.w>0.5)discard;
       vec2 dir=p/max(r,1e-3); vec2 off=vec2(0.); float n=nz(p*0.8+uSeed+uTime*0.3).r-0.5;
       float s=uP.y*uA;
-      if(uP.x<0.5){ float R=0.2+0.7*(1.-(1.-uT)*(1.-uT)); float x=(r-R+n*0.2)/0.16; off=-dir*exp(-x*x)*(1.-uT)*(1.-smoothstep(0.8,1.,r)); }
+      if(uP.x<0.5){ float R=0.2+0.7*(1.-(1.-uT)*(1.-uT)); float x=(r-R+n*0.1)/0.09; off=-dir*exp(-x*x)*(0.6+0.4*cos(x))*(1.-uT*uT)*(1.-smoothstep(0.85,1.,r)); }
       else if(uP.x<1.5){ float f=smoothstep(1.,0.2,r); off=-dir*f*f*1.5+vec2(-dir.y,dir.x)*f*0.6; }
       else { vec2 q=vec2(nz(p*1.2+vec2(uSeed,-uTime*0.8)).r,nz(p*1.2+vec2(3.1,-uTime*0.7)).r)-0.5; off=q*2.*smoothstep(1.,0.3,r); }
       vec2 uv=gl_FragCoord.xy/uRes; vec2 o2=off*s*0.04;
@@ -389,5 +360,6 @@ export function makeShell(kind: ShellKind, shared: Record<string, THREE.IUniform
   const m = new THREE.Mesh(g, mat) as unknown as ShellMesh;
   m.u = u; m.kind = kind; m.frustumCulled = false;
   m.renderOrder = d.order ?? (d.solid ? 2 : 5);
+  m.userData.fogged = false; // engine: draw with the other effects, after fog
   return m;
 }

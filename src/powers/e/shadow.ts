@@ -113,7 +113,7 @@ function hoist(k: K, x: Prop, aim: () => Vec3, delay = 0) {
     let v: Vec3 | undefined;
     k.loop(0.45, (t) => {
       const u = easeOut(t / 0.45);
-      x.position.set(from.x, from.y + lift * u, from.z);
+      x.position.set(from.x, from.y + lift * u, from.z); k.place(x);
       if (t >= 0.45) {
         v = aim().sub(x.position);
         const L = Math.max(1, v.length()), T = Math.max(0.25, L / 30);
@@ -158,11 +158,11 @@ function followThrown(k: K, e: BaseMoveEvent, fn: (p: Vec3) => void) {
   k.loop(2, (t) => {
     last.copy(x.position); tr.push(get(), k.fx.time);
     if (!x.alive) return false;
-    if (t > 0.25 && (x.velocity.length() < 4 || last.y - floorAt(k.fx, last) < 0.3)) return false;
+    if (t > 0.25 && (!x.statuses.has('held') && x.velocity.length() < 4 || last.y - floorAt(k.fx, last) < 0.3)) return false;
   }, (ab) => { tr.alive = false; if (!ab) fn(k.ground(last)); });
 }
 function onLand(k: K, fn: (speed: number, p: Vec3) => void) {
-  k.onMove(['land'], () => k.after(0, () => fn(st(k).landSpeed, k.ground(k.pos))));
+  k.onMove(['land'], (e) => { const sp = (e as BaseMoveEvent & { speed?: number }).speed; if (sp !== undefined) fn(sp, k.ground(k.pos)); else k.after(0, () => fn(st(k).landSpeed, k.ground(k.pos))); });
 }
 
 // ---------- icons ----------
@@ -184,7 +184,7 @@ const abilities = [
       const end = e ? p : hand.clone().addScaledVector(dir, Math.min(30, hand.distanceTo(p)));
       S.lash(k.fx, hand, end, 0.16 * k.sc(0.8), 0.4, SHADOW, k.m);
       wisps(k.fx, hand, 3 + k.m * 4, 0.25, SHADOW, 0.2, 1);
-      sfx(k.fx, 'shadow.cast', hand, 0.6, rnd(0.9, 1.1));
+      sfx(k.fx, 'shadow.drain', hand, 0.6, rnd(0.9, 1.1));
       if (e) {
         impact(k.fx, end, DRAIN, 0.3 + k.m * 0.4);
         drink(k, e, 11, 2, 'shadow.siphon');
@@ -234,13 +234,12 @@ const abilities = [
     description: 'You release all of your shadow into a mass of night overhead. It drains and terrifies every enemy beneath it before its tendrils crush the area.',
     cast(k) {
       k.use('devouringNightN');
-      const c = spot(k, 45), r = 14 * k.sc(0.5), h = 12 * k.sc(0.5), dur = 6, top = up(c, h), id = 'shadow.devouringNight';
+      const c = spot(k, 45), r = 12 * k.sc(0.4), h = 9 * k.sc(0.4), dur = 6, top = up(c, h), id = 'shadow.devouringNight';
       st(k).nightUntil = k.now + dur;
       S.sink(k.fx, k.pos, k.m, 1.5);
       S.lash(k.fx, k.chest(), top, 0.7, 0.9, SHADOW, 1);
       S.nightfall(k.fx, c, r, h, dur, k.m);
-      k.ctx.render?.fx?.desaturate(0.6, dur);
-      k.ctx.render?.fx?.tint(0x1a1428, 0.35, dur);
+      k.ctx.render?.fx?.desaturate(0.25, dur); k.darken(dur);
       feel(k.fx, c, 0.8, SHADOW, true); sfx(k.fx, 'shadow.ultimate', c, 1, 0.6);
       veil(k, 0.5, dur);
       k.zone(c, r, dur, 0.5, (foes, i) => {
@@ -249,7 +248,7 @@ const abilities = [
           k.status(e, 'slow', 1, 0.5);
           if (!isBig(e)) k.pull(e, c, 5);
           drink(k, e, 7, 0.6, id, false);
-          if (j < 5 && i % 2 === 0) S.drain(k.fx, () => top, chestOf(e), 0.9, 0.3, k.m * 0.5);
+          if (j < 3 && i % 3 === 0) S.drain(k.fx, () => top, chestOf(e), 0.9, 0.4, k.m * 0.3);
           if (j < 3 && i % 3 === 1) S.snare(k.fx, e.position, Math.min(e.radius, 4), Math.min(e.height, 8) * 1.5, 1.2, 0.5, SHADOW, chestOf(e));
         });
         if (i % 4 === 1) S.drain(k.fx, chestOf(k.pl), () => top, 1.2, 0.5, k.m);
@@ -497,17 +496,18 @@ const grasp = branch('shadow', 'grasp', 2, [
     st(k).hooks.grasp.push((c) => {
       if (!k.cd('colossus', 15)) return;
       k.proc('colossus');
-      const r = 14 * k.sc(0.5), core = up(c, 6);
+      const r = 11 * k.sc(0.4), core = up(c, 5);
       S.ink(k.fx, c, r, 6); S.roll(k.fx, c, r, 20);
       const n = 6 + Math.round(k.m * 4);
       for (let i = 0; i < n; i++) {
         const a = (i / n) * 6.28, b = v3(c.x + Math.cos(a) * r * 0.8, c.y - 0.3, c.z + Math.sin(a) * r * 0.8);
-        tendril(k.fx, b, 16, 1.3 * k.sc(0.5), SHADOW, 2.2, { toward: up(core, 6), delay: i * 0.06 });
-        tendril(k.fx, b.clone().lerp(c, 0.4), 12 * k.sc(0.6), 1 * k.sc(0.5), SHADOW, 2, { delay: 0.2 + i * 0.05 });
+        const bb = b.clone().add(v3(rnd(-3, 3), 0, rnd(-3, 3)));
+        tendril(k.fx, bb, 16, rnd(0.4, 0.7) * k.sc(0.3), SHADOW, rnd(1.8, 2.4), { toward: up(core, rnd(2, 9)).add(v3(rnd(-4, 4), 0, rnd(-4, 4))), delay: rnd(0, 0.4) });
+        if (i % 2) tendril(k.fx, b.clone().lerp(c, rnd(0.3, 0.6)), rnd(7, 11) * k.sc(0.3), 0.5 * k.sc(0.3), SHADOW, 2, { delay: rnd(0.1, 0.5) });
       }
       feel(k.fx, c, 0.8, SHADOW, true); sfx(k.fx, 'shadow.ultimate', c, 1, 0.5);
       k.sorted(c, r).slice(0, 10).forEach((e) => slam(k, e, 8, 35, 'shadow.colossus', c.clone().add(v3(rnd(-2, 2), 0, rnd(-2, 2)))));
-      k.props(c, r + 10, 15000).slice(0, 6).forEach((x, i) => hoist(k, x, () => up(c, 1), i * 0.05));
+      k.props(c, r + 10, 15000, true).slice(0, 6).forEach((x, i) => hoist(k, x, () => up(c, 1), i * 0.05));
       k.after(1, () => {
         S.crush(k.fx, c, r * 0.8, k.m);
         feel(k.fx, c, 1, SHADOW, true);
@@ -547,7 +547,7 @@ const dread = branch('shadow', 'dread', 4, [
         const d = dirOf(k, e);
         S.shade(k.fx, k.ground(k.pos.clone().addScaledVector(d, -1)), 2.2 * k.sc(0.6), 1.6, d);
         S.roll(k.fx, front(k, e, 3), 5, 10);
-        sfx(k.fx, 'shadow.roar', k.pos, 0.7, 0.7);
+        sfx(k.fx, 'shadow.fear', k.pos, 0.7, 0.7);
         for (const x of k.inCone(k.chest(), d, 12, 1.1)) scare(k, x, 2.5);
       });
     }],
@@ -607,9 +607,9 @@ const dread = branch('shadow', 'dread', 4, [
     st(k).hooks.pall.push((z) => {
       if (!k.cd('dreadTitan', 25)) return;
       k.proc('dreadTitan');
-      const dur = 8, r = 22 * k.sc(0.4), s = 6 * k.sc(0.5), d = flat(z.c.clone().sub(k.pos)), base = k.ground(z.c.clone().addScaledVector(d, 6));
+      const dur = 8, r = 22 * k.sc(0.4), s = 6 * k.sc(0.5), d = flat(z.c.clone().sub(k.pos)), base = k.ground(z.c.clone().addScaledVector(z.c.distanceTo(k.pos) < 2 ? k.fwd() : d, 10));
       S.shade(k.fx, base, s, dur, d.clone().negate());
-      S.pall(k.fx, base, r * 0.5, dur, k.m);
+      S.roll(k.fx, base, r * 0.5, 20); S.ink(k.fx, base, r * 0.5, dur);
       k.ctx.render?.fx?.desaturate(0.5, dur);
       feel(k.fx, base, 0.8, SHADOW, true); sfx(k.fx, 'monster.roar', base, 1, 0.5);
       const hand = up(base, s * 1.2);
@@ -635,7 +635,7 @@ const umbral = branch('shadow', 'umbral', 6, [
       k.onMove(['dodge'], (e) => {
         k.proc('sinkDodge');
         glide(k, k.pos.clone().addScaledVector(dirOf(k, e), 9), 0.28);
-        sfx(k.fx, 'whoosh', k.pos, 0.6, 0.6);
+        sfx(k.fx, 'shadow.teleport', k.pos, 0.6, 1);
       });
     }],
     ['spring', 'Shadow Spring', 'Tendrils push off the ground when you jump, launching you higher. You can push off your own shadow once more in midair.', (k) => {
@@ -697,9 +697,9 @@ const umbral = branch('shadow', 'umbral', 6, [
     ['softLanding', 'Swallowing Fall', 'Your shadow catches you when you land, so falls never hurt. It splashes outward and roots nearby enemies, reaching further after a hard fall.', (k) => {
       k.pl.locomotion.noFallDamage = true;
       onLand(k, (speed, g) => {
-        if (speed < 6) return;
+        if (speed < 8) return;
         k.proc('softLanding');
-        const f = clamp01((speed - 6) / 30), r = (3 + f * 7) * k.sc(0.4);
+        const f = clamp01((speed - 8) / 30), r = (3 + f * 7) * k.sc(0.4);
         S.ink(k.fx, g, r, 3); S.roll(k.fx, g, r, 8 + f * 12);
         if (f > 0.3) { S.thicket(k.fx, g, r * 0.7, 2 + f * 2, 1.2, k.m, SHADOW, 4); feel(k.fx, g, 0.2 + f * 0.5, SHADOW); }
         k.aoe(g, r, 5 + f * 20, { id: 'shadow.softLanding', dest: f > 0.5 ? 10 + f * 20 : 0, tags: ['proc', 'aoe'] }).forEach((x, i) => bind(k, x, 1.5 + f * 1.5, i < 4));
@@ -744,7 +744,18 @@ const umbral = branch('shadow', 'umbral', 6, [
   [['devouringNightN', 'Devouring Night', 'Unlocks Devouring Night. A mass of your shadow fills the sky, drains and terrifies everything beneath it, then crushes the area.', (k) => k.proc('devouringNightN'), { grants: 'shadow.devouringNight', icon: I.night, capstone: true }]],
 ]);
 
-const T = tree([...hunger, ...grasp, ...dread, ...umbral]);
+const T = tree([...hunger, ...grasp, ...dread, ...umbral], {
+  'shadow.siphon': 'forkedLash sapping famine',
+  'shadow.grasp': 'constrict crushingGrip rending colossus',
+  'shadow.pall': 'smother creepingPall paranoia dreadTitan',
+  melee: 'leechKick sharedVein thirstingPool reel hurl skySnare inkEyes loom ambush',
+  throw: 'longReach whipThrow',
+  jump: 'spring softLanding drift',
+  dodge: 'sinkDodge decoy wake',
+  sprint: 'flow',
+  defense: 'gorged desperate startle slip',
+  passive: 'lastBreath creepingHunger dreadPresence contagion',
+});
 
 export const shadow: PowerDef = {
   id: 'shadow', name: 'Dark Manipulation', tagline: 'Your shadow is alive, and it is hungry.',
@@ -776,5 +787,6 @@ export const shadow: PowerDef = {
     }
     T.install(k);
   },
-  preview: S.preview,
+
+  preview: S.preview, previewDistance: 13, previewHeight: 2,
 };

@@ -1,9 +1,11 @@
 import type { GameContext, Vec3 } from '@/contracts';
+import { stage } from './kit';
 import { getVfx, v3, rnd, P, R, D, UP, easeOut, clamp01, env, type Vfx, type Fx, type RibbonStyle, type ShellHandle } from './vfx/core';
-import { SHADOW, DRAIN, decal, smoke, wisps, tether, slash, tendril, cloud, impact, explosion, implode, distort, embers, floorAt, dust, grit, type Palette } from './vfx/fx';
+import { SHADOW, DRAIN, INKY, decal, smoke, wisps, tether, slash, tendril, cloud, impact, explosion, implode, distort, embers, floorAt, dust, grit, type Palette } from './vfx/fx';
 
-const INK = SHADOW.ink.clone().multiplyScalar(1.2);
+const INK = INKY(SHADOW);
 const HAZE = SHADOW.deep.clone().multiplyScalar(0.5);
+const HAZE2 = SHADOW.deep.clone().multiplyScalar(0.1);
 const _p = v3(), _v = v3();
 const pts = (n: number) => Array.from({ length: n }, () => v3());
 const yawTo = (d: Vec3) => Math.atan2(-d.x, -d.z);
@@ -94,7 +96,7 @@ export function coil(f: Vfx, at: () => Vec3, r: number, h: number, dur: number, 
 export function grip(f: Vfx, base: Vec3, to: () => Vec3, thick: number, dur: number, pl: Palette = SHADOW, delay = 0): ShellHandle {
   const b = base.clone();
   return f.shell('tendril', {
-    p: b, c: pl.ink, c2: pl.mid, dur, delay, params: [1, thick, 0, 0.35], fadeIn: 0.01, fadeOut: 0.2,
+    p: b, c: pl.ink, c2: pl.mid.clone().multiplyScalar(1.5), dur, delay, params: [1, thick, 0, 0.35], fadeIn: 0.01, fadeOut: 0.2,
     update: (m, t, _dt, age) => {
       const q = to();
       m.u.uP.value.x = Math.max(0.4, q.y - b.y) * 1.05;
@@ -146,10 +148,10 @@ export function pall(f: Vfx, c: Vec3, r: number, dur: number, m: number, follow?
   const out: Fx[] = [];
   const d = ink(f, c, r, dur, pl);
   out.push(d);
-  const vols: { h: ShellHandle; o: Vec3 }[] = [];
-  for (let i = 0; i < 3 && f.volFree; i++) {
-    const a = i * 2.1 + rnd(0, 1), o = v3(Math.cos(a) * r * 0.4, r * rnd(0.12, 0.25), Math.sin(a) * r * 0.4);
-    const h = cloud(f, c.clone().add(o), v3(r * 0.8, r * rnd(0.35, 0.5), r * 0.8), pl, dur, { density: 0.6 + m * 0.2, swirl: 0.8, glow: 0.15 });
+  const vols: { h: ReturnType<typeof cloud>; o: Vec3 }[] = [];
+  for (let i = 0; i < 2; i++) {
+    const a = i * 3.1 + rnd(0, 1), o = v3(Math.cos(a) * r * 0.3, r * 0.2, Math.sin(a) * r * 0.3);
+    const h = cloud(f, c.clone().add(o), v3(r * 0.8, r * rnd(0.35, 0.5), r * 0.8), pl, dur, { density: 0.35 + m * 0.15, swirl: 0.8, glow: 0.15 });
     vols.push({ h, o }); out.push(h);
   }
   smoke(f, v3(c.x, c.y + r * 0.2, c.z), 8 + m * 6, r * 0.35, pl, r * 1.2, 1.6, 0.3);
@@ -230,32 +232,54 @@ export function sink(f: Vfx, p: Vec3, m: number, s = 1) {
 export function nightfall(f: Vfx, c: Vec3, r: number, h: number, dur: number, m: number, pl: Palette = SHADOW): Fx[] {
   const gy = floorAt(f, c), g = v3(c.x, gy, c.z), top = v3(c.x, gy + h, c.z), out: Fx[] = [];
   out.push(ink(f, g, r, dur + 1.5, pl));
-  if (f.volFree) out.push(f.shell('void', { p: top, c: pl.ink, c2: pl.mid, s: r * 0.1, s1: r * 0.45, dur, fadeIn: 0.1, fadeOut: 0.15 }));
-  else out.push(f.shell('flare', { p: top, c: pl.ink, c2: pl.mid, s: r * 0.2, s1: r * 0.6, dur, params: [1, 0, 0, 0], fadeIn: 0.1, fadeOut: 0.15 }));
-  for (let i = 0; i < 3 && f.volFree; i++) {
-    const a = i * 2.1 + rnd(0, 1);
-    out.push(cloud(f, v3(top.x + Math.cos(a) * r * 0.4, top.y + rnd(-0.1, 0.1) * r, top.z + Math.sin(a) * r * 0.4), v3(r * 0.75, r * 0.28, r * 0.75), pl, dur, { density: 0.7, swirl: 1.2, glow: 0.25 }));
-  }
-  out.push(f.shell('vortex', { p: g, c: pl.ink, c2: pl.mid, s: v3(r * 0.5, h, r * 0.5), dur, params: [0, 1, 0, 0], a: 0.7, fadeIn: 0.15, fadeOut: 0.2 }));
-  const dz = distort(f, top, r * 0.7, 1, 0.8, dur); if (dz) out.push(dz);
-  const n = 6 + Math.round(m * 8);
+  const core = r * 0.2, glow = DRAIN.mid.clone().lerp(SHADOW.mid, 0.5).multiplyScalar(1.8);
+  const grow = (k: number) => (me: { scale: Vec3 }, t: number, _dt: number, age: number) => { me.scale.setScalar(Math.max(0.01, k * easeOut(age / 1.2) * (1 - clamp01((t - 0.93) / 0.07)))); };
+  out.push(f.shell('void', { p: top, c: pl.ink, c2: glow, s: core, dur, fadeIn: 0.05, fadeOut: 0.03, update: grow(core * 2.5) }));
+  out.push(f.shell('disc', { p: top, c: glow, c2: pl.deep.clone().multiplyScalar(2), s: core, dur, params: [0, 0, 0, 0], fadeIn: 0.15, fadeOut: 0.06, a: 0.6,
+    update: (me, t, dt, age) => { grow(core * 3.6)(me, t, dt, age); me.rotation.set(0.22, 0, 0.12); } }));
+  const dz = distort(f, top, core * 4, 1, 1.2, dur); if (dz) out.push(dz);
+  // canopy: a slow wheel of smoke around and above the core, leaving its face clear
+  const canopy = (n: number, l: number) => {
+    for (let i = 0; i < n; i++) {
+      const a = rnd(0, 6.28), d = r * Math.sqrt(rnd(0.05, 1.1)), s = r * rnd(0.2, 0.3);
+      _p.set(top.x + Math.cos(a) * d, top.y + r * rnd(0.22, 0.34) + (d / r - 0.5) * -r * 0.15, top.z + Math.sin(a) * d);
+      _v.set(-Math.sin(a) * r * 0.18 - Math.cos(a) * r * 0.04, rnd(-0.3, 0.5), Math.cos(a) * r * 0.18 - Math.sin(a) * r * 0.04);
+      f.emit({ p: _p, v: _v, kind: i % 3 ? P.smoke : P.wisp, c: INK, c2: d < r * 0.65 ? HAZE : HAZE2, size: s, size1: s * 1.5, life: l * rnd(0.8, 1.2), a: 0.9, spin: rnd(-0.2, 0.2) });
+    }
+  };
+  canopy(f.n(44), Math.min(3, dur));
+  const n = 5 + Math.round(m * 5);
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * 6.28 + rnd(-0.4, 0.4), d = r * rnd(0.55, 1.05), b = v3(c.x + Math.cos(a) * d, gy - 0.2, c.z + Math.sin(a) * d);
-    const tgt = v3(c.x + Math.cos(a + 0.7) * r * rnd(0.1, 0.45), gy + h * rnd(0.45, 1), c.z + Math.sin(a + 0.7) * r * rnd(0.1, 0.45));
-    const th = (0.12 + r * 0.03) * rnd(0.6, 1.5);
-    out.push(i % 3 === 2 ? tendril(f, b, h * rnd(0.4, 0.8), th, pl, dur, { delay: rnd(0, 0.6) }) : tendril(f, b, h, th, pl, dur, { toward: tgt, delay: rnd(0, 0.6) }));
+    const a = (i / n) * 6.28 + rnd(-0.5, 0.5), d = r * rnd(0.45, 1.1), b = v3(c.x + Math.cos(a) * d, gy - 0.2, c.z + Math.sin(a) * d);
+    const sw = a + rnd(0.3, 1.6), td = r * rnd(0.25, 0.6), tgt = v3(c.x + Math.cos(sw) * td, gy + h * rnd(0.4, 0.9), c.z + Math.sin(sw) * td);
+    const th = (0.12 + r * 0.024) * rnd(0.55, 1.3);
+    out.push(i % 2 === 1 ? tendril(f, b, h * rnd(0.45, 0.75), th, pl, dur, { delay: rnd(0, 0.6) }) : tendril(f, b, h, th, pl, dur, { toward: tgt, delay: rnd(0, 0.6) }));
   }
-  let acc = 0;
-  out.push(f.fx(dur, (_t, dt) => {
-    acc += dt * (20 + m * 25);
+  // streams of stolen life spiralling up into the core
+  const streams = Array.from({ length: 3 + Math.round(m * 2) }, (_, i) => ({ a: i * 2.4, d: r * rnd(0.4, 0.8), p: pts(25) }));
+  let acc = 0, acc2 = 0;
+  out.push(f.fx(dur, (t, dt, age) => {
+    const al = env(t, 0.2, 0.1);
+    streams.forEach((s, i) => {
+      for (let j = 0; j <= 24; j++) {
+        const u = j / 24, an = s.a + u * 2.2 + age * 0.6 + Math.sin(u * 5 + i) * 0.3, d = s.d * Math.pow(u, 1.3) + core * 0.8;
+        s.p[j].set(top.x + Math.cos(an) * d, top.y + (gy - top.y) * Math.pow(u, 0.8), top.z + Math.sin(an) * d);
+      }
+      if (al > 0.3 && Math.random() < dt * 14 * f.q) {
+        const j = 8 + Math.floor(Math.random() * 16);
+        _v.subVectors(s.p[j - 6], s.p[j]).multiplyScalar(1.1);
+        f.emit({ p: s.p[j], v: _v, kind: P.wisp, c: INK, c2: HAZE, size: r * 0.09, size1: r * 0.05, life: 0.9, a: 0.7, spin: 1 });
+      }
+    });
+    if (t < 0.75) { acc2 += dt * 20 * f.q; while (acc2 >= 1) { acc2--; canopy(1, Math.min(3, dur)); } }
+    acc += dt * (10 + m * 12);
     while (acc >= 1) {
       acc--;
-      const a = rnd(0, 6.28), d = r * rnd(0.3, 1);
-      _p.set(c.x + Math.cos(a) * d, gy + rnd(0.2, 2), c.z + Math.sin(a) * d);
-      _v.subVectors(top, _p).multiplyScalar(1.1);
-      _v.x -= Math.sin(a) * r * 0.4; _v.z += Math.cos(a) * r * 0.4;
-      const s = 0.3 + r * 0.05;
-      f.emit({ p: _p, v: _v, kind: P.wisp, c: INK, c2: Math.random() < 0.4 ? DRAIN.mid : HAZE, size: s, size1: s * 0.5, life: 0.9, a: 0.7, stretch: 1.2 });
+      const a = rnd(0, 6.28), d = r * rnd(0.4, 1);
+      _p.set(c.x + Math.cos(a) * d, gy + rnd(0.5, 2), c.z + Math.sin(a) * d);
+      _v.set(-Math.sin(a) * 4 - Math.cos(a) * 2, rnd(3, 6), Math.cos(a) * 4 - Math.sin(a) * 2);
+      const s = 0.6 + r * 0.07;
+      f.emit({ p: _p, v: _v, kind: P.wisp, c: INK, c2: HAZE, size: s, size1: s * 1.6, life: rnd(1.2, 2), a: 0.6, spin: 0.4 });
     }
   }));
   roll(f, g, r, 14 + m * 14, pl);
@@ -266,7 +290,7 @@ export function preview(ctx: GameContext, at: Vec3) {
   const f = getVfx(ctx);
   f.freeRun++;
   const gy = floorAt(f, at), m = 0.7;
-  const o = (x: number, y: number, z: number) => v3(at.x + x, gy + y, at.z + z);
+  const o = stage(ctx, v3(at.x, gy, at.z));
   const A = o(-3.2, 0, 0.8), B = o(2.2, 0, -0.6), C = o(2.6, 0, 2.2);
   const hand = o(-2.7, 1.4, 0.6), chest = o(-3.2, 1.2, 0.8), tgt = o(2.2, 1.2, -0.6), tgt2 = o(2.6, 1.2, 2.2);
   const face = B.clone().sub(A).setY(0).normalize();

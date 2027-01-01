@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { GameContext, Vec3 } from '@/contracts';
-import { makeNoiseTexture, makeNoise3D, premul, PARTICLE_VS, PARTICLE_FS, RIBBON_VS, RIBBON_FS } from './glsl';
+import { makeNoiseTexture, premul, PARTICLE_VS, PARTICLE_FS, RIBBON_VS, RIBBON_FS } from './glsl';
 import { tex, SceneGrab } from './assets';
 import { makeShell, type ShellKind, type ShellMesh } from './shells';
 
-export const P = { glow: 0, spark: 1, smoke: 2, star: 3, ring: 4, grit: 5, plasma: 6, wisp: 7 } as const;
+export const P = { glow: 0, spark: 1, smoke: 2, star: 3, ring: 4, grit: 5, plasma: 6, wisp: 7, blast: 8 } as const;
 export const R = { glow: 0, beam: 1, smoke: 2, arc: 3, slash: 4, darkSlash: 5 } as const;
 export const D = { scorch: 0, ink: 1, charge: 2, ring: 3, glow: 4, frost: 5 } as const;
 
@@ -55,7 +55,7 @@ class Particles {
     C[o] = e.c.r; C[o + 1] = e.c.g; C[o + 2] = e.c.b; C[o + 3] = e.a ?? 1;
     E[o] = c2.r; E[o + 1] = c2.g; E[o + 2] = c2.b; E[o + 3] = e.drag ?? 0;
     S[o] = s; S[o + 1] = e.size1 ?? s * 0.2; S[o + 2] = e.kind ?? 0; S[o + 3] = Math.random();
-    M[o] = e.grav ?? 0; M[o + 1] = e.kind === P.smoke ? rnd(-0.4, 0.4) : rnd(0, 6.28); M[o + 2] = e.spin ?? 0; M[o + 3] = e.stretch ?? 0;
+    M[o] = e.grav ?? 0; M[o + 1] = e.kind === P.smoke || e.kind === P.blast ? rnd(-0.35, 0.35) : rnd(0, 6.28); M[o + 2] = e.spin ?? 0; M[o + 3] = e.stretch ?? 0;
     this.arrs[6][this.i] = e.floor ?? -1e5;
     if (this.i < this.lo) this.lo = this.i;
     if (this.i > this.hi) this.hi = this.i;
@@ -63,9 +63,10 @@ class Particles {
   }
   flush() {
     if (this.hi < 0) return;
+    // Ranges accumulate until three uploads them; several updates may run between renders.
     for (const a of this.attrs) {
-      a.clearUpdateRanges();
-      if (this.wrapped) a.addUpdateRange(0, this.cap * a.itemSize); else a.addUpdateRange(this.lo * a.itemSize, (this.hi - this.lo + 1) * a.itemSize);
+      if (this.wrapped || a.updateRanges.length > 16) { a.clearUpdateRanges(); a.addUpdateRange(0, this.cap * a.itemSize); }
+      else a.addUpdateRange(this.lo * a.itemSize, (this.hi - this.lo + 1) * a.itemSize);
       a.needsUpdate = true;
     }
     this.lo = Infinity; this.hi = -1; this.wrapped = false;
@@ -160,7 +161,7 @@ export class Vfx {
   shared: Record<string, THREE.IUniform>;
   grab = new SceneGrab();
   private grabber: THREE.Mesh;
-  private vols = 0; private distorts = 0;
+  private distorts = 0;
   glow: Particles; dark: Particles; ribbons: Ribbons;
   private fxs: FxI[] = [];
   private trails: Trail[] = [];
@@ -182,12 +183,13 @@ export class Vfx {
     this.q = { low: 0.35, medium: 0.6, high: 1, ultra: 1.4 }[ctx.quality] ?? 1;
     const rock = tex('rock_diff.jpg', [90, 88, 85, 255], { srgb: true, repeat: true }), rockN = tex('rock_nor.jpg', [128, 128, 255, 255], { repeat: true });
     this.shared = {
-      uNoise: { value: makeNoiseTexture(256) }, uN3: { value: makeNoise3D() }, uTime: { value: 0 },
-      uSprites: { value: tex('sprites.jpg', [0, 0, 0, 255]) }, uFlow: { value: tex('flow.jpg', [128, 128, 128, 255], { repeat: true }) },
-      uShade: { value: tex('shade.jpg', [0, 0, 0, 255]) }, uScorch: { value: tex('scorch.jpg', [0, 0, 0, 255]) }, uFlare: { value: tex('flare.jpg', [0, 0, 0, 255]) },
+      uNoise: { value: makeNoiseTexture(256) }, uTime: { value: 0 },
+      uSixP: { value: tex('six_pos.jpg', [90, 90, 90, 255]) }, uSixN: { value: tex('six_neg.jpg', [90, 90, 90, 255]) }, uFlow: { value: tex('flow.jpg', [128, 128, 128, 255], { repeat: true }) },
+      uShade: { value: tex('shade.jpg', [0, 0, 0, 255]) }, uBlast: { value: tex('blast.jpg', [0, 0, 0, 255]) }, uCloud: { value: tex('cloud.jpg', [0, 0, 0, 255]) }, uScorch: { value: tex('scorch.jpg', [0, 0, 0, 255]) }, uFlare: { value: tex('flare.jpg', [0, 0, 0, 255]) },
       uRock: { value: rock }, uRockN: { value: rockN },
       uSun: { value: v3(0.5, 0.5, 0.3).normalize() }, uSunCol: { value: new THREE.Color(1.6, 1.4, 1.2) }, uAmb: { value: new THREE.Color(0.35, 0.4, 0.5) },
-      uSteps: { value: this.q < 0.5 ? 12 : this.q < 1 ? 18 : 26 }, uScene: this.grab.tex, uRes: this.grab.res,
+      uScene: this.grab.tex, uRes: this.grab.res,
+      uGain: { value: 1 }, uDepth: { value: null }, uSoft: { value: new THREE.Vector4(0, 0, 0, 0) },
     };
     this.dark = new Particles(Math.round(2400 * this.q), this.shared);
     this.glow = new Particles(Math.round(6000 * this.q), this.shared);
@@ -198,12 +200,13 @@ export class Vfx {
     // Driver: keeps effects running even with no PowerRuntime (previews).
     const drv = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     drv.frustumCulled = false; drv.renderOrder = -1000;
-    drv.onBeforeRender = (_r, _s, cam) => { this.sync(); cam.getWorldPosition(this.camPos); };
+    drv.onBeforeRender = () => { this.sync(); };
     const gm = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true });
     const grabber = new THREE.Mesh(drv.geometry, gm);
     grabber.frustumCulled = false; grabber.renderOrder = -1; grabber.visible = false;
-    grabber.onBeforeRender = (r) => { this.grab.grab(r); };
-    this.grabber = grabber; this.group.add(grabber);
+    grabber.onBeforeRender = (r, _s, cam) => { if (cam === ctx.camera) this.grab.grab(r); };
+    this.grabber = grabber;
+    this.group.add(grabber);
     this.group.name = 'powers-e-vfx';
     this.group.add(drv, this.chunkMesh, this.dark.mesh, this.ribbons.mesh, this.glow.mesh);
     ctx.scene.add(this.group);
@@ -226,13 +229,7 @@ export class Vfx {
 
   update(dt: number) {
     this.time += dt; this.shared.uTime.value = this.time;
-    const ru = this.ctx.render?.uniforms;
-    if (ru?.sunDir?.value) {
-      const night = ru.night?.value ?? 0;
-      (this.shared.uSun.value as Vec3).copy(ru.sunDir.value).normalize();
-      if (ru.sunColor?.value) (this.shared.uSunCol.value as Col).copy(ru.sunColor.value).multiplyScalar(1.6 * (1 - night * 0.85));
-      (this.shared.uAmb.value as Col).setRGB(0.35, 0.4, 0.5).multiplyScalar(1 - night * 0.75);
-    }
+    this.syncLighting();
     if (this.ctx.camera) this.ctx.camera.getWorldPosition(this.camPos);
     this.ribbons.nv = 0; this.ribbons.ni = 0;
     this.inUpdate = true;
@@ -265,9 +262,29 @@ export class Vfx {
     this.ribbons.flush(); this.glow.flush(); this.dark.flush();
   }
 
+  /** Follows scene lighting. With the engine's physical units, effects are authored in display space and rescaled by exposure. */
+  private syncLighting() {
+    const r = this.ctx.render as any, ru = r?.uniforms;
+    if (!ru?.sunDir?.value) return;
+    const sun = this.shared.uSunCol.value as Col, amb = this.shared.uAmb.value as Col;
+    (this.shared.uSun.value as Vec3).copy(ru.sunDir.value).normalize();
+    const fill = ru.skyFill?.value as Col | undefined;
+    if (fill?.isColor) {
+      const exp = r.pipeline?.final?.uExposure?.value ?? r.lighting?.exposure ?? 1;
+      const gain = 1.1 / Math.max(0.3, exp);
+      this.shared.uGain.value = gain;
+      sun.copy(ru.sunColor.value).multiplyScalar(0.45 / gain);
+      amb.copy(fill).multiplyScalar(0.6 / gain);
+      const depth = r.depthTexture as THREE.Texture | undefined, img = depth?.image as { width: number; height: number } | undefined;
+      if (depth && img?.width && this.ctx.camera) { this.shared.uDepth.value = depth; (this.shared.uSoft.value as THREE.Vector4).set(1 / img.width, 1 / img.height, this.ctx.camera.near, this.ctx.camera.far); }
+      return;
+    }
+    const night = ru.night?.value ?? 0;
+    if (ru.sunColor?.value) sun.copy(ru.sunColor.value).multiplyScalar(1.6 * (1 - night * 0.85));
+    amb.setRGB(0.35, 0.4, 0.5).multiplyScalar(1 - night * 0.75);
+  }
+
   get active() { return this.fxs.length; }
-  /** Budget check for raymarched volumes. */
-  get volFree() { return this.vols < Math.round(10 * this.q) + 2; }
   get canDistort() { return this.q >= 0.6 && !this.grab.failed && this.distorts < 6; }
 
   /** Per-frame effect. fn(u 0..1, dt, age). Return false to end early. */
@@ -287,7 +304,7 @@ export class Vfx {
 
   emit(e: Emit) {
     this.stats.emitted++;
-    if (e.floor === undefined && (e.kind === P.smoke || e.kind === P.plasma || e.kind === P.wisp)) e = { ...e, floor: this.floor };
+    if (e.floor === undefined && (e.kind === P.smoke || e.kind === P.plasma || e.kind === P.wisp || e.kind === P.blast)) e = { ...e, floor: this.floor };
     (e.kind === P.smoke || e.kind === P.wisp || e.kind === P.grit ? this.dark : this.glow).emit(e, this.time);
   }
   burst(b: Burst) {
@@ -315,8 +332,6 @@ export class Vfx {
 
   shell(kind: ShellKind, o: ShellOpts): ShellHandle {
     this.stats.shells++;
-    const isVol = kind === 'cloud' || kind === 'orb' || kind === 'void';
-    if (isVol) this.vols++;
     if (kind === 'distort') this.distorts++;
     const m = this.pool.get(kind)?.pop() ?? makeShell(kind, this.shared);
     const u = m.u;
@@ -328,6 +343,8 @@ export class Vfx {
     const s1 = o.s1 === undefined ? s0 : typeof o.s1 === 'object' ? o.s1.clone() : v3().setScalar(o.s1);
     m.scale.copy(s0);
     m.visible = !o.delay;
+    // refraction only makes sense from the main camera (not mirror or probe passes)
+    if (kind === 'distort') m.onBeforeRender = (_r, _s, cam) => { m.u.uP.value.w = cam === this.ctx.camera && this.grab.ok ? 0 : 1; m.material.uniformsNeedUpdate = true; };
     this.group.add(m);
     const dur = o.dur ?? 1, fi = o.fadeIn ?? 0.08, fo = o.fadeOut ?? 0.4, a = o.a ?? 1;
     const f = this.fx(dur, (t, dt, age) => {
@@ -339,7 +356,7 @@ export class Vfx {
       if (o.follow) m.position.copy(o.follow());
       if (o.spin) m.rotation.y += o.spin * dt;
       o.update?.(m, t, dt, age);
-    }, () => { if (isVol) this.vols--; if (kind === 'distort') this.distorts--; this.group.remove(m); let l = this.pool.get(kind); if (!l) this.pool.set(kind, (l = [])); l.push(m); }, o.delay ?? 0) as ShellHandle;
+    }, () => { if (kind === 'distort') this.distorts--; this.group.remove(m); let l = this.pool.get(kind); if (!l) this.pool.set(kind, (l = [])); l.push(m); }, o.delay ?? 0) as ShellHandle;
     f.mesh = m;
     return f;
   }
