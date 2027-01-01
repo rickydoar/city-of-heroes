@@ -34,6 +34,11 @@
 ## Dependencies
 None beyond three.js. `bake_textures.py` needs numpy, scipy and Pillow, and is only for rebaking.
 
+## Synergy effects
+- `src/powers/g/syn/` draws the ice synergies on top of this pack's ice and the synergy engine in `src/powers/f/syn/`. `ghost.ts` freezes a copy of the hero's pose for Absolute Zero Dash.
+- Each synergy emits `destruction:calm` before it damages the world, so destruction dust and debris do not bury it.
+- `node dev/powers-f/synergy-shots.mjs stills|video <out> [ids,...]` captures them in the real game.
+
 ## Requested contract changes
 - A way to add temporary walkable or blocking colliders to the world, so monsters can also stand on frozen water and ice walls have real collision.
 - A sliding locomotion animation for the hero. Skating uses `crouch`.
