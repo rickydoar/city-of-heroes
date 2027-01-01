@@ -5,11 +5,12 @@
 
 - `kit.ts`: per-runtime helper (combat, props, dashes, projectiles, cleanup) and tree builder.
 - `energy.ts`, `shadow.ts`, `shadowFx.ts`, `synergies.ts`: content.
+- `synfx/`: synergy effects, built on the kit in `src/powers/d/synfx/`.
 - `vfx/`: one VFX system per `GameContext`. GPU particles (six-way lit smoke, flipbook fireballs, stretched sparks), batched ribbons for beams and trails, pooled shader meshes, screen refraction, instanced debris. It advances with `ctx.time`.
 
 ## Events
 - Consumed: `entity:damaged`, `entity:killed`, `player:landed`.
-- Emitted: `ability:end {abilityId}` when Energy Torrent runs out; `player:landed` at the end of a Comet Landing dive.
+- Emitted: `ability:end {abilityId}` when Energy Torrent runs out; `player:landed` at the end of a Comet Landing dive; `destruction:calm` around synergy blasts to thin destruction dust and debris.
 
 ## Optional engine fields used when present
 `combat.applyStatus`, `player.sprinting`, `BaseMoveEvent.speed`, `render.weather`, `Prop.anchored`, `render.uniforms.skyFill`, `render.depthTexture`, `render.pipeline.final.uExposure`, `object.userData.fogged`.

@@ -38,10 +38,10 @@ export function gust(k: K, from: V3, dir: V3, range: number, s = 1) {
   fx.dust(g, 8 * s, range, 0.8 * s, { dir, spread: 0.5, up: 0.1, radius: 2 });
 }
 
-export interface CycloneOpts { fire?: Palette; glow?: Palette; dust?: number; steer?: boolean; carry?: boolean; type?: DamageInfo['type']; status?: [string, number, number?]; dmg?: number }
+export interface CycloneOpts { fire?: Palette; glow?: Palette; dust?: number; steer?: boolean; carry?: boolean; type?: DamageInfo['type']; status?: [string, number, number?]; dmg?: number; /** Replaces the stock vortex visuals. */ vfx?: (at: V3, r: number, h: number, dur: number) => { pos: V3; end(): void } }
 export function cyclone(k: K, at: V3, scale = 1, dur = k.lv(4, 7), o: CycloneOpts = {}) {
   const big = k.s.supercell && scale === 1 && !o.dmg ? 1.7 : 1; const r = k.lv(4, 9) * scale * big, h = k.lv(10, 30) * scale * big;
-  const vx = k.fx.vortex(at, r, h, { glow: o.glow ?? k.b.mods.vortexGlow, fire: o.fire ?? k.b.mods.vortexFire, dust: o.dust ?? k.b.mods.vortexDust, debris: 16 + 30 * k.m });
+  const vx = o.vfx ? o.vfx(at, r, h, dur) : k.fx.vortex(at, r, h, { glow: o.glow ?? k.b.mods.vortexGlow, fire: o.fire ?? k.b.mods.vortexFire, dust: o.dust ?? k.b.mods.vortexDust, debris: 16 + 30 * k.m });
   const mul = (o.dmg ?? 1);
   const caught = new Map<Entity, { a: number; y: number }>();
   const props = new Map<Prop, number>();
@@ -83,15 +83,16 @@ export function cyclone(k: K, at: V3, scale = 1, dur = k.lv(4, 7), o: CycloneOpt
   return vx;
 }
 
-export function rush(k: K, count: number, range: number, dmg: number, done?: (hits: Entity[]) => void, each?: (e: Entity, from: V3) => void) {
+export function rush(k: K, count: number, range: number, dmg: number, done?: (hits: Entity[]) => void, each?: (e: Entity, from: V3) => void, move?: (k: K, to: V3) => V3) {
   const hits: Entity[] = []; let i = 0; let last: Entity | undefined;
   k.buff('invulnerable', count * 0.09 + 0.3);
   const stepFn = () => {
     const pool = k.foes(k.pos, range); if (i >= count || !pool.length) { done?.(hits); return; }
     const fresh = pool.filter((e) => !hits.includes(e)); const e = (fresh[0] ?? pool.find((x) => x !== last) ?? pool[0]); last = e;
-    const a = rnd(0, TAU); const from = zip(k, k.beside(e, 1, v3(e.position.x + Math.cos(a), e.position.y, e.position.z + Math.sin(a))), k.s.run?.pal ?? k.s.pal ?? PAL.speed); each?.(e, from);
+    const a = rnd(0, TAU); const from = (move ?? zip)(k, k.beside(e, 1, v3(e.position.x + Math.cos(a), e.position.y, e.position.z + Math.sin(a))), k.s.run?.pal ?? k.s.pal ?? PAL.speed); each?.(e, from);
     k.face(e.position); k.anim(i % 3 === 2 ? 'kick' : i % 2 ? 'punchAlt' : 'punch', 0.15, 3);
-    strike(k, e, dmg, { kb: 3, up: 3, status: ['stun', 0.6] }, 1);
+    if (move) k.hit(e, dmg, { tags: ['melee'], kb: 3, up: 3, status: ['stun', 0.6] });
+    else strike(k, e, dmg, { kb: 3, up: 3, status: ['stun', 0.6] }, 1);
     k.fx.sound('impact.heavy', e.position, 0.4, 1.5);
     hits.push(e); i++; k.after(0.08, stepFn);
   };

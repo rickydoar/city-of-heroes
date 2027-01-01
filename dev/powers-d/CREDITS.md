@@ -6,6 +6,7 @@
 - Lava emission (CC0, ambientCG): Lava004.
 - Smoke, dust and fire flipbooks (CC0, Unity Labs free VFX image sequences): Cloud01, WispySmoke, dust burst, FireBall02, FireBall04, Flame02.
 - Six-way lit volumetric smoke (`fx_vol_*`), noise, and the remaining decal masks were generated for this project (`dev/powers-d/bake_smoke.html`, `build_textures.py`). Explosion, scorch and crack masks come from the project's shared generated VFX library (CC0).
+- Synergy textures (`synfx/`, packed by `dev/powers-d/build_synfx.py`): explosion, dust, fireball, smoke and flame flipbooks, noise, scorch and crack masks from the project's shared CC0 VFX library; ice fractures from Ice003 (CC0, ambientCG). The discharge scar was generated for this project.
 
 ## Harness only (`dev/powers-d/assets`)
 - HDRI wide_street_01 and props covered_car, wooden_crate_01, Barrel_01, concrete_road_barrier (CC0, Poly Haven).
