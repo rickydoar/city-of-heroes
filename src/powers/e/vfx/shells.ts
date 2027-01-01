@@ -74,7 +74,7 @@ const defs: Record<ShellKind, Def> = {
   },
   // lightless core: crisp black disc, thin photon ring, lensed halo
   void: {
-    geo: () => new THREE.PlaneGeometry(2, 2), vs: BILL_VS, order: 4,
+    geo: () => new THREE.PlaneGeometry(2, 2), vs: BILL_VS, order: 6,
     fs: FS(`
       vec2 p=vUv*2.-1.; float r=length(p); if(r>1.)discard;
       float an=atan(p.y,p.x)/TAU; float x=r-0.4;

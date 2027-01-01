@@ -234,7 +234,7 @@ export function nightfall(f: Vfx, c: Vec3, r: number, h: number, dur: number, m:
   out.push(ink(f, g, r, dur + 1.5, pl));
   const core = r * 0.2, glow = DRAIN.mid.clone().lerp(SHADOW.mid, 0.5).multiplyScalar(1.8);
   const grow = (k: number) => (me: { scale: Vec3 }, t: number, _dt: number, age: number) => { me.scale.setScalar(Math.max(0.01, k * easeOut(age / 1.2) * (1 - clamp01((t - 0.93) / 0.07)))); };
-  out.push(f.shell('void', { p: top, c: pl.ink, c2: glow, s: core, dur, fadeIn: 0.05, fadeOut: 0.03, update: grow(core * 2.5) }));
+  out.push(f.shell('void', { p: top, c: pl.ink, c2: glow, s: core, dur, fadeIn: 0.05, fadeOut: 0.03, params: [0, 0, core * 1.5, 0], update: grow(core * 2.5) }));
   out.push(f.shell('disc', { p: top, c: glow, c2: pl.deep.clone().multiplyScalar(2), s: core, dur, params: [0, 0, 0, 0], fadeIn: 0.15, fadeOut: 0.06, a: 0.6,
     update: (me, t, dt, age) => { grow(core * 3.6)(me, t, dt, age); me.rotation.set(0.22, 0, 0.12); } }));
   const dz = distort(f, top, core * 4, 1, 1.2, dur); if (dz) out.push(dz);
@@ -242,7 +242,7 @@ export function nightfall(f: Vfx, c: Vec3, r: number, h: number, dur: number, m:
   const canopy = (n: number, l: number) => {
     for (let i = 0; i < n; i++) {
       const a = rnd(0, 6.28), d = r * Math.sqrt(rnd(0.05, 1.1)), s = r * rnd(0.2, 0.3);
-      _p.set(top.x + Math.cos(a) * d, top.y + r * rnd(0.22, 0.34) + (d / r - 0.5) * -r * 0.15, top.z + Math.sin(a) * d);
+      _p.set(top.x + Math.cos(a) * d, top.y + r * rnd(0.3, 0.42) + (d / r - 0.5) * -r * 0.15, top.z + Math.sin(a) * d);
       _v.set(-Math.sin(a) * r * 0.18 - Math.cos(a) * r * 0.04, rnd(-0.3, 0.5), Math.cos(a) * r * 0.18 - Math.sin(a) * r * 0.04);
       f.emit({ p: _p, v: _v, kind: i % 3 ? P.smoke : P.wisp, c: INK, c2: d < r * 0.65 ? HAZE : HAZE2, size: s, size1: s * 1.5, life: l * rnd(0.8, 1.2), a: 0.9, spin: rnd(-0.2, 0.2) });
     }
