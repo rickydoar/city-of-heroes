@@ -1,12 +1,13 @@
 // Headless Chrome driver over CDP. Usage: node capture.mjs script.mjs [w] [h] [query]
+// CDP=<port> drives an already running browser instead.
 import { spawn } from 'node:child_process';
 import { writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
 const [script, w = '1280', h = '720', query = 'manual&q=high'] = process.argv.slice(2);
-const port = 9300 + Math.floor(Math.random() * 500);
-const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync('/tmp/pa-')}`, `--window-size=${w},${h}`,
+const port = process.env.CDP ?? 9300 + Math.floor(Math.random() * 500);
+const chrome = process.env.CDP ? null : spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync('/tmp/pa-')}`, `--window-size=${w},${h}`,
   '--ignore-gpu-blocklist', '--disable-gpu-watchdog', ...(process.env.GL === 'llvmpipe' ? ['--use-gl=angle', '--use-angle=gl-egl'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--no-sandbox', '--hide-scrollbars', '--mute-audio'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let target;
@@ -28,4 +29,4 @@ let code = 0;
 try { await (await import(pathToFileURL(resolve(script)).href)).default({ ev, shot, send, key, sleep, logs, mkdirSync }); }
 catch (e) { console.error(e); code = 1; }
 console.log([...new Set(logs)].slice(0, 20).join('\n').slice(0, 6000));
-chrome.kill(); process.exit(code);
+chrome?.kill(); process.exit(code);

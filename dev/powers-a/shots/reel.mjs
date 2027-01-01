@@ -11,7 +11,7 @@ export default async ({ ev }) => {
   if (!process.env.STILLS) rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   let n = 0;
-  for (const k of process.env.ONLY ? process.env.ONLY.split(',') : Object.keys(list)) {
+  for (const k of process.env.ONLY ? process.env.ONLY.split(',') : Object.keys(list).filter((k) => k !== 'cover')) {
     if (process.env.STILLS) { save(`${dir}/${k}.png`, await ev(`__a.reel.still('${k}', ${process.env.T ?? 'undefined'}, 'image/png')`)); continue; }
     await ev(`__a.reel.start('${k}')`);
     for (let i = 0; i < Math.round(list[k][0] * fps); i++) save(`${dir}/${String(n++).padStart(5, '0')}.jpg`, await ev(`__a.reel.step(${1 / fps})`));

@@ -2,7 +2,7 @@ import type { Entity, Prop, Vec3 } from '@/contracts';
 import { K, T, V, ability, above, around, clamp, definePower, flat, isProp, mid, rand } from './core';
 import { blockObj, chunkObj, fissure, launchFoe, shrapnel, slabObj, spikeDown, trackThrown } from './constructs';
 import { PAL } from './fx/fx';
-import { findBuilding, tearSection } from './building';
+import { findBuilding, hasDestruction, tearSection } from './building';
 
 const pal = PAL.strength;
 const liftLimit = (k: K) => (k.has('busToss') ? 8000 : 3000);
@@ -226,7 +226,7 @@ export const strength = definePower({
   },
   baseAbility: '', abilities: [groundSlam, thunderclap, charge, rampage],
   base(k) {
-    k.stats((s) => { s.meleeDamage *= 1.8 + k.m * 0.8; s.meleeKnockback *= 1.4 + k.m * 0.8; s.meleeRange += 0.6 + k.m; s.meleeDestruction = Math.max(s.meleeDestruction, 5 + k.m * 10); s.throwDamage *= 1.5; s.maxLiftMass = Math.max(s.maxLiftMass, 200); });
+    k.stats((s) => { s.meleeDamage *= 1.8 + k.m * 0.8; s.meleeKnockback *= 1.4 + k.m * 0.8; s.meleeRange += 0.6 + k.m; s.meleeDestruction = Math.max(s.meleeDestruction, 6 + k.m * 24); s.throwDamage *= 1.5; s.maxLiftMass = Math.max(s.maxLiftMass, 200); });
     k.pre('melee', (e) => { e.damage.powerId = 'strength'; if (k.s.rampage) e.damage.amount *= 1.5; });
     k.on('melee', (e) => {
       if (e.cancelled) return;
@@ -238,7 +238,12 @@ export const strength = definePower({
         k.fx.sfx(fin ? 'impact.heavy' : 'impact.medium', at, 0.8);
       } else {
         const h = k.ctx.world.raycast(k.chest(), e.dir, 3.5);
-        if (h) { k.ph.strike(h.point, h.normal, 0.8, k.m * 0.6); k.ph.chunks(h.point, 10, 8, 0.16, { dir: h.normal, kind: 2 }); k.ph.cracks(h.point, 1.6, 8, h.normal); k.smash(h.point, 2, 6 + k.m * 20, e.dir); }
+        if (h) {
+          k.ph.strike(h.point, h.normal, 0.8, k.m * 0.6); k.ph.chunks(h.point, 10, 8, 0.16, { dir: h.normal, kind: 2 });
+          // The kit already struck this wall; finishers punch through it.
+          if (hasDestruction(k.ctx)) { if (fin) k.smash(h.point, 2.5, 14 + k.m * 22, e.dir); }
+          else { k.ph.cracks(h.point, 1.6, 8, h.normal); k.smash(h.point, 2, 6 + k.m * 20, e.dir); }
+        }
       }
       if (k.s.rampage && k.cd('rampHit', 0.25)) {
         const d = flat(e.dir);
@@ -338,7 +343,8 @@ function heaveBlock(k: K) {
     k.ph.chunks(above(base, 2), 40, 10, 0.4, { r: 5, kind: 2, dir: target.n.clone().setY(0.6).normalize() });
     k.fx.shake(0.7, 0.6); k.fx.sfx('collapse', base, 1);
     // With a destruction module present this impact is what opens the hole.
-    k.aoe(src, 12, 25, { kb: 14, up: 12, d: 90 });
+    if (hasDestruction(k.ctx)) k.ctx.destruction.impact({ point: target.at.clone().addScaledVector(target.n, -1).setY(src.y), radius: 8, power: sec.whole ? 90 : 60, type: 'physical', dir: target.n.clone().negate(), byPlayer: true });
+    k.aoe(src, 12, 25, { kb: 14, up: 12, d: 0 });
   } else {
     k.fx.quake(k.ground(src), 10, pal, 0.4); k.ph.dustBurst(above(src, 1), 3.5, 8, { life: 2.5 });
     k.aoe(src, 12, 25, { kb: 14, up: 12, d: 50 });
@@ -352,7 +358,7 @@ function heaveBlock(k: K) {
     const spin = sec ? 8.2 : 7;
     k.shoot(start, sec ? above(to, sec.half.y * 0.6) : to, { obj, speed: 45, arc: 5 + start.distanceTo(to) * 0.15, r: 3, tick: (p, dt) => {
       obj.rotation.x -= dt * spin; obj.rotation.z -= dt * (sec ? 4.7 : 4);
-      k.ph.wakeLine(prev, p, 1.8, { c: k.ph.dust, a: 0.3, life: 1.4 }); prev = p.clone();
+      k.ph.wakeLine(prev, p, 1.8, { c: k.ph.dust, a: 0.15, life: 1.2 }); prev = p.clone();
       if (Math.random() < 0.4) k.ph.chunks(p, 2, 3, 0.35, { r: 3 });
     }, onHit: (at) => {
       off(); sec?.dispose();
@@ -394,8 +400,8 @@ function watchThrow(k: K, o: Prop | Entity, dir: Vec3) {
       const a = above(k.ground(at), 1), b = a.clone().addScaledVector(d, 16);
       k.line(a, b, 2.5 + big * 0.5, 22, { kb: 18, up: 8, dir: d, d: 15, st: ['stun', 1] });
       if (isProp(o)) k.wait(0.05, () => o.object.parent && k.fling(o, d.clone().multiplyScalar(35).setY(5), 20));
-      for (let i = 1; i <= 5; i++) k.wait(i * 0.07, () => { const g = k.ground(a.clone().lerp(b, i / 5)); k.ph.dustBurst(g, 1.5, 3, { dir: d }); k.ph.cracks(g, 2.5, 5); });
+      for (let i = 1; i <= 5; i++) k.wait(i * 0.07, () => { const g = k.ground(a.clone().lerp(b, i / 5)); k.ph.dustBurst(g, 1.2, 2, { dir: d, a: 0.4, life: 1.6 }); k.ph.cracks(g, 2.5, 5); });
     }
     if (k.use('shatter')) { shrapnel(k, at, 10, 22, 14, { dir: d, spread: 0.7, size: 0.35 }); k.ph.chunks(at, 20, 14, 0.25, { dir: d }); }
-  }, (p) => { if (k.m > 0.3) k.ph.wakeLine(prev, p, 0.3 + Math.min(0.8, o.radius * 0.3), { c: k.ph.dust, a: 0.18, life: 0.6 }); prev = p.clone(); });
+  }, (p) => { if (k.m > 0.3 && !isProp(o)) k.ph.wakeLine(prev, p, 0.3 + Math.min(0.8, o.radius * 0.3), { c: k.ph.dust, a: 0.15, life: 0.6 }); prev = p.clone(); });
 }

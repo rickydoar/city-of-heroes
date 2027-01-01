@@ -214,7 +214,7 @@ function spiral(k: K, at: Vec3) {
     k.drive('flight.spiral', dur, (dt, t) => {
       ang += dt * (wide ? 7 : 9);
       const R = radius(t), hy = 2 + (t / dur) * h * 0.5, next = k.clearTo(around(c, R, ang, hy), above(c, hy), 1);
-      k.p.velocity.subVectors(next, k.pos).divideScalar(Math.max(dt, 1e-3)); k.pos.copy(next); k.face(k.p.velocity);
+      k.p.velocity.subVectors(next, k.pos).divideScalar(Math.max(dt, 1e-3)).clampLength(0, 40); k.pos.copy(next); k.face(k.p.velocity);
       tr.push(k.chest()); k.ph.wakeLine(prev, k.chest(), 0.7, { a: 0.07, life: 0.5 }); prev = k.chest();
       spin(dt, t); acc += dt;
       if (acc > 0.3) {
@@ -234,7 +234,7 @@ function spiral(k: K, at: Vec3) {
           k.blast(c, 32, 90, { kb: 30, up: 14, d: 80, st: ['stun', 2], tags: ['ultimate'] }); k.scatter(c, 35, 28, 10);
           k.p.velocity.set(0, 18, 0);
         }), { tick: (dt) => spin(dt, dur) });
-      } else { k.during(1, (dt, t) => spin(dt, dur + t), finish); k.p.velocity.multiplyScalar(0.3); }
+      } else { k.during(1, (dt, t) => spin(dt, dur + t), finish); k.p.velocity.multiplyScalar(0.5); }
     }, 'flyFast');
     k.cleanup(() => { for (const pr of props) if (pr.held) pr.setHeld(false); });
   });

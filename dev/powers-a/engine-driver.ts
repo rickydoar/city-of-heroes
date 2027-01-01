@@ -312,7 +312,7 @@ const REEL: Record<string, Scene> = {
     takeoff(45); const steer = () => aimW(pl.position.clone().addScaledVector(fwdW(), 400).setY(origin.y + 46.2));
     steer(); hold(['forward', 'sprint'], 0.5, steer); g.input.press('forward'); g.input.press('sprint');
     const r = V().crossVectors(fwdW(), V(0, 1, 0));
-    return (t) => { steer(); const u = t / 3.2, P = pl.position.clone().addScaledVector(fwdW(), -5 - u * 2).addScaledVector(r, 2 - u * 3.5); P.y += 1.6 + u * 0.6; camW(P, pl.position.clone().addScaledVector(fwdW(), 20).setY(pl.position.y + 1), 68); };
+    return (t) => { steer(); const u = t / 3.2, P = pl.position.clone().addScaledVector(fwdW(), -3.6 - u * 1.2).addScaledVector(r, 1.6 - u * 2.8); P.y += 1.5 + u * 0.4; camW(P, pl.position.clone().addScaledVector(fwdW(), 20).setY(pl.position.y + 1), 68); };
   } },
   cyclone: { len: 3, still: 1.8, setup: () => {
     spot('wide'); clearStage(60); loadout(['flight'], F('flyby', 'cyclone', 'ram', 'dive', 'evasion', 'clothesline'));
@@ -324,6 +324,16 @@ const REEL: Record<string, Scene> = {
     spot('market'); clearStage(60); loadout(['flight'], F('dive', 'ram', 'flyby', 'evasion', 'burstStart', 'clothesline'));
     car(-4, -22); car(4, -26); car(-2, -31); aimW(floorAt(at(0, 0, -25))); const on = once();
     return (t) => { cam(lerp3([-5, 3, -8], [-5, 4, -6], t / 2.4), [0, 5, -25], 66); on(t, 0.05, () => fire('flight.dive')); };
+  } },
+  // Staged for the cover still: the hero in the foreground with the street bursting ahead.
+  cover: { len: 2, still: 0.55, setup: () => {
+    spot('market', 30, 140); clearStage(60); loadout(['strength'], [...pad, ...S('leap', 'slam')]);
+    car(-4, -11, 'coupe', 0.2); car(4.5, -13, 'taxi', -0.2); car(0.5, -17);
+    const on = once(), k = kit('strength');
+    return (t) => {
+      cam([-2.6, 1.5, 4.2], [0.3, 2.6, -10], 62);
+      on(t, 0.02, () => { k.play('slam', 1.2); const g = floorAt(at(0, 0, -11)); fx.quake(g, 11, k.pal, 0.6); k.scatter(g, 11, 14, 4); });
+    };
   } },
   nova: { len: 4, still: 1.3, setup: () => {
     spot('cross', 22, 150); clearStage(80); loadout(['strength', 'flight', 'fire'], 12);

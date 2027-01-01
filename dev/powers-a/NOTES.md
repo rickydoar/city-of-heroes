@@ -32,7 +32,7 @@ Reel in the real city: the same command with `dev/powers-a/shots/reel.mjs 1280 7
 - Synergies need `install` and read the base powers through `ctx.powers.runtime(id)`.
 - Effects read the engine's `lighting`, `skyFill`, `groundFill` and `depthTexture` when present. Lights stay within 0.5-4 and 45 m.
 - Tear Up the Block cuts a section out of `world.buildings.extract()`. Without a destruction module the building is hidden, the remainder is drawn and given collision, and the building returns after 90 s. When something listens to `ground:cut`, the source building is left to the destruction module and hit with a heavy impact instead.
-- Ordinary destruction values are compressed so they dent and shove real cars; values above 70 still wreck them.
+- With the destruction module loaded, buildings in reach take full power through tight impacts on their walls. The area-wide impact that reaches props is compressed below 70 so ordinary blows dent and shove cars.
 - Big held props are lowered onto the hero's hands, because the kit floats them `radius * 0.8` overhead.
 - Refraction copies the current render target. It is off on `low` quality.
 

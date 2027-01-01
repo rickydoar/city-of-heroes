@@ -5,6 +5,7 @@ import type {
 } from '@/contracts';
 import { getFx, type Fx, type Pal, type Trail } from './fx/fx';
 import { icon } from './icons';
+import { hasDestruction, wallHits } from './building';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const UP = V(0, 1, 0);
@@ -56,7 +57,9 @@ export class K {
     this.ctx = rt.ctx; this.p = rt.player; this.fx = getFx(this.ctx); this.sh = shared(this.ctx);
     this.m = clamp(rt.mastery || 0, 0, 1);
     rt.state.powersA = this;
-    rt.run((dt) => { this.fx.sync(); this.pollMoves(); this.seatHeld(dt); });
+    rt.run(() => { this.fx.sync(); this.pollMoves(); });
+    // Runs as a passive override so the correction lands before the city syncs its props.
+    if (rt.powerId !== 'synergy') this.override(`${id}.seat`, 1000, (dt) => { this.seatHeld(dt); return false; });
     rt.onDispose(() => { this.dead = true; for (const f of [...this.cleanups]) f(); this.cleanups.clear(); this.unmod?.(); this.lines(0); this.scale(1); });
   }
   private cleanups = new Set<() => void>();
@@ -280,14 +283,23 @@ export class K {
   }
   aoe(at: Vec3, r: number, base: number, h: Aoe = {}) {
     const i = this.info(base, { ...h, tags: h.tags ?? ['aoe', 'proc'] });
-    const hitList = this.ctx.combat.damageArea({ ...i, center: at.clone(), radius: r, knockback: (h.kb ?? 6) < 0.5 ? 0 : h.kb ?? 6, lift: h.up ?? 4, falloff: h.fall ?? 0.3, destruction: wreck(h.d ?? clamp(base * 0.4, 0, 100)) });
+    const hitList = this.ctx.combat.damageArea({ ...i, center: at.clone(), radius: r, knockback: (h.kb ?? 6) < 0.5 ? 0 : h.kb ?? 6, lift: h.up ?? 4, falloff: h.fall ?? 0.3, destruction: this.wreckage(at, r, h.d ?? clamp(base * 0.4, 0, 100), undefined, i.type) });
     for (const e of hitList) this.applySt(e, h);
     return hitList;
   }
   /** Main (non-proc) area hit for actives. */
   blast(at: Vec3, r: number, base: number, h: Aoe = {}) { return this.aoe(at, r, base, { ...h, tags: ['aoe', ...(h.tags ?? [])] }); }
   smash(at: Vec3, r: number, power: number, dir?: Vec3, type?: DamageType) {
-    this.ctx.destruction.impact({ point: at.clone(), radius: r, power: wreck(power), type: type ?? this.type, dir, byPlayer: true });
+    const p = this.wreckage(at, r, power, dir, type ?? this.type);
+    if (p > 0) this.ctx.destruction.impact({ point: at.clone(), radius: r, power: p, type: type ?? this.type, dir, byPlayer: true });
+  }
+  /** Returns the power to apply over the whole area, after striking any buildings in reach at full strength. */
+  private wreckage(at: Vec3, r: number, d: number, dir: Vec3 | undefined, type: DamageType) {
+    if (d <= 0 || !hasDestruction(this.ctx)) return wreck(d);
+    if (d >= 70) return Math.min(100, d);
+    // Tight impacts on the walls themselves: hole size follows power alone, and props down the street are spared.
+    for (const h of wallHits(this.ctx, at, r, d)) this.ctx.destruction.impact({ point: h.p, radius: 1, power: h.power, type, dir: dir?.clone(), byPlayer: true });
+    return wreck(d);
   }
   inCone(range: number, half: number, o = this.chest(), dir = this.aimFlat()) {
     return this.foes(o, range).filter((e) => { const to = mid(e).sub(o); return to.length() < 2.5 || to.normalize().angleTo(dir) <= half; });
@@ -432,7 +444,8 @@ export class K {
     return this.drive('dash', dur, (dt, t) => {
       const u = Math.min(1, t / dur), prev = this.pos.clone();
       this.pos.lerpVectors(from, to, u); if (o.arc) this.pos.y += Math.sin(u * Math.PI) * o.arc;
-      this.p.velocity.subVectors(this.pos, prev).divideScalar(Math.max(dt, 1e-3));
+      // Capped: the city blows up any car the hero passes at very high reported speed.
+      this.p.velocity.subVectors(this.pos, prev).divideScalar(Math.max(dt, 1e-3)).clampLength(0, 40);
       o.tick?.(dt);
     }, () => { this.p.velocity.multiplyScalar(0.1); if (!o.ghost) this.ctx.world.collide(this.pos, 0.5, this.p.height); this.p.onGround = this.alt() < 0.3; o.end?.(); }, o.anim ?? 'dash');
   }

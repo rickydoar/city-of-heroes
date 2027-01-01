@@ -456,8 +456,8 @@ export class Physical {
   cataclysm(g: Vec3, R: number) {
     const n = (c: number) => Math.max(2, this.fx.n(c)), fl = g.y;
     // detonation on the ground
-    this.flip.play('gboom', g, R * 1.5, { life: 5, grow: 1.3, start: 0.04, w: 1.15 });
-    this.flip.play('boom', g.clone().setY(fl + R * 0.4), R * 0.8, { life: 3.4, grow: 1.4, v: V(0, R * 0.5, 0), drag: 0.7 });
+    this.flip.play('gboom', g, R * 1.5, { life: 5, grow: 1.3, start: 0.04, w: 1.15, i: 0.8 });
+    this.flip.play('boom', g.clone().setY(fl + R * 0.4), R * 0.8, { life: 3.4, grow: 1.4, i: 0.75, start: 0.08, v: V(0, R * 0.5, 0), drag: 0.7 });
     this.flip.play('aboom', g.clone().add(V(R * 0.2, R * 0.9, -R * 0.15)), R * 0.85, { life: 4, grow: 1.4, delay: 0.35, start: 0.05, v: V(0, R * 0.4, 0), drag: 0.6 });
     // lobes of the fireball climb at different rates, each from its own simulation
     const lobes: [number, number, number, number][] = [[0.45, 0.3, 0.1, 0.5], [-0.4, 0.45, 0.55, 0.55], [0.1, 1.3, 0.9, 0.6], [-0.7, 0.15, 0.3, 0.35], [0.75, 0.2, 0.7, 0.4], [-0.15, 0.7, 1.3, 0.45]];
@@ -470,14 +470,14 @@ export class Physical {
     for (let i = 0; i < n(30); i++) {
       const a = rnd() * 6.283, el = rr(0.2, 1.4), d = V(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el)), sp = R * rr(0.6, 1.1);
       this.burnPuff(g.clone().setY(fl + R * 0.5).addScaledVector(d, R * 0.25), V(d.x * sp, d.y * sp + R * 0.6, d.z * sp), R * rr(0.4, 0.65),
-        { life: rr(5, 8), heat: rr(0.3, 1.1) * (1.1 - d.y * 0.6), burn: rr(5, 7), delay: rr(0.5, 1.4), floor: fl, rise: R * 0.18, drag: 1.4, a: 0.6 });
+        { life: rr(5, 8), heat: rr(0.2, 0.9) * (1.1 - d.y * 0.6), burn: rr(9, 12), delay: rr(0.5, 1.4), floor: fl, rise: R * 0.18, drag: 1.4, a: 0.6 });
     }
     // the stem feeding it
     const ns = n(24);
     for (let i = 0; i < ns; i++) {
       const t = i / ns, a = rnd() * 6.283, d = R * rr(0, 0.2);
       this.burnPuff(V(g.x + Math.cos(a) * d, fl + R * 0.1, g.z + Math.sin(a) * d), V(rr(-3, 3), R * rr(1, 1.5), rr(-3, 3)), R * rr(0.25, 0.4),
-        { life: rr(3.5, 5), heat: rr(0.5, 1.2) * (1 - t * 0.8), burn: 5, delay: 0.6 + t * 2.4, floor: fl, rise: R * 0.25, drag: 1.1, a: 0.65 });
+        { life: rr(3.5, 5), heat: rr(0.5, 1.2) * (1 - t * 0.8), burn: 7, delay: 0.6 + t * 2.4, floor: fl, rise: R * 0.25, drag: 1.1, a: 0.65 });
     }
     // fire racing out along the streets in uneven tongues
     const tongues = 7;
