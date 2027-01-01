@@ -25,6 +25,8 @@ export interface BossDef {
   /** World destruction multiplier 0..100 for a standard heavy hit. */
   wreck: number;
   tags: string[]; phases: PhaseDef[]; attacks: Attack[];
+  /** Matches monster kinds, names and tags preferred as adds. */
+  kin?: RegExp;
   trample?: boolean; flies?: boolean; aggro?: number;
   ambient?: (b: Boss, dt: number) => void;
 }
@@ -71,8 +73,8 @@ export class Boss implements Entity {
     this.height = this.mdef.height; this.radius = def.radius; this.mass = def.mass; this.xp = def.xp;
     this.tags = new Set(['boss', 'huge', def.flies ? 'flying' : 'ground', ...def.tags]);
     this.resist = { ...def.resist }; this.phaseCount = def.phases.length; this.phaseName = def.phases[0].name;
-    this.position.copy(p); this.position.y = this.floor(p.x, p.z); this.home = this.position.clone();
-    this.object.name = def.kind; this.object.position.copy(this.position); this.group = `boss-${this.id}`;
+    this.position.copy(p); this.position.y = this.stand(p.x, p.z); this.home = this.position.clone();
+    this.object.name = def.kind; this.object.rotation.order = 'YXZ'; this.object.position.copy(this.position); this.group = `boss-${this.id}`;
     this.weakPoints = this.mdef.weak.map((w, i) => { const hp = (w.hp ?? 0.07) * this.maxHealth; return { i, label: w.label, r: Math.max(0.6, w.r * this.height), mult: w.mult ?? 2, hp, max: hp, broken: false, phase: w.phase ?? 0, pos: new THREE.Vector3() }; });
     this.shadow = fx.blobShadow(this.radius * 1.5);
     ctx.scene.add(this.object);
@@ -91,7 +93,9 @@ export class Boss implements Entity {
   get H() { return this.height; }
   rand(a = 0, b = 1) { return a + this.ctx.rand() * (b - a); }
   floor(x: number, z: number) { return this.fx.ground(x, z); }
-  onGround(p: THREE.Vector3) { return new THREE.Vector3(p.x, this.floor(p.x, p.z), p.z); }
+  /** Height the body stands at: kaiju wade below the waterline. */
+  stand(x: number, z: number) { const w = this.ctx.world; const g = w.groundHeight(x, z), s = w.seaLevel ?? 0; return g >= s ? g : Math.max(g, s - this.height * (this.mdef.wade ?? 0.2)); }
+  onGround(p: THREE.Vector3) { const g = this.floor(p.x, p.z); return new THREE.Vector3(p.x, p !== this.position && p.y > g + 0.5 && p.y < g + 12 ? this.fx.surface(p.x, p.z, p.y) : g, p.z); }
   yawTo(p: THREE.Vector3) { return Math.atan2(-(p.x - this.position.x), -(p.z - this.position.z)); }
   fwd(out = new THREE.Vector3()) { return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
   ahead(d: number, side = 0) { const f = this.fwd(); return this.onGround(_v.set(this.position.x + f.x * d - f.z * side, 0, this.position.z + f.z * d + f.x * side)); }
@@ -151,8 +155,13 @@ export class Boss implements Entity {
   summon(budget: number, at?: THREE.Vector3, kinds?: string[]) {
     const live = this.adds.filter((a) => a.alive).length; if (live > 10) return [];
     const p = at ?? this.ahead(this.radius + 6, this.rand(-1, 1) * this.radius);
-    let out: Entity[] = [];
-    try { out = this.ctx.monsters?.spawnGroup(p, Math.max(1, this.level - 3), budget, { group: this.group, alert: true, kinds }) ?? []; } catch (e) { console.warn('boss adds failed', e); }
+    let out: Entity[] = []; const lvl = Math.max(1, this.level - 3);
+    if (!kinds && this.def.kin) {
+      const fit = (this.ctx.monsters?.catalog ?? []).filter((m) => !m.tags?.includes('boss') && !m.tags?.includes('elite') && lvl >= m.minLevel - 5 && lvl <= m.maxLevel + 8 && this.def.kin!.test(`${m.kind} ${m.name} ${(m.tags ?? []).join(' ')}`));
+      if (fit.length) kinds = fit.map((m) => m.kind);
+    }
+    try { out = this.ctx.monsters?.spawnGroup(p, lvl, budget, { group: this.group, alert: true, kinds }) ?? []; } catch (e) { console.warn('boss adds failed', e); }
+    if (!out.length && kinds) try { out = this.ctx.monsters?.spawnGroup(p, lvl, budget, { group: this.group, alert: true }) ?? []; } catch { /* none available */ }
     out = out.filter((e) => e && !e.tags?.has('boss'));
     for (const e of out) e.tags?.add('summoned');
     this.adds.push(...out);
@@ -165,21 +174,27 @@ export class Boss implements Entity {
   exec(g: Gen, id = '') { this.cancel(); this.gen = g; this.currentAttack = id; this.wait = 0; this.until = null; this.stepGen(0); }
   cancel() {
     const g = this.gen; this.gen = null; this.until = null; this.wait = 0;
-    try { g?.return(); } catch (e) { console.error(e); }
+    // a script cancelled from inside its own step (thorns, parries) is closed once that step returns
+    if (g && g === this.running) this.dropped = g; else try { g?.return(); } catch (e) { console.error(e); }
     for (const c of this.cleanups.splice(0)) c();
     this.currentAttack = ''; this.moveLock = false; this.noCollide = false;
   }
   /** Register cleanup tied to the running attack. */
   own<T extends { end(): void }>(x: T): T { this.cleanups.push(() => x.end()); return x; }
+  private running: Gen | null = null; private dropped: Gen | null = null;
+  private inside<T>(g: Gen, fn: () => T): T {
+    const outer = this.running; this.running = g;
+    try { return fn(); } finally { this.running = outer; if (this.dropped === g) { this.dropped = null; try { g.return(); } catch (e) { console.error(e); } } }
+  }
   private stepGen(dt: number) {
     let guard = 0;
     while (this.gen && guard++ < 20) {
       if (this.wait > 0) { this.wait -= dt; if (this.wait > 0) return; dt = 0; }
-      if (this.until) { if (!this.until(dt)) return; this.until = null; dt = 0; }
+      if (this.until) { const u = this.until, g0 = this.gen, t0 = dt; let fin = true; try { fin = this.inside(g0, () => u(t0)); } catch (e) { console.error('boss attack failed', this.currentAttack, e); } if (this.gen !== g0) return; if (!fin) return; this.until = null; dt = 0; }
       const g = this.gen; let r: IteratorResult<any, void>;
-      try { r = g.next(dt); } catch (e) { console.error('boss attack failed', this.currentAttack, e); r = { done: true, value: undefined }; }
+      const t1 = dt; try { r = this.inside(g, () => g.next(t1)); } catch (e) { console.error('boss attack failed', this.currentAttack, e); r = { done: true, value: undefined }; }
       if (this.gen !== g) return;
-      if (r.done) { this.cancel(); this.gap = this.rand(0.7, 1.5) / this.speedMul; return; }
+      if (r.done) { this.cancel(); this.gap = this.rand(0.5, 1.2) / this.speedMul; return; }
       if (typeof r.value === 'function') this.until = r.value; else { this.wait = r.value ?? 0.0001; if (this.wait <= 0) this.wait = 0.0001; }
     }
   }
@@ -263,7 +278,7 @@ export class Boss implements Entity {
     this.fx.sparks(w.pos, 40, 14 + this.height * 0.5, this.mdef.look.weakColor ?? this.def.color, Math.max(0.08, this.height * 0.01));
     for (let i = 0; i < 8; i++) this.fx.puff(w.pos, _d.set(this.rand(-1, 1), this.rand(0, 1), this.rand(-1, 1)).multiplyScalar(w.r * 4), w.r * 1.5, 1.2, 0x3a0806, 0.7, { grav: 6 });
     this.ctx.render.fx.hitStop(0.08); this.sound('impact.flesh', w.pos, 1.5);
-    this.say(`${w.label} destroyed!`, 'reward');
+    this.say(this.mdef.weak[w.i].disables ? `${w.label} destroyed! ${this.name} is grounded.` : `${w.label} destroyed!`, 'reward');
     if (this.shielded) this.dropShield();
     this.doStagger(4.5);
   }
@@ -305,10 +320,25 @@ export class Boss implements Entity {
 
   // ---------- lifecycle ----------
   engage(t: Entity) {
-    this.target = t; if (this.engaged) return; this.engaged = true;
+    this.target = t; if (this.engaged) return; this.engaged = true; this.clearFog(true);
     this.ctx.events.emitAny('boss:engaged', { entity: this });
     if (this.state === 'idle') this.state = 'fight';
   }
+  /** Push the renderer's marine fog bank off the arena so a kaiju stays visible. */
+  private fogSaved: number | null = null; private fogGoal = 0;
+  private get fogLayout() { return (this.ctx.render as { fogLayout?: { frontX: number; tongueZ?: number; tongueWidth?: number; tongueReach?: number } }).fogLayout; }
+  private clearFog(on: boolean) {
+    const F = this.fogLayout; if (!F || typeof F.frontX !== 'number') return;
+    if (on) {
+      if (this.fogSaved !== null) return;
+      const inTongue = F.tongueZ !== undefined && Math.abs(this.position.z - F.tongueZ) < (F.tongueWidth ?? 0) * 1.3 + 500;
+      const goal = this.position.x - 1800 - (inTongue ? (F.tongueReach ?? 0) * 0.8 : 0);
+      if (goal < F.frontX) { this.fogSaved = F.frontX; this.fogGoal = goal; }
+    } else if (this.fogSaved !== null) { F.frontX = this.fogSaved; this.fogSaved = null; }
+  }
+  private skySaved: Parameters<GameContext['render']['setWeather']>[0] | null = null;
+  private setSky(w: Parameters<GameContext['render']['setWeather']>[0]) { this.skySaved ??= { ...(this.ctx.render.weather ?? {}) }; this.ctx.render.setWeather(w, 4); }
+  private restoreSky(t: number) { if (this.skySaved) { this.ctx.render.setWeather(this.skySaved, t); this.skySaved = null; } }
   private *intro(): Gen {
     this.act('roar', 0.6, 1.6, 0.6); yield 0.6;
     this.roarFx(1); yield 1.8;
@@ -329,7 +359,7 @@ export class Boss implements Entity {
     this.air = 0; this.say(ph.text); this.ctx.events.emitAny('boss:phase', { entity: this, phase: this.phase, count: this.phaseCount, name: ph.name });
     if (ph.resist) Object.assign(this.resist, ph.resist);
     this.speedMul = ph.speed ?? 1 + this.phase * 0.15;
-    if (ph.weather) this.ctx.render.setWeather(ph.weather, 4);
+    if (ph.weather) this.setSky(ph.weather);
     this.act('roar', 0.7, 1.8, 0.6); yield 0.7;
     this.roarFx(1.5); this.syncWeak();
     this.blast(this.onGround(this.position), this.radius + this.height * 0.8, 8, 'force', { knock: 30, lift: 10, wreck: 1.2, h: this.height });
@@ -347,12 +377,12 @@ export class Boss implements Entity {
     this.ctx.render.fx.slowMo(0.3, 1.2); this.ctx.render.fx.flash(0xffffff, 0.25, 0.5);
     this.say(`${this.name} has fallen`, 'reward');
     for (const a of this.adds) if (a.alive) this.ctx.combat.damage(a, { amount: a.maxHealth * 10 + 1, type: 'force', source: info.source ?? this.lastHitBy, tags: ['bossDeath'] });
-    if (this.def.phases.some((p) => p.weather)) this.ctx.render.setWeather({}, 6);
+    this.restoreSky(6);
     this.ctx.events.emitAny('boss:defeated', { entity: this, kind: this.kind, level: this.level, xp: this.xp, position: this.position.clone() });
   }
   remove() {
-    if (this.removed) return; this.cancel(); this.removed = true; this.alive = false;
-    if (this.state !== 'dead' && this.def.phases.some((p, i) => p.weather && i <= this.phase)) this.ctx.render.setWeather({}, 4);
+    if (this.removed) return; this.cancel(); this.removed = true; this.alive = false; this.clearFog(false);
+    this.restoreSky(4);
     for (const f of this.footShadows) { f.removeFromParent(); (f.material as THREE.Material).dispose(); }
     try { if (this.adds.some((a) => a.alive)) this.ctx.monsters?.despawn(this.group); } catch { /* optional */ }
     this.rig?.dispose(); this.object.removeFromParent(); this.shadow.removeFromParent(); (this.shadow.material as THREE.Material).dispose();
@@ -368,6 +398,7 @@ export class Boss implements Entity {
   // ---------- per frame ----------
   update(dt: number) {
     if (this.removed) return;
+    if (this.fogSaved !== null) { const F = this.fogLayout!; F.frontX += (this.fogGoal - F.frontX) * Math.min(1, dt * 1.5); }
     if (this.state === 'dead') return this.updateDead(dt);
     if (!this.rig) { this.deadT += dt; if (this.deadT < 8) return; } // wait briefly for the model
     if (this.state === 'intro' && !this.gen && !this.state2.introDone && (this.engaged || (this.ctx.player && this.distTo(this.ctx.player.position) < (this.def.aggro ?? 120 + this.height * 6)))) { this.state2.introDone = true; this.deadT = 0; this.exec(this.intro(), 'intro'); }
@@ -400,7 +431,7 @@ export class Boss implements Entity {
     // knockback drift
     if (!this.moveLock) {
       if (!moving) { this.position.x += this.velocity.x * dt; this.position.z += this.velocity.z * dt; this.velocity.multiplyScalar(Math.exp(-5 * dt)); }
-      const g = this.floor(this.position.x, this.position.z) + this.air;
+      const g = this.stand(this.position.x, this.position.z) + this.air;
       this.position.y += (g - this.position.y) * (1 - Math.exp(-(this.air > 0 ? 2 : 8) * dt));
     }
     const sp = Math.hypot(this.position.x - bx, this.position.z - bz) / Math.max(dt, 1e-4);
@@ -413,12 +444,12 @@ export class Boss implements Entity {
     this.animate(dt);
   }
   private reset() {
-    this.cancel(); this.engaged = false; this.target = null; this.state = 'idle'; this.farT = 0; this.air = 0; this.phase = 0; this.phaseName = this.def.phases[0].name;
+    this.cancel(); this.clearFog(false); this.engaged = false; this.target = null; this.state = 'idle'; this.farT = 0; this.air = 0; this.phase = 0; this.phaseName = this.def.phases[0].name;
     this.health = this.maxHealth; this.resist = { ...this.def.resist }; this.speedMul = 1; this.shielded = false;
     for (const w of this.weakPoints) { w.hp = w.max; w.broken = false; } this.syncWeak();
     if (this.anim) this.anim.flying = false;
     try { this.ctx.monsters?.despawn(this.group); } catch { /* optional */ } this.adds = [];
-    if (this.def.phases.some((p) => p.weather)) this.ctx.render.setWeather({}, 5);
+    this.restoreSky(5);
     this.ctx.events.emitAny('boss:reset', { entity: this });
   }
   private think(dt: number): number {
@@ -430,7 +461,7 @@ export class Boss implements Entity {
       if (a) { this.use(a); return 0; }
     }
     if (this.statuses.has('root') || this.hold) return 0;
-    const want = this.radius * 0.3 + 2 + this.height * 0.15;
+    const want = this.radius * 0.3 + 2 + this.height * (this.mdef.plan === 'theropod' ? 0.6 : 0.15);
     let slow = 1; for (const s of ['slow', 'chill']) slow -= this.statuses.get(s)?.magnitude ?? 0;
     const haste = 1 + (this.statuses.get('haste')?.magnitude ?? 0);
     let sp = this.def.speed * this.speedMul * Math.max(0.4, slow) * haste;
@@ -452,6 +483,7 @@ export class Boss implements Entity {
     const tspeed = this.target ? Math.hypot(this.target.velocity.x, this.target.velocity.z) : 0;
     for (const a of this.def.attacks) {
       if ((a.phase ?? 0) > this.phase || (this.cds.get(a.id) ?? 0) > 0 || d < (a.min ?? 0) || d > a.max) continue;
+      if (this.weakPoints.some((k) => k.broken && this.mdef.weak[k.i].disables?.includes(a.id))) continue;
       let w = a.weight ?? 1;
       if (air) { if (a.role === 'antiAir') w *= 8; else if (a.role === 'melee' || a.role === 'gap' || !a.role) { if (this.targetAlt > this.height * 0.8) continue; w *= 0.3; } }
       else if (a.role === 'antiAir') w *= 0.25;
@@ -499,19 +531,30 @@ export class Boss implements Entity {
     }
   }
   private sync() {
-    this.object.position.copy(this.position); this.object.rotation.y = this.yaw; this.object.updateMatrixWorld(true);
+    this.object.position.copy(this.position); this.object.rotation.y = this.yaw;
+    // lean long bodies into the slope
+    const tilt = this.mdef.tilt ?? 0;
+    if (tilt && this.alive) {
+      const f = this.fwd(_d), L = this.radius * 1.3, W = this.radius, x = this.position.x, z = this.position.z, grounded = this.position.y - this.stand(x, z) < 2 ? tilt : 0;
+      const pitch = Math.atan2(this.stand(x + f.x * L, z + f.z * L) - this.stand(x - f.x * L, z - f.z * L), 2 * L) * grounded;
+      const roll = Math.atan2(this.stand(x - f.z * W, z + f.x * W) - this.stand(x + f.z * W, z - f.x * W), 2 * W) * grounded;
+      this.object.rotation.x += (THREE.MathUtils.clamp(pitch, -0.4, 0.4) - this.object.rotation.x) * 0.1; this.object.rotation.z += (THREE.MathUtils.clamp(roll, -0.3, 0.3) - this.object.rotation.z) * 0.1;
+    }
+    this.object.updateMatrixWorld(true);
     if (this.rig) for (const w of this.weakPoints) this.rig.world('weak' + w.i, w.pos);
-    const g = this.floor(this.position.x, this.position.z); this.shadow.position.set(this.position.x, g + 0.05, this.position.z);
+    const g = this.floor(this.position.x, this.position.z); this.shadow.position.set(this.position.x, g + 0.08 + this.radius * 0.02, this.position.z); this.fx.conform(this.shadow, this.position, this.radius);
+    const wet = this.fx.wet(this.position.x, this.position.z); this.shadow.visible = !wet; for (const f of this.footShadows) f.visible = !wet;
     (this.shadow.material as THREE.ShaderMaterial).uniforms.alpha.value = 0.4 * Math.max(0, 1 - (this.position.y - g) / (this.height * 1.5));
     this.rig?.feet.forEach((f, i) => {
       const m = this.footShadows[i]; f.o.getWorldPosition(_v); const fy = this.floor(_v.x, _v.z);
-      m.position.set(_v.x, fy + 0.04 + this.height * 0.002, _v.z); (m.material as THREE.ShaderMaterial).uniforms.alpha.value = this.alive ? 0.85 * Math.max(0, 1 - (_v.y - fy) / (this.height * 0.12)) : 0;
+      m.position.set(_v.x, fy + 0.04 + this.height * 0.003, _v.z); (m.material as THREE.ShaderMaterial).uniforms.alpha.value = this.alive ? 0.85 * Math.max(0, 1 - (_v.y - fy) / (this.height * 0.12)) : 0;
     });
   }
   private animate(dt: number) {
     if (this.rig && this.anim) {
       const u = this.rig.u; this.flash *= Math.exp(-10 * dt);
       u.uFlash.value.setRGB(1, 0.85, 0.75).multiplyScalar(this.flash * 0.5);
+      const night = this.ctx.render.uniforms?.night?.value ?? 0; (u.uFill.value as THREE.Color).setRGB(0.55, 0.6, 0.7).multiplyScalar(1 - night * 0.6);
       u.uRage.value = this.phase / Math.max(1, this.phaseCount - 1); u.uWound.value = (1 - this.health / this.maxHealth) * 0.8;
       u.uAura.value += ((this.shielded ? 0.8 : this.state2.aura ?? 0) - u.uAura.value) * Math.min(1, dt * 5);
       const st = u.uStatus.value as THREE.Vector3; const S = this.statuses;
@@ -525,7 +568,7 @@ export class Boss implements Entity {
     this.sync();
   }
   private updateDead(dt: number) {
-    const t0 = this.deadT; this.deadT += dt; const g = this.floor(this.position.x, this.position.z);
+    const t0 = this.deadT; this.deadT += dt; const g = this.stand(this.position.x, this.position.z);
     this.position.y = Math.max(g, this.position.y - 30 * dt - (this.position.y - g) * dt);
     const fall = 1.6 + this.height / 50;
     if (t0 < fall && this.deadT >= fall) { const c = this.onGround(this.position); this.fx.impact(c, this.radius * 1.6, 'dust', 1.4); this.wreck(c, this.radius * 1.5, 1); this.sound('impact.huge', c, 1.5); }

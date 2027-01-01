@@ -33,7 +33,7 @@ export function pbr(n: string, o: THREE.MeshStandardMaterialParameters = {}) {
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 const V = () => new THREE.Vector3();
 const _a = V(), _b = V(), _c = V(), _col = new THREE.Color(), _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = V();
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), _n = new THREE.Vector3();
 
 // ---------------- particles ----------------
 export interface P {
@@ -189,7 +189,7 @@ void main(){
   float fill = smoothstep(front+0.01, front-0.3, d);
   float lip = exp(-abs(d-front)*45.0) * step(0.02, prog);
   float pulse = 0.8 + 0.2*sin(time*12.0);
-  float a = 0.05 + inner + fill*(0.10 + 0.16*cr + 0.08*n) + rim*0.7*pulse + lip*0.45;
+  float a = 0.03 + inner*0.8 + fill*(0.05 + 0.12*cr + 0.05*n) + rim*0.6*pulse + lip*0.4;
   vec3 c = color*(0.8 + rim*1.0 + lip*1.2 + fill*cr*0.6);
   gl_FragColor = vec4(c, clamp(a, 0.0, 0.9)*alpha*fillMask);
   #include <tonemapping_fragment>
@@ -218,7 +218,7 @@ void main(){
   float n = texture2D(noise, uv).g, n2 = texture2D(noise, uv*vec2(1.5, 2.3) + 0.3).r, r = texture2D(noise, uv*0.7).b;
   float core = pow(vFace, 2.5); float body = smoothstep(0.25, 0.8, n*0.6 + n2*0.5 + core*0.5) * vFace;
   float ends = smoothstep(0.0, 0.04, vUv.y) * smoothstep(1.0, 0.9, vUv.y);
-  vec3 c = color*(body*0.6 + r*body*0.8) + mix(color, vec3(1.0), 0.5)*core*core*0.6*(0.5+n);
+  vec3 c = color*(body*0.9 + r*body*1.2) + mix(color, vec3(1.0), 0.5)*core*core*0.9*(0.5+n);
   gl_FragColor = vec4(c*alpha*ends, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -233,7 +233,7 @@ interface Timed { t: number; life: number; fn: (k: number, dt: number, t: number
 
 export type Element = 'dust' | 'fire' | 'acid' | 'water' | 'ink' | 'blood' | 'web' | 'gamma' | 'shock';
 export const ELEM: Record<Element, { glow: number; smoke: number; hot: boolean; tele: number }> = {
-  dust: { glow: 0xffc890, smoke: 0x9a8c7c, hot: false, tele: 0xff5a2a },
+  dust: { glow: 0xffc890, smoke: 0x8a8278, hot: false, tele: 0xff5a2a },
   fire: { glow: 0xff7a28, smoke: 0x2e2a28, hot: true, tele: 0xff5a1a },
   acid: { glow: 0xb8b040, smoke: 0x6e6a48, hot: false, tele: 0xff7a20 },
   water: { glow: 0x9cc8d8, smoke: 0xb8c4c8, hot: false, tele: 0xff6a30 },
@@ -273,7 +273,22 @@ export class Fx {
     this.root.name = 'bossFx'; ctx.scene.add(this.root);
   }
   n(x: number) { return Math.max(1, Math.round(x * this.k)); }
+  wet(x: number, z: number) { const w = this.ctx.world; return w.groundHeight(x, z) < (w.seaLevel ?? 0) - 0.3; }
   ground(x: number, z: number) { const w = this.ctx.world; return Math.max(w.groundHeight(x, z), w.seaLevel ?? 0); }
+  /** Surface under a point: terrain, or a deck or low platform just above it. */
+  surface(x: number, z: number, y: number) { const g = this.ground(x, z); const f = this.ctx.world.floorHeight(x, z, y + 1.5); return Number.isFinite(f) && f > g && f < y + 1.6 ? f : g; }
+  /** Bend a grid decal over the terrain. `o` is the transform root; `m` may be offset and scaled inside it. */
+  private drape(m: THREE.Mesh, o: THREE.Object3D, base: number) {
+    o.updateMatrixWorld(true); const P = m.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < P.count; i++) { _n.set(P.getX(i), 0, P.getZ(i)).applyMatrix4(m.matrixWorld); P.setY(i, this.ground(_n.x, _n.z) - base); }
+    P.needsUpdate = true; m.geometry.computeBoundingSphere();
+  }
+  private grid(nx: number, nz: number) { return new THREE.PlaneGeometry(2, 2, nx, nz).rotateX(-Math.PI / 2); }
+  /** Tilt a flat decal to follow the terrain. */
+  conform(o: THREE.Object3D, c: THREE.Vector3, r: number, yaw = 0) {
+    const d = Math.max(1, Math.min(r, 30) * 0.6); const hx = this.ground(c.x + d, c.z) - this.ground(c.x - d, c.z), hz = this.ground(c.x, c.z + d) - this.ground(c.x, c.z - d);
+    o.quaternion.setFromUnitVectors(UP, _n.set(-hx / (2 * d), 1, -hz / (2 * d)).normalize()).multiply(_q.setFromAxisAngle(UP, yaw));
+  }
 
   run(life: number, fn: Timed['fn'], end?: () => void) { const t: Timed = { t: 0, life, fn, end }; this.timed.push(t); return t; }
   after(s: number, fn: () => void) { return this.run(s, () => {}, fn); }
@@ -284,7 +299,7 @@ export class Fx {
     if (u) {
       const night = u.night?.value ?? 0; const sc = this.shared.sunC.value as THREE.Color, ac = this.shared.ambC.value as THREE.Color;
       sc.copy(u.sunColor?.value ?? _col.setRGB(1, 1, 1)); const mx = Math.max(sc.r, sc.g, sc.b, 1e-3); if (mx > 1.5) sc.multiplyScalar(1.5 / mx);
-      sc.multiplyScalar(1.1 * (1 - night * 0.9));
+      const lum = sc.r * 0.3 + sc.g * 0.59 + sc.b * 0.11; sc.lerp(_col.setRGB(lum, lum, lum), 0.45); sc.multiplyScalar(1.0 * (1 - night * 0.9));
       ac.setRGB(0.36, 0.4, 0.48).multiplyScalar(1 - night * 0.8);
       (this.shared.lightC.value as THREE.Color).copy(ac).add(_col.copy(sc).multiplyScalar(0.6));
       if (u.sunDir) (this.shared.sunW.value as THREE.Vector3).copy(u.sunDir.value);
@@ -312,7 +327,7 @@ export class Fx {
     const f = Math.floor(rnd(4, 16)); this.smoke.emit({ p, v, size: size * 1.2, life, color, alpha, drag: 1.8, grav: -0.4, f0: f, f1: f + 44, fadeIn: 0.08, spin: rnd(-0.25, 0.25), ...o, size1: (o.size1 ?? size * 2.4) * 1.2 });
   }
   dust(c: THREE.Vector3, r: number, count = 14, color: THREE.ColorRepresentation = ELEM.dust.smoke, power = 1) {
-    const n = this.n(count);
+    const n = this.n(count); if (color === ELEM.dust.smoke && this.wet(c.x, c.z)) color = ELEM.water.smoke;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.283 + rnd(-0.3, 0.3), s = r * rnd(0.8, 1.8) * power, d = r * rnd(0.1, 0.5);
       _a.set(c.x + Math.cos(a) * d, c.y + r * 0.15, c.z + Math.sin(a) * d); _b.set(Math.cos(a) * s, r * rnd(0.1, 0.5) * power, Math.sin(a) * s);
@@ -333,6 +348,7 @@ export class Fx {
     }
   }
   rocks(c: THREE.Vector3, r: number, count: number, speed: number, size = r * 0.06) {
+    if (this.wet(c.x, c.z)) return;
     for (let i = 0; i < this.n(count); i++) {
       const a = rnd(0, 6.283), s = speed * rnd(0.3, 1);
       _a.set(c.x + Math.cos(a) * r * 0.3, c.y + 0.3, c.z + Math.sin(a) * r * 0.3); _b.set(Math.cos(a) * s * 0.6, s * rnd(0.6, 1.3), Math.sin(a) * s * 0.6);
@@ -345,7 +361,12 @@ export class Fx {
 
   /** Ground impact flavored by element. */
   impact(c: THREE.Vector3, r: number, el: Element = 'dust', power = 1) {
-    const E = ELEM[el]; const sp = Math.min(45, 9 + r * 1.8) * power; const heavy = power > 1.15;
+    const E = ELEM[el];
+    if (this.wet(c.x, c.z) && c.y < (this.ctx.world.seaLevel ?? 0) + 0.5) {
+      this.dust(c, r, 10 * power, ELEM.water.smoke, power); this.splash(c, r * 1.3, 'water'); if (r > 3) this.column(c, r * 0.5, r * 1.8 * power, 6, ELEM.water.smoke);
+      if (E.hot) this.explode(c, r * 0.7, el === 'fire' ? undefined : E.glow);
+      this.shake(c, Math.min(1, 0.25 + r * 0.04) * power, 0.6, 60 + r * 8); return;
+    } const sp = Math.min(45, 9 + r * 1.8) * power; const heavy = power > 1.15;
     const dc = E.hot || el === 'shock' || el === 'blood' || el === 'web' ? ELEM.dust.smoke : E.smoke;
     this.dust(c, r, (10 + r) * power, dc, power);
     if (r > 3) this.column(c, r * 0.6, r * (heavy ? 2.2 : 1.3) * power, heavy ? 9 : 3, dc);
@@ -369,7 +390,7 @@ export class Fx {
     const g = new THREE.Group(); g.position.copy(c); const n = this.n(9);
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.283 + rnd(-0.2, 0.2), s = r * rnd(0.14, 0.26), d = r * rnd(0.55, 0.85); const m = new THREE.Mesh(PROPS.chunk.geo, PROPS.chunk.mat);
-      m.position.set(Math.cos(a) * d, 0, Math.sin(a) * d); m.scale.set(s * 1.5, s * 0.45, s * 1.2); m.rotation.set(0, -a, rnd(0.35, 0.8), 'YXZ'); m.castShadow = m.receiveShadow = true; g.add(m);
+      const dx = Math.cos(a) * d, dz = Math.sin(a) * d; m.position.set(dx, THREE.MathUtils.clamp(this.ground(c.x + dx, c.z + dz) - c.y, -r, r), dz); m.scale.set(s * 1.5, s * 0.45, s * 1.2); m.rotation.set(0, -a, rnd(0.35, 0.8), 'YXZ'); m.castShadow = m.receiveShadow = true; g.add(m);
     }
     this.root.add(g);
     this.vis(10, (_k, _dt, t) => { g.position.y = c.y - (t < 0.12 ? (1 - t / 0.12) * r * 0.2 : t > 8.5 ? ((t - 8.5) / 1.5) * r * 0.3 : 0); }, () => g.removeFromParent());
@@ -405,10 +426,10 @@ export class Fx {
     this.vis(dur, (k, dt) => {
       const r = r0 + (r1 - r0) * k; acc += dt * 110 * this.k * Math.min(3, 1 + r / 20);
       while (acc > 1) {
-        acc--; const a = rnd(0, 6.283); _a.set(o.x + Math.cos(a) * r, o.y + w * 0.4, o.z + Math.sin(a) * r); _b.set(Math.cos(a) * w * 2, w * rnd(0.5, 1.5), Math.sin(a) * w * 2);
-        _a.y = o.y + w * 0.5; this.puff(_a, _b, w * rnd(2, 3.2), rnd(0.9, 1.6), E.hot ? ELEM.dust.smoke : E.smoke, rnd(0.35, 0.6), { floor: o.y - w * 0.5 });
+        acc--; const a = rnd(0, 6.283); _a.set(o.x + Math.cos(a) * r, 0, o.z + Math.sin(a) * r); const gy = this.ground(_a.x, _a.z); _b.set(Math.cos(a) * w * 2, w * rnd(0.5, 1.5), Math.sin(a) * w * 2);
+        _a.y = gy + w * 0.5; this.puff(_a, _b, w * rnd(2, 3.2), rnd(0.9, 1.6), this.wet(_a.x, _a.z) ? ELEM.water.smoke : E.hot ? ELEM.dust.smoke : E.smoke, rnd(0.35, 0.6), { floor: gy - w * 0.5 });
         if (E.hot) this.glowPuff(_a, _b, w * 1.5, 0.5, E.glow);
-        if (Math.random() < 0.15) this.debris.emit(_a, _b.set(_b.x, w * 4, _b.z), w * 0.15, o.y);
+        if (Math.random() < 0.15 && !this.wet(_a.x, _a.z)) this.debris.emit(_a, _b.set(_b.x, w * 4, _b.z), w * 0.15, gy);
       }
     }, () => {});
   }
@@ -416,14 +437,16 @@ export class Fx {
   // ---------- decals ----------
   private decalMesh(frag: string, u: Record<string, THREE.IUniform>, order = 2) {
     const m = new THREE.Mesh(this.plane, new THREE.ShaderMaterial({ vertexShader: DVERT, fragmentShader: frag, uniforms: u, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-    m.renderOrder = order; this.root.add(m); return m;
+    m.renderOrder = order; m.userData.fogged = true; this.root.add(m); return m;
   }
   decal(c: THREE.Vector3, r: number, kind: 0 | 1 | 3, color: THREE.ColorRepresentation, heat: number, life = 14) {
+    if (this.wet(c.x, c.z) && c.y < (this.ctx.world.seaLevel ?? 0) + 0.5) return null;
     if (this.decals.length > 20 * this.k + 6) (this.decals[0].userData.t as Timed).t = 1e9;
     const u = { map: { value: kind === 1 ? TEX.scorch : TEX.crater }, map2: { value: kind === 1 ? TEX.scorch_e : TEX.crater_n }, noise: { value: TEX.noise }, lightC: this.shared.lightC, color: { value: new THREE.Color(color) }, heat: { value: heat }, alpha: { value: 1 }, time: { value: 0 }, kind: { value: kind } };
-    const m = this.decalMesh(CFRAG, u); m.position.set(c.x, c.y + 0.06 + r * 0.004, c.z); m.scale.set(r, 1, r); m.rotation.y = rnd(0, 6.28); this.decals.push(m);
+    const m = this.decalMesh(CFRAG, u); m.position.set(c.x, c.y + 0.08 + Math.min(r, 40) * 0.01, c.z); m.scale.set(r, 1, r); m.rotation.y = rnd(0, 6.28);
+    const base = this.ground(c.x, c.z); m.geometry = this.grid(8, 8); if (c.y - base < 0.5) this.drape(m, m, base); this.decals.push(m);
     m.userData.t = this.vis(life, (k, _dt, t) => { u.time.value = t; u.heat.value = heat * (kind === 0 ? Math.max(0, 1 - t / 5) : 1 - k * 0.6); u.alpha.value = Math.min(1, t * 8, (1 - k) * 4); },
-      () => { m.removeFromParent(); (m.material as THREE.Material).dispose(); this.decals.splice(this.decals.indexOf(m), 1); });
+      () => { m.removeFromParent(); m.geometry.dispose(); (m.material as THREE.Material).dispose(); this.decals.splice(this.decals.indexOf(m), 1); });
     return m;
   }
   blobShadow(r: number) {
@@ -436,12 +459,18 @@ export class Fx {
     const m = this.decalMesh(TFRAG, u, 3); const holder = new THREE.Group(); this.root.add(holder); holder.add(m);
     // plane uv.y runs toward -Z, matching forward
     if (sh === 1) { m.scale.set(w / 2, 1, r / 2); m.position.z = -r / 2; } else m.scale.set(r, 1, r);
-    const lift = 0.1 + r * 0.004;
-    const move = (p: THREE.Vector3, yaw?: number) => { holder.position.set(p.x, p.y + lift, p.z); if (yaw !== undefined) holder.rotation.y = yaw; };
+    const lift = 0.15 + Math.min(r, 60) * 0.012; m.userData.fogged = false;
+    const seg = r > 40 ? 20 : 10; m.geometry = sh === 1 ? this.grid(2, Math.min(40, Math.ceil(r / 6))) : this.grid(seg, seg);
+    const last = new THREE.Vector3(1e9, 0, 0); let lastYaw = 0;
+    const move = (p: THREE.Vector3, yaw?: number) => {
+      if (yaw !== undefined) holder.rotation.y = yaw; holder.position.set(p.x, p.y + lift, p.z);
+      if (last.distanceToSquared(p) < 0.04 && Math.abs(lastYaw - holder.rotation.y) < 0.01) return;
+      last.copy(p); lastYaw = holder.rotation.y; const base = this.ground(p.x, p.z); if (p.y - base < 0.5) this.drape(m, holder, base);
+    };
     move(c, o.yaw ?? 0);
     let dying = -1;
     const t = this.vis(Infinity, (_k, dt, tt) => { u.time.value += dt; if (dying < 0) u.alpha.value = Math.min(1, tt * 6); else { dying += dt; u.alpha.value = Math.max(0, 1 - dying * 5); if (dying > 0.2) return false; } },
-      () => { holder.removeFromParent(); (m.material as THREE.Material).dispose(); });
+      () => { holder.removeFromParent(); m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
     return { mesh: m, set: (p) => (u.prog.value = p), move, end: () => { if (dying < 0) dying = 0; void t; } };
   }
   beam(color: THREE.ColorRepresentation): Beam {
