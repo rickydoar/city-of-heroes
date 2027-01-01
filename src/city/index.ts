@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CitySystem, Entity, GameContext, GameEvents, GameModule, ImpactInfo, PropSystem, SurfaceKind, Vec3 } from '@/contracts';
 import { Ambient } from './ambient';
 import { loadPacks } from './assets';
+import { BodyCollider, plow, plowing, solid } from './collide';
 import { Crowd, type Ped } from './crowd';
 import { CrowdRenderer } from './crowdRender';
 import { Fx, type Emitter } from './fx';
@@ -21,7 +22,7 @@ import { BUDGETS, R, U, clamp, smooth, tickSound } from './util';
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _m = new THREE.Matrix4();
 const vec = (p: any): THREE.Vector3 | null => (p && Number.isFinite(p.x) && Number.isFinite(p.z) ? new THREE.Vector3(p.x, p.y ?? 0, p.z) : null);
 
-export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; props: PropSystem } & GameModule> {
+export async function createCity(ctx: GameContext): Promise<{ city: CitySystem & { collide(pos: Vec3, radius: number): boolean }; props: PropSystem } & GameModule> {
   const q = BUDGETS[ctx.quality] ? ctx.quality : 'high';
   const B = { ...BUDGETS[q] };
   const root = new THREE.Group();
@@ -95,7 +96,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
     return best;
   };
 
-  let quiet: { p: THREE.Vector3; r: number } | null = null, slow = 1, slowT = 0;
+  let quiet: { p: THREE.Vector3; r: number } | null = null;
   const alarm = (p: Vec3, r: number, level = 1) => {
     if (!p || !(r > 0)) return;
     r = Math.min(r, 300);
@@ -218,7 +219,6 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
     for (const [x, z] of b.footprint) { c.x += x / b.footprint.length; c.z += z / b.footprint.length; }
     alarm(c, clamp(60 + (b.topY - b.baseY), 60, 200));
   });
-  any('powers:timeDilation', (e) => { slow = clamp(e.scale ?? 0.2, 0.02, 1); slowT = clamp(e.duration ?? 4, 0, 20); });
   any('preview:start', (e) => { const p = vec(e.at); if (p) quiet = { p, r: 30 }; });
   any('preview:end', () => { quiet = null; });
   any('bridge:collapse', (e) => {
@@ -274,14 +274,18 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
   };
 
   /** Bodies in motion: fast players and big monsters plow through props; flying props bowl people over. */
+  const body = new BodyCollider(ctx, props);
   const contacts = () => {
     const pl = ctx.player;
     if (pl?.position && pl.velocity) {
-      const sp = pl.velocity.length();
-      if (sp > 24) {
+      const sp = pl.velocity.length(), smashing = plowing(ctx, pl);
+      if (sp > 24 || smashing) {
         _v.copy(pl.position); _v.y += 1;
         for (const t of props.near(_v, 0.6 + sp * 0.03, [])) {
           if (t.held || t.armed > 0) continue;
+          // powers that move the player themselves never call city.collide
+          if (smashing && solid(t)) { plow(ctx, props, pl, t); continue; }
+          if (sp <= 24) continue;
           const heavy = t.mass > 400;
           if (heavy && sp < 45 && pl.mass < 400) continue;
           t.lastHitByPlayer = true; t.by = pl;
@@ -367,6 +371,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
       for (const t of [...props.active]) if (!t.held && t.position.distanceTo(p) < r) props.destroy(t);
     },
     // extras beyond the contract
+    collide: (p: Vec3, r: number) => body.collide(p, r),
     cheer: (p: Vec3, r = 50) => { cheerT = -10; cheer(p, r); },
     fx,
     debug: { net, street, traffic, crowd, ambient, props, fx, root },
@@ -410,12 +415,11 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
       props.checkWatched();
       street.update(dt, focus);
       if (quiet && ctx.game?.state?.phase !== 'playing') { traffic.clear(quiet.p, quiet.r); crowd?.clear(quiet.p, quiet.r); }
-      const wdt = slowT > 0 ? dt * slow : dt; slowT -= dt;
-      traffic.update(wdt, focus);
-      crowd?.update(wdt, focus);
+      traffic.update(dt, focus);
+      crowd?.update(dt, focus);
       contacts();
       props.update(dt);
-      ambient.update(wdt, focus);
+      ambient.update(dt, focus);
       fx.update(dt);
       props.draw(dress);
       crowd?.draw(pedShadow);

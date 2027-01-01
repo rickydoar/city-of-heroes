@@ -34,6 +34,18 @@ Traffic, parked cars, street props and pedestrians are built from `ctx.world.roa
 - Destroyed street furniture returns after 60 s when the player is over 90 m away.
 - Building collapse and rubble are left to `src/destruction`. Only when `world.buildings` is absent does this module add collapse dust and rubble on `world:destroyed`.
 
+## Player collision
+`city.collide(pos, radius): boolean` has the same shape as `nature.collide`. It moves `pos` horizontally out of vehicles and large solid props and returns true when it did. Chain it in `src/main.ts`:
+```ts
+player.extraCollide = (p, r) => { const a = nature?.collide?.(p, r) ?? false; const b = city.city.collide?.(p, r) ?? false; return a || b; };
+```
+- `pos` is the bottom of the probe, which the engine places 0.5 m above the feet. Nothing blocks once `pos` is above the top of the box.
+- Solid: land vehicles and props of 150 kg or more with a chunky box (dumpsters, containers, barriers, carts, boulders). Poles, signs, shelters, thin slabs and small loose props are skipped, as are held, airborne and thrown props and anything moving faster than 4 m/s.
+- A player who ends up deep inside a box, for example after dropping through a roof or teleporting, walks out freely.
+- Plowing needs no gating by the integrator. Above 20 m/s horizontally with `kit.stats.meleeDestruction > 0` or `player.mass >= 400`, and above 32 m/s for anyone, the player is not blocked and the obstacle is knocked aside. Base dodges and lunges (`player.drive`) only plow above 32 m/s. The same rule runs in `update`, so powers that move the player without `moveAndCollide` plow too.
+
+`powers:timeDilation` is left to the engine, which scales the `dt` passed to `update`.
+
 ## World data
 - Signals, stop signs, bus stops, hydrants, benches, meters and other furniture come from real survey data (`public/city/geo.bin`) when the world's roads line up with San Francisco. Elsewhere placement is procedural.
 - Optional `RoadPath` fields `oneway`, `lanes`, `bridge`, `sidewalk` are honored. Without them the module reads the same facts from the San Francisco world's internal road table (`world.data.r`, `world.col.roadsNear`) and matches its painted lanes, road lift (0.07 m) and sidewalk lift (0.16 m).
@@ -47,7 +59,7 @@ Emitted:
 - `city:hydrant { point }`
 - `city:propImpact { prop, point, normal, speed, power, by }`
 
-Consumed: `world:destroyed`, `ability:cast`, `player:landed`, `entity:killed`, `level:up`, `challenge:completed`, `boss:spawned`, `powers:blackout`, `powers:timeDilation`, `building:damaged`, `bridge:collapse`, `bridge:repair`, `preview:start`, `preview:end`, and:
+Consumed: `world:destroyed`, `ability:cast`, `player:landed`, `entity:killed`, `level:up`, `challenge:completed`, `boss:spawned`, `powers:blackout`, `building:damaged`, `bridge:collapse`, `bridge:repair`, `preview:start`, `preview:end`, and:
 - `city:cheer { point?, radius? }`
 - `city:alarm { point, radius? }`
 - `city:fx { kind, point, size?, radius?, height?, duration?, surface? }`, kind one of `explosion collapse splash fire smoke geyser sparks steam`.
@@ -56,10 +68,10 @@ Consumed: `world:destroyed`, `ability:cast`, `player:landed`, `entity:killed`, `
 - Add optional `oneway`, `lanes`, `bridge`, `sidewalk` to `RoadPath`.
 - Forward landmark `decks` to `world.decks` in `mergeLandmarks`.
 - Add an optional `{ mass }` argument to `props.spawn`, or document `object.userData.mass`.
-- Document the units of `debris` `amount` and `world:destroyed.size`, and add optional `cheer` and `exclusions`.
+- Document the units of `debris` `amount` and `world:destroyed.size`, and add optional `cheer`, `collide` and `exclusions`.
 
 ## Known gaps
-- The player walks through parked cars and props; nothing collides the player with them.
+- The player can pass over vehicles but not stand on them.
 - Resting bodies don't stack on each other, and cars don't change lanes.
 - Cable cars, streetcars, boats and birds are modelled in code and look simpler than the sourced cars.
 - Traffic vanishes at the Yerba Buena tunnel portals and at the Oakland end of the Bay Bridge, where no road continues.
