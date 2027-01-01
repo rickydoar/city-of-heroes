@@ -8,18 +8,25 @@ const MARK = '// citylight-patched';
 const BEGIN = '#include <lights_fragment_begin>';
 const END = '#include <lights_fragment_end>';
 
-function buildSource(s: CityLightSettings) {
+function buildSource(s: CityLightSettings, ssr: boolean) {
   const pars = /* glsl */ `
 ${MARK}
 ${MAP_GLSL}
 ${volumeGlsl(s)}
 uniform vec4 clParams;
 uniform vec4 clBounce;
+uniform vec4 clTint;
 float clLit = 1.0;
 float clWeight = 0.0;
 vec3 clSunView = vec3(0.0, 1.0, 0.0);
+float clCross = 0.0;
+vec3 clFull = vec3(0.0);
 IncidentLight clShade(IncidentLight l) {
-  if (clWeight > 0.0 && dot(l.direction, clSunView) > 0.998) l.color *= mix(1.0, clLit, clWeight);
+  if (clWeight > 0.0 && dot(l.direction, clSunView) > 0.998) {
+    // Inside a cascade's own fade band the shadow map is already fading to 1, so cross-fade exactly.
+    if (clCross > 0.0) l.color = max(l.color + clFull * (clLit - 1.0) * clCross, vec3(0.0));
+    else l.color *= mix(1.0, clLit, clWeight);
+  }
   return l;
 }
 `;
@@ -43,8 +50,11 @@ if (clSun.w > 0.0 && clParams.w > 0.0) {
   } else {
     #if defined(USE_SHADOWMAP) && NUM_SUN_LIGHT_SHADOWS > 0
       vec4 clCasc = sunShadowCascade[SUN_LIGHT_CASCADES - 1];
-      clW = receiveShadow ? smoothstep(min(clCasc.z, clCasc.y * 0.85), clCasc.y, vViewPosition.z) : 1.0;
+      clW = receiveShadow ? smoothstep(clCasc.z, clCasc.y, vViewPosition.z) : 1.0;
       clStrength = sunLightShadows[0].shadowIntensity;
+      #if NUM_SUN_LIGHTS > 0
+        if (clParams.y <= 0.0) { clCross = clW; clFull = sunLights[0].color; }
+      #endif
     #elif defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
       #if defined(USE_CSM) && defined(CSM_CASCADES)
         clW = receiveShadow ? smoothstep(shadowFar * 0.85, shadowFar, vViewPosition.z) : 1.0;
@@ -91,17 +101,32 @@ if (clParams.w > 0.0) {
     clSeen = mix(clFarSeen, clamp((clSky + 0.06) / (clOpen + 0.06), 0.0, 1.0), clIn);
     clB = mix(clB, max(dot(clVolumeAt(clUv, clLevel, 1.0), clNv), 0.0), clIn);
   }
-  float clVis = mix(1.0, mix(0.16, 1.0, clSeen), clParams.z * clParams.w);
-  vec3 clIrr = clBounce.rgb * clB * clParams.w;
+  float clAmt = clParams.z * clParams.w;
+  float clOcc = (1.0 - clSeen) * clAmt;
+  // Gentle occlusion keeps streets readable.
+  float clVis = mix(1.0, 0.42 + 0.58 * clSeen, clAmt);
+  float clHigh = smoothstep(3.0, 35.0, clRel);
+  float clLow = 1.0 - smoothstep(4.0, 45.0, clRel);
+  // Sky fill turns cooler with height and on upward faces.
+  float clCool = clAmt * clamp(0.15 + 0.85 * clHigh + 0.25 * clN.y, 0.0, 1.0) * clTint.a;
+  vec3 clSkyTint = mix(vec3(1.0), clTint.rgb, clCool);
+  // Warm bounce gathers low in the canyon and on faces turned toward the street.
+  float clGather = mix(0.5, 2.6, clLow) * mix(1.4, 0.8, clN.y * 0.5 + 0.5);
+  vec3 clIrr = clBounce.rgb * (clB * clGather + 0.45 * clOcc * clLow) * clParams.w;
   #if defined(RE_IndirectDiffuse)
-    irradiance = irradiance * clVis + clIrr;
+    float clLum = dot(irradiance, vec3(0.2126, 0.7152, 0.0722));
+    // Pull some of the engine's warm ground fill out of the sky term; the bounce supplies warmth.
+    vec3 clAmb = mix(irradiance, vec3(clLum), 0.6 * clCool) * clSkyTint;
+    irradiance = clAmb * computeMultiBounceOcclusion(clVis, material.diffuseContribution) + clIrr;
   #endif
   #if defined(RE_IndirectSpecular)
     float clNV = saturate(dot(geometryNormal, geometryViewDir));
     float clSpec = computeSpecularOcclusion(clNV, clVis, material.roughness);
     // What hides the sky is itself lit, so reflections keep some of the city's light.
-    vec3 clFill = clIrr * RECIPROCAL_PI + irradiance * RECIPROCAL_PI * 0.12 * (1.0 - clSpec);
-    radiance = radiance * clSpec + clFill * mix(0.5, 1.0, material.roughness);
+    vec3 clFill = clIrr * RECIPROCAL_PI;
+    float clKeep = ${ssr ? 'clamp(cohRefl.a * (1.0 - smoothstep(0.35, 0.6, material.roughness)), 0.0, 1.0)' : '0.0'};
+    // Traced reflections already show what hides the sky, so only the rest is occluded.
+    radiance = radiance * mix(clSpec, 1.0, clKeep) + clFill * mix(0.6, 1.0, material.roughness) * (1.0 - clKeep);
     #ifdef USE_CLEARCOAT
       clearcoatRadiance = clearcoatRadiance * computeSpecularOcclusion(clNV, clVis, material.clearcoatRoughness) + clFill * 0.5;
     #endif
@@ -138,7 +163,8 @@ export class MaterialPatcher {
   skipRoots = new Set<THREE.Object3D>();
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private u: CityLightUniforms, private s: CityLightSettings) {
-    this.src = buildSource(s);
+    const C = THREE.ShaderChunk as Record<string, string>;
+    this.src = buildSource(s, /vec4 cohRefl/.test(C.lights_fragment_begin));
     this.key = `|citylight1:${s.volSize}:${s.volLevels}:${s.volCell}`;
     this.maxTextures = renderer.capabilities.maxTextures || 16;
     scene.addEventListener('childadded', this.onChild);

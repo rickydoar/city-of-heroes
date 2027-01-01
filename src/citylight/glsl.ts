@@ -19,6 +19,8 @@ export function createUniforms() {
     clVol: { value: new THREE.Vector4(0, 0, 1, 0) },
     /** rgb = bounced sunlight (light colour * intensity * city albedo), a = far bounce amount */
     clBounce: { value: new THREE.Vector4(0, 0, 0, 0) },
+    /** rgb = cool sky-fill tint (luminance ~1), a = strength */
+    clTint: { value: new THREE.Vector4(0.7, 1.0, 1.6, 0) },
   };
 }
 export type CityLightUniforms = ReturnType<typeof createUniforms>;
@@ -69,6 +71,18 @@ export const FULLSCREEN_VERT = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
+
+/** What the engine's render.addPostHook hands over. */
+export interface PostContext {
+  renderer: THREE.WebGLRenderer;
+  camera: THREE.PerspectiveCamera;
+  target: THREE.WebGLRenderTarget;
+  depth: THREE.Texture;
+  width: number;
+  height: number;
+  frame: number;
+  pass(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void;
+}
 
 /** Draws one full-screen material into a target, restoring the renderer's state. */
 export class PassRunner {

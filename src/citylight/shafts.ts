@@ -1,11 +1,11 @@
 // Volumetric sun shafts ported from slop-newyork js/haze.js (MIT, (c) 2026 Mr.doob).
-// No composer access is assumed: a full-screen mesh inside the scene copies the bound depth
-// buffer after opaque geometry, marches at low resolution and adds the result.
+// With the engine's post hooks the passes run there on its depth texture. Otherwise a full-screen
+// mesh inside the scene copies the bound depth buffer after opaque geometry and adds the result.
 import * as THREE from 'three';
 import type { CityLightSettings } from './quality';
-import { FULLSCREEN_VERT, MAP_GLSL, shaderFailed, type CityLightUniforms, type PassRunner } from './glsl';
+import { FULLSCREEN_VERT, MAP_GLSL, shaderFailed, type CityLightUniforms, type PassRunner, type PostContext } from './glsl';
 
-const REACH = 2000;
+const REACH = 3000;
 
 interface DepthFormatGuess { type: THREE.TextureDataType; stencil: boolean }
 const GUESSES: DepthFormatGuess[] = [
@@ -57,7 +57,7 @@ class DepthCapture {
         g = null;
         const order = [...GUESSES];
         if (dt) order.unshift({ type: dt.type as THREE.TextureDataType, stencil: dt.format === THREE.DepthStencilFormat });
-        else if (srcTarget?.stencilBuffer) order.unshift(GUESSES[1]);
+        else if (srcTarget ? srcTarget.stencilBuffer : gl.getContextAttributes()?.stencil) order.unshift(GUESSES[1]);
         for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++);
         for (const cand of order) {
           const t = this.make(cand, w, h);
@@ -123,9 +123,12 @@ export class SunShafts {
   readonly color = new THREE.Color(0, 0, 0);
   density = 0.0012;
   fogDensity = 0.00006;
+  /** Higher values roll off bright in-scattering sooner. */
+  shoulder = 6;
+  readonly hooked: boolean;
   enabled = true;
   useDepth = true;
-  mode: 'depth' | 'heightmap' | 'off' = 'off';
+  mode: 'post' | 'depth' | 'heightmap' | 'off' = 'off';
   onError?: (e: unknown) => void;
   private a: THREE.WebGLRenderTarget;
   private b: THREE.WebGLRenderTarget;
@@ -136,8 +139,11 @@ export class SunShafts {
   private shared: Record<string, THREE.IUniform>;
   private size = new THREE.Vector2();
   private busy = false;
+  private active = false;
+  private unhook?: () => void;
+  private vp = new THREE.Vector4();
 
-  constructor(private renderer: THREE.WebGLRenderer, private runner: PassRunner, u: CityLightUniforms, private s: CityLightSettings, private camera: THREE.Camera, private scene: THREE.Scene) {
+  constructor(private renderer: THREE.WebGLRenderer, private runner: PassRunner, u: CityLightUniforms, private s: CityLightSettings, private camera: THREE.Camera, private scene: THREE.Scene, host?: any) {
     this.depth = new DepthCapture(renderer);
     const rt = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
     this.a = rt();
@@ -148,19 +154,20 @@ export class SunShafts {
     };
     const N = s.shaftSteps;
     this.march = new THREE.ShaderMaterial({
-      uniforms: { ...this.shared, clMap: u.clMap, clNear: u.clNear, clFar: u.clFar, clSun: u.clSun, uHaze: { value: new THREE.Vector2() } },
+      uniforms: { ...this.shared, clMap: u.clMap, clNear: u.clNear, clFar: u.clFar, clSun: u.clSun, uHaze: { value: new THREE.Vector4() }, uFogTex: { value: null } },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 ${MAP_GLSL}
 ${VIEW_GLSL}
-uniform vec2 uHaze;
+uniform vec4 uHaze; // street density, aerial density, shoulder, temporal offset
+uniform sampler2D uFogTex;
 const float DITHER[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
 float hg(float c, float g) { return (1.0 - g * g) / (4.0 * 3.14159265) * pow(1.0 + g * g - 2.0 * g * c, -1.5); }
 void main() {
   ivec2 q = ivec2(gl_FragCoord.xy) & 3;
-  float dither = (DITHER[q.y * 4 + q.x] + 0.5) / 16.0;
+  float dither = fract((DITHER[q.y * 4 + q.x] + 0.5) / 16.0 + uHaze.w);
   vec3 vr = viewRay(vUv);
   vec3 dir = normalize(mat3(uCamWorld) * vr);
   bool mapped = uDepthInfo.x < 0.5;
@@ -189,8 +196,12 @@ void main() {
   }
   float phase = mix(hg(dot(dir, clSun.xyz), 0.7), 1.0 / (4.0 * 3.14159265), 0.35);
   float v = sum * phase;
-  // Soft shoulder: the engine's own fog usually carries some of this glow already.
-  gl_FragColor = vec4(v / (1.0 + v * 6.0), 0.0, 0.0, reach);
+  // Soft shoulder, for engines whose own fog already carries some of this glow.
+  v /= 1.0 + v * uHaze.z;
+  #ifdef CL_FOG_TEX
+    v *= 1.0 - clamp(textureLod(uFogTex, vUv, 0.0).a, 0.0, 1.0);
+  #endif
+  gl_FragColor = vec4(v, 0.0, 0.0, reach);
 }`,
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
     });
@@ -259,14 +270,65 @@ void main() {
     this.mesh.raycast = () => {};
     this.mesh.visible = false;
     this.mesh.layers.mask = camera.layers.mask;
-    this.mesh.onBeforeRender = (_r, _s, cam) => this.beforeDraw(cam);
-    scene.add(this.mesh);
+    this.hooked = typeof host?.addPostHook === 'function';
+    if (this.hooked) {
+      this.host = host;
+      if (host.pipeline?.atmos?.tFog) this.march.defines.CL_FOG_TEX = 1;
+      this.comp.transparent = false;
+      this.comp.toneMapped = false;
+      this.unhook = host.addPostHook('afterFog', (c: PostContext) => this.post(c));
+    } else {
+      this.mesh.onBeforeRender = (_r, _s, cam) => this.beforeDraw(cam);
+      scene.add(this.mesh);
+    }
   }
+  private host: any;
 
   /** Called once per frame from update(). */
   sync() {
-    this.mesh.visible = this.enabled && this.density > 0 && this.color.r + this.color.g + this.color.b > 1e-3;
-    if (!this.mesh.visible) this.mode = 'off';
+    this.active = this.enabled && this.density > 0 && this.color.r + this.color.g + this.color.b > 1e-3;
+    this.mesh.visible = this.active && !this.hooked;
+    if (!this.active) this.mode = 'off';
+  }
+
+  private prepare(pc: THREE.PerspectiveCamera, depth: THREE.Texture | null, w: number, h: number, frame = 0) {
+    const r = this.renderer;
+    this.shared.uDepth.value = depth;
+    const mode = !depth ? 0 : this.hooked ? 1 : r.capabilities.logarithmicDepthBuffer ? 3 : (pc as any).reversedDepth ? 2 : 1;
+    (this.shared.uDepthInfo.value as THREE.Vector4).set(mode, pc.far, 0, 0);
+    (this.shared.uProjInv.value as THREE.Matrix4).copy(pc.projectionMatrixInverse);
+    (this.shared.uCamWorld.value as THREE.Matrix4).copy(pc.matrixWorld);
+    (this.shared.uEye.value as THREE.Vector3).setFromMatrixPosition(pc.matrixWorld);
+    (this.march.uniforms.uHaze.value as THREE.Vector4).set(this.density, this.fogDensity, this.shoulder, (frame * 0.618034) % 1);
+    const lw = Math.max(8, Math.round(w * this.s.shaftScale)), lh = Math.max(8, Math.round(h * this.s.shaftScale));
+    if (this.a.width !== lw || this.a.height !== lh) { this.a.setSize(lw, lh); this.b.setSize(lw, lh); }
+  }
+
+  private check() {
+    const r = this.renderer;
+    if (shaderFailed(r, this.march) || shaderFailed(r, this.blur) || shaderFailed(r, this.comp)) throw new Error('sun shaft shader failed');
+  }
+
+  private fail(e: unknown) {
+    this.enabled = this.active = this.mesh.visible = false;
+    this.mode = 'off';
+    this.onError?.(e);
+  }
+
+  private post(c: PostContext) {
+    if (!this.active || this.host.underwater) return;
+    try {
+      const depth = c.depth ?? this.host.depthTexture ?? null;
+      const temporal = !!this.host.preset?.taa;
+      this.prepare(c.camera, depth, c.width, c.height, temporal ? (c.frame % 64) : 0);
+      this.march.uniforms.uFogTex.value = this.host.pipeline?.atmos?.tFog?.value ?? null;
+      this.comp.uniforms.uGain.value = 1;
+      c.pass(this.march, this.a);
+      c.pass(this.blur, this.b);
+      c.pass(this.comp, c.target);
+      this.check();
+      this.mode = 'post';
+    } catch (e) { this.fail(e); }
   }
 
   private beforeDraw(cam: THREE.Camera) {
@@ -281,35 +343,27 @@ void main() {
       if (target && ((target as any).isWebGLCubeRenderTarget || (target as any).isWebGLArrayRenderTarget)) return;
       if (target) this.size.set(target.width, target.height); else r.getDrawingBufferSize(this.size);
       const w = this.size.x, h = this.size.y;
-      const vp = r.getCurrentViewport(new THREE.Vector4());
+      const vp = r.getCurrentViewport(this.vp);
       if (Math.abs(vp.z - w) > 1 || Math.abs(vp.w - h) > 1) return; // sub-viewports are left alone
       const pc = cam as THREE.PerspectiveCamera;
       const depth = this.useDepth && (!target || target.depthBuffer) ? this.depth.capture(target, w, h) : null;
-      this.shared.uDepth.value = depth;
-      const mode = !depth ? 0 : r.capabilities.logarithmicDepthBuffer ? 3 : (pc as any).reversedDepth ? 2 : 1;
-      (this.shared.uDepthInfo.value as THREE.Vector4).set(mode, pc.far, 0, 0);
-      (this.shared.uProjInv.value as THREE.Matrix4).copy(pc.projectionMatrixInverse);
-      (this.shared.uCamWorld.value as THREE.Matrix4).copy(pc.matrixWorld);
-      (this.shared.uEye.value as THREE.Vector3).setFromMatrixPosition(pc.matrixWorld);
-      (this.march.uniforms.uHaze.value as THREE.Vector2).set(this.density, this.fogDensity);
-      const lw = Math.max(8, Math.round(w * this.s.shaftScale)), lh = Math.max(8, Math.round(h * this.s.shaftScale));
-      if (this.a.width !== lw || this.a.height !== lh) { this.a.setSize(lw, lh); this.b.setSize(lw, lh); }
+      this.prepare(pc, depth, w, h);
       this.runner.run(this.march, this.a);
       this.runner.run(this.blur, this.b);
-      if (shaderFailed(r, this.march) || shaderFailed(r, this.blur) || shaderFailed(r, this.comp)) throw new Error('sun shaft shader failed');
+      this.check();
       this.mode = depth ? 'depth' : 'heightmap';
       // Adding in display space overshoots, so ease off when drawing straight to the canvas.
       gain.value = target ? 1 : 0.6;
     } catch (e) {
-      this.enabled = false;
-      this.mesh.visible = false;
-      this.onError?.(e);
+      this.fail(e);
     } finally {
       this.busy = false;
     }
   }
 
   dispose() {
+    this.active = false;
+    this.unhook?.();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.a.dispose(); this.b.dispose();

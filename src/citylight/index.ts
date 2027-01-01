@@ -1,7 +1,7 @@
 // Additive city-scale lighting derived from a height map of the world.
 // Ported to GLSL from mrdoob/slop-newyork (MIT, (c) 2026 Mr.doob). See dev/citylight/NOTES.md.
 import * as THREE from 'three';
-import type { GameContext, GameModule } from '@/contracts';
+import type { BuildingInfo, GameContext, GameModule } from '@/contracts';
 import { settingsFor, type CityLightSettings } from './quality';
 import { HeightLevel, WorldSampler, sampleLevel, despeckle, deriveLevel, sweepShade, packLevel } from './heightmap';
 import { createUniforms, PassRunner, shaderFailed, type CityLightUniforms } from './glsl';
@@ -39,7 +39,8 @@ export interface CityLightModule extends GameModule {
   stats(): Record<string, unknown>;
 }
 
-const ALBEDO = new THREE.Color(0.36, 0.32, 0.28);
+// Warmer than slop-newyork's 0.36/0.32/0.28 so that bounce reads against the cool sky fill.
+const ALBEDO = new THREE.Color(0.46, 0.32, 0.2);
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 function inert(reason: string): CityLightModule {
@@ -83,6 +84,7 @@ class CityLight implements CityLightModule {
   private jobKind = '';
   private hasNear = false;
   private hasFar = false;
+  private fixed: boolean;
   private fullRebuild = false;
   private dirty: { x: number; z: number; r: number; at: number }[] = [];
   private version = 0;
@@ -116,9 +118,12 @@ class CityLight implements CityLightModule {
     this.sampler = new WorldSampler(ctx.world);
     const n = this.s.mapSize, b = this.sampler.bounds;
     const span = Math.max(b.maxX - b.minX, b.maxZ - b.minZ);
-    this.near = new HeightLevel(n, this.s.nearCell);
-    this.nearBack = new HeightLevel(n, this.s.nearCell);
-    this.far = new HeightLevel(n, Math.max(this.s.nearCell, span / n));
+    // Small worlds get one fixed window with finer cells and no second level.
+    this.fixed = span <= n * this.s.nearCell;
+    const cell = this.fixed ? Math.max(1.5, (span * 1.05) / n) : this.s.nearCell;
+    this.near = new HeightLevel(n, cell);
+    this.nearBack = new HeightLevel(n, cell);
+    this.far = new HeightLevel(n, Math.max(cell, span / n));
     this.far.minX = (b.minX + b.maxX) / 2 - this.far.extent / 2;
     this.far.minZ = (b.minZ + b.maxZ) / 2 - this.far.extent / 2;
     this.atlas = new Uint16Array(n * n * 8);
@@ -134,7 +139,7 @@ class CityLight implements CityLightModule {
     try {
       this.selfTest();
       if (this.s.shaftSteps > 0) {
-        this.shafts = new SunShafts(this.renderer, this.runner, this.uniforms, this.s, ctx.camera, this.scene);
+        this.shafts = new SunShafts(this.renderer, this.runner, this.uniforms, this.s, ctx.camera, this.scene, ctx.render);
         this.shafts.onError = (e) => console.warn('[citylight] sun shafts disabled:', e);
       }
       const preset = (ctx.render as any).cityLight;
@@ -195,12 +200,62 @@ class CityLight implements CityLightModule {
     on('citylight:config', (e) => this.configure(e));
     on('citylight:invalidate', (e) => this.invalidate(e.point ?? (Number.isFinite(e.x) ? e : undefined), e.radius));
     on('citylight:patch', (e) => { if (e.object?.isObject3D) this.patcher.scanAll(e.object); else if (e.material?.isMaterial) this.patcher.patch(e.material); });
-    on('weather:changed', (e) => this.configure({ fog: e.fog, overcast: Math.max(e.overcast ?? 0, e.storm ?? 0) }));
+    on('building:damaged', (e) => this.buildingChanged(e, e.collapsed ? 1.6 : 1));
+    on('building:restored', (e) => this.buildingChanged(e, 1.6));
     const sub = <K extends 'world:destroyed' | 'world:impact'>(k: K, fn: (e: any) => void) => {
       try { const off = ev.on?.(k, (e: any) => { if (!this.dead && e?.point) fn(e); }); if (typeof off === 'function') this.offs.push(off); } catch { /* optional */ }
     };
     sub('world:destroyed', (e) => { if (e.kind === 'building' || e.kind === 'buildingPart' || e.kind === 'ground') this.invalidate(e.point, Math.max(20, (e.size || 10) * 2)); });
-    sub('world:impact', (e) => { if (e.power >= 30) this.invalidate(e.point, Math.max(20, (e.radius || 10) * 1.5)); });
+    sub('world:impact', (e) => {
+      if (!(e.power >= 10)) return;
+      const r = Math.max(20, (e.radius || 10) * 1.5);
+      if (!this.lastImpact || this.clock - this.lastImpact.at > 0.5) this.learn(e.point, Math.min(150, r + 20));
+      this.lastImpact = { x: e.point.x, z: e.point.z, r, at: this.clock };
+      if (e.power >= 30) this.invalidate(e.point, r);
+    });
+  }
+
+  // BuildingAccess has no lookup by id, so remember footprints seen near the camera and recent impacts.
+  private footprints = new Map<number, { x: number; z: number; r: number; h: number }>();
+  private lastImpact: { x: number; z: number; r: number; at: number } | null = null;
+  private rememberClock = 0;
+  private wideLearn = -100;
+
+  private remember(b: BuildingInfo | null | undefined) {
+    if (!b || !Array.isArray(b.footprint) || !b.footprint.length) return null;
+    let f = this.footprints.get(b.id);
+    if (f) return f;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of b.footprint) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    f = { x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.max(x1 - x0, z1 - z0) / 2, h: Math.max(0, (b.topY - b.baseY) || 0) };
+    if (!Number.isFinite(f.x + f.z + f.r)) return null;
+    if (this.footprints.size > 20000) this.footprints.clear();
+    this.footprints.set(b.id, f);
+    return f;
+  }
+
+  private learn(p: { x: number; y?: number; z: number }, r: number) {
+    const acc = this.ctx.world.buildings;
+    if (!acc) return;
+    try {
+      this.tmp2.set(p.x, p.y ?? 0, p.z);
+      if (typeof acc.near === 'function') for (const b of acc.near(this.tmp2, r) ?? []) this.remember(b);
+      else this.remember(acc.at?.(p.x, p.z));
+    } catch { /* optional */ }
+  }
+
+  private buildingChanged(e: any, spread: number) {
+    const acc: any = this.ctx.world.buildings;
+    let f = this.footprints.get(e.id) ?? null;
+    if (!f) {
+      try { f = this.remember(e.building ?? acc?.get?.(e.id) ?? acc?.byId?.(e.id)); } catch { /* optional */ }
+    }
+    const hint = e.point ?? e.position ?? (this.lastImpact && this.clock - this.lastImpact.at < 15 ? this.lastImpact : null);
+    if (!f && hint) { this.learn(hint, 150); f = this.footprints.get(e.id) ?? null; }
+    if (!f && this.clock - this.wideLearn > 10) { this.wideLearn = this.clock; this.learn(this.eye, 900); f = this.footprints.get(e.id) ?? null; }
+    if (f) this.invalidate(f, (f.r + 12 + Math.min(80, f.h * 0.4)) * spread);
+    else if (hint) this.invalidate(hint, Math.max(80, hint.r ?? 0));
+    else this.invalidate(this.eye, 600);
   }
 
   configure(c: CityLightConfig) {
@@ -239,6 +294,12 @@ class CityLight implements CityLightModule {
   // ---------- background work ----------
 
   private place(level: HeightLevel) {
+    if (this.fixed) {
+      const b = this.sampler.bounds;
+      level.minX = (b.minX + b.maxX - level.extent) / 2;
+      level.minZ = (b.minZ + b.maxZ - level.extent) / 2;
+      return;
+    }
     const snap = level.cell * 32;
     level.minX = Math.round((this.eye.x - level.extent / 2) / snap) * snap;
     level.minZ = Math.round((this.eye.z - level.extent / 2) / snap) * snap;
@@ -310,7 +371,7 @@ class CityLight implements CityLightModule {
 
   private *initial(): Generator<void> {
     yield* this.buildNear(false, true);
-    yield* this.buildFar();
+    if (!this.fixed) yield* this.buildFar();
   }
 
   private *resample(list: { x: number; z: number; r: number }[]): Generator<void> {
@@ -336,7 +397,8 @@ class CityLight implements CityLightModule {
 
   private *rebuild(): Generator<void> {
     yield* this.buildNear(false, false);
-    yield* this.buildFar();
+    if (!this.fixed) yield* this.buildFar();
+    else { yield* this.publish(this.near, 1); this.commit(this.near, 1); }
   }
 
   private start(kind: string, job: Generator<void>) { this.jobKind = kind; this.job = job; }
@@ -347,7 +409,7 @@ class CityLight implements CityLightModule {
     if (this.fullRebuild) { this.fullRebuild = false; this.dirty.length = 0; return this.start('rebuild', this.rebuild()); }
     const half = this.near.extent / 2;
     const off = Math.max(Math.abs(this.eye.x - this.near.minX - half), Math.abs(this.eye.z - this.near.minZ - half));
-    if (off > this.near.extent * 0.18) return this.start('move', this.buildNear(true, false));
+    if (!this.fixed && off > this.near.extent * 0.18) return this.start('move', this.buildNear(true, false));
     const due = this.dirty.filter((d) => d.at <= this.clock);
     if (due.length) { this.dirty = this.dirty.filter((d) => d.at > this.clock); return this.start('resample', this.resample(due)); }
     if (this.refreshChanged) { this.refreshChanged = false; return this.start('resample', this.resample([{ x: this.eye.x, z: this.eye.z, r: 500 }])); }
@@ -388,6 +450,8 @@ class CityLight implements CityLightModule {
   // ---------- per frame ----------
 
   private findLight(): any {
+    const own = (this.ctx.render as any).sun;
+    if (own?.isLight && own.visible !== false) return own;
     let best: any = null, score = -1;
     for (const l of this.lights) {
       let root = l, vis = true;
@@ -415,7 +479,10 @@ class CityLight implements CityLightModule {
       }
       ld = ld.lengthSq() > 1e-10 ? ld.normalize() : null;
     }
-    if (src) {
+    if (r.sun && ld) {
+      // The engine's own light is authoritative: clamped near the horizon, the moon at night.
+      this.sun.copy(ld);
+    } else if (src) {
       this.sun.set(src.x, src.y, src.z).normalize();
       // The convention is unstated. Learn it from the scene light, else from the clock.
       if (ld && Math.abs(this.sun.dot(ld)) > 0.95) this.flip = this.sun.dot(ld) < 0;
@@ -441,9 +508,9 @@ class CityLight implements CityLightModule {
   private readEye() {
     this.ctx.camera.updateWorldMatrix(true, false);
     this.eye.setFromMatrixPosition(this.ctx.camera.matrixWorld);
-    const s = this.ctx.world.startPoint;
-    // Before the first frame the camera may still sit at the origin.
-    if (!this.started && s && Number.isFinite(s.x) && this.eye.lengthSq() < 1) this.eye.set(s.x, s.y, s.z);
+    const s = (this.ctx.player as any)?.position ?? this.ctx.world.startPoint;
+    // The engine runs the first update before placing the camera.
+    if (s && Number.isFinite(s.x) && this.eye.lengthSq() < 1) this.eye.set(s.x, s.y, s.z);
   }
 
   private begin() {
@@ -470,8 +537,16 @@ class CityLight implements CityLightModule {
     const c = this.cfg;
     const live = (this.ctx.render as any).cityLight;
     if (live && typeof live === 'object') this.configure(live);
-    const reach = (this.ctx.render as any).shadowDistance;
+    const R: any = this.ctx.render, U: any = R.uniforms ?? {};
     const light = this.findLight();
+    // With a SunLight the shader reads the cascade range itself, which is exact for the frame being drawn.
+    const reach = light?.isSunLight ? undefined : U.shadowFar?.value ?? R.shadowDistance;
+    let fog = c.fog, overcast = c.overcast;
+    const wx = R.weather;
+    if (wx && typeof wx === 'object') {
+      fog = Math.max(fog, Number(wx.fog) || 0);
+      overcast = Math.max(overcast, Number(wx.overcast) || 0, Number(wx.storm) || 0);
+    }
     const night = this.readSun(light);
     this.schedule();
     if (immediate) {
@@ -488,23 +563,33 @@ class CityLight implements CityLightModule {
     if (c.enabled) this.volume.update(this.eye.x, this.eye.z, this.sweptSun, this.version, immediate);
     if (this.volume.ready) this.volFade = Math.min(1, this.volFade + step);
 
-    const up = smooth(0.0, 0.06, this.sun.y);
-    const clear = 1 - 0.8 * Math.min(1, c.overcast);
+    const up = smooth(0.0, 0.05, this.sun.y);
+    const clear = 1 - 0.8 * Math.min(1, overcast);
     const u = this.uniforms;
     u.clSun.value.set(this.sun.x, this.sun.y, this.sun.z, up * Math.min(1, c.shadows));
     const r = c.shadowReach >= 0 ? c.shadowReach : Number.isFinite(reach) ? reach : -1;
     u.clParams.value.set(r, Math.min(1, c.nearFill), Math.min(1, c.skyVisibility) * (1 - 0.6 * night), this.fade);
     u.clVol.value.set(this.volume.center.x, this.volume.center.y, 1 / this.volume.extent, this.volFade);
-    const b = 0.8 * c.bounce * up * (1 - 0.7 * night);
+    u.clTint.value.w = 0.8 * (1 - night) * (1 - 0.5 * Math.min(1, overcast));
+    const b = c.bounce * up * (1 - 0.8 * night);
     u.clBounce.value.set(this.light.r * ALBEDO.r * b, this.light.g * ALBEDO.g * b, this.light.b * ALBEDO.b * b, 0.08 + 0.25 * Math.max(0, this.sun.y));
 
     if (this.shafts) {
       const low = 1 - smooth(0.1, 0.8, this.sun.y);
-      const base = c.haze ?? 0.0003 + 0.0009 * low;
-      this.shafts.density = base * (1 + 2 * Math.min(1, c.fog));
-      const fog: any = this.scene.fog;
-      this.shafts.fogDensity = fog?.isFogExp2 ? Math.min(0.00008, fog.density * 0.3) : 0.00006;
-      this.shafts.color.copy(this.light).multiplyScalar(0.5 * c.shafts * up * clear * (1 - night) * this.fade);
+      const given = Number(U.haze?.value);
+      const heavy = smooth(0.15, 1, fog);
+      if (this.shafts.hooked && Number.isFinite(given)) {
+        // The engine's atmosphere adds no sunlight of its own, so use the full original terms.
+        this.shafts.density = c.haze ?? Math.min(given, 0.003);
+        const fd = Number(R.lighting?.fogDensity);
+        this.shafts.fogDensity = (Number.isFinite(fd) ? fd : 0.00024) * 0.5;
+        this.shafts.shoulder = 3;
+      } else {
+        this.shafts.density = c.haze ?? (0.0003 + 0.0009 * low) * (1 + 1.5 * heavy);
+        const sf: any = this.scene.fog;
+        this.shafts.fogDensity = sf?.isFogExp2 && sf.density > 0 ? Math.min(0.00008, sf.density * 0.3) : 0.00006;
+      }
+      this.shafts.color.copy(this.light).multiplyScalar(0.5 * c.shafts * up * clear * (1 - night) * (1 - 0.6 * heavy) * this.fade);
       this.shafts.sync();
     }
   }
@@ -521,6 +606,7 @@ class CityLight implements CityLightModule {
       this.begin();
       this.readEye();
       if ((this.entityClock -= real) <= 0) { this.entityClock = 2; this.collectEntities(); }
+      if ((this.rememberClock -= real) <= 0) { this.rememberClock = 5; this.learn(this.eye, 250); }
       this.patcher.update(real);
       this.apply(real);
     } catch (e) {
@@ -550,7 +636,7 @@ class CityLight implements CityLightModule {
     return {
       active: !this.dead, reason: this.reason, job: this.jobKind, materials: this.patcher.count, failedMaterials: this.patcher.failures,
       samples: this.sampler.samples, nearReady: this.hasNear, farReady: this.hasFar, volumeReady: this.volume.ready,
-      shafts: this.shafts?.mode ?? 'off', mapSize: this.s.mapSize, nearCell: this.s.nearCell, farCell: this.far.cell,
+      shafts: this.shafts?.mode ?? 'off', mapSize: this.s.mapSize, nearCell: this.near.cell, farCell: this.far.cell,
       sun: this.sun.toArray(),
     };
   }

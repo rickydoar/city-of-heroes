@@ -97,8 +97,13 @@ void main() {
         }
         vec4 mb = clMapAt(before.xz);
         bool roof = before.y > m.r;
-        if (roof) light = litAt(m.g, m.r) * max(uSun.y, 0.0);
+        float sy = max(uSun.y, 0.0);
+        if (roof) light = litAt(m.g, m.r) * sy;
         else light = litAt(mb.g, hit.y) * max(dot(uSun.xz, -normalize(dir.xz)), 0.0);
+        // Further bounces carry light from the sunlit upper canyon down into shaded streets.
+        float above = roof ? litAt(m.g, m.r + 40.0) : litAt(mb.g, max(m.r - 8.0, hit.y));
+        float sunk = clamp((mb.g - hit.y) / 120.0, 0.0, 1.0);
+        light += 0.22 * (0.35 + 0.65 * above) * (1.0 - 0.6 * sunk) * smoothstep(0.0, 0.1, sy);
         break;
       }
       if (p.y > origin.y + ${VOLUME_TOP * 1.4}.0) break;

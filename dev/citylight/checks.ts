@@ -45,7 +45,10 @@ export async function runChecks(base: GameContext, city: City) {
     const odd = new THREE.MeshStandardMaterial(); odd.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', THREE.ShaderChunk.lights_fragment_end); };
     const broken = new THREE.MeshStandardMaterial(); broken.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float clParams;'); };
     const inst = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial(), 2); inst.position.set(500, 40, -430);
-    const sk = new THREE.SkinnedMesh(geo, skin); sk.bind(new THREE.Skeleton([new THREE.Bone()])); sk.position.set(500, 40, -430); sk.frustumCulled = false;
+    const sg = geo.clone(); const nv = sg.attributes.position.count;
+    sg.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(nv * 4), 4));
+    sg.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(nv * 4).fill(0.25), 4));
+    const sk = new THREE.SkinnedMesh(sg, skin); sk.bind(new THREE.Skeleton([new THREE.Bone()])); sk.position.set(500, 40, -430); sk.frustumCulled = false;
     const deep = new THREE.Group();
     t.scene.add(mesh(a), mesh(plain), mesh(phys), mesh(glass), mesh(fx), mesh(opt), mesh(odd), inst, sk, deep);
     draw(t.scene, t.camera); // already compiled before the module arrives
