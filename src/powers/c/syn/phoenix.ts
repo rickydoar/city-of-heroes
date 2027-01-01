@@ -6,7 +6,7 @@ import { PAL, embers, fireSparks, flash, haze, lens } from '../fx/recipes';
 import { refractive } from '../fx/refract';
 import { EMBER, GOLD, S, SPARK, Strips, TAU, Wake, wingTex, live, mat, mesh, smooth, uni, up } from './common';
 import { HeroLight } from './herolight';
-import { ASH, calm, wall } from './pieces';
+import { ASH, HOT, calm, wall } from './pieces';
 import { SP, sprites } from './sprites';
 
 const F = PAL.fire;
@@ -374,37 +374,30 @@ export class Phoenix {
       return t < T + 0.3;
     }, { done: () => { ghost.dispose(); } });
 
-    const floor = g ? g.y : c.y - 4;
-    flash(fx, to, F.a, 14, 0.4, 1.4);
-    fx.light(up(c, 5), F.hex, 6, 40, 1.4);
-    lens(fx, to, 18, 0.6, 1.3);
+    const floor = g ? g.y : c.y - 4, sp = sprites(fx);
+    sp.add(SP.flare, { p: to, s0: 12, s1: 16, life: 0.35, col: HOT, a: 1.4, rot: 0, fin: 0, fout: 1 });
+    fx.light(up(c, 5), F.hex, 5, 40, 1.4);
+    lens(fx, to, 18, 0.6, 1.2);
     fx.sfx?.shockwave(to, 0.8, 0.7, 30); fx.shake(0.6, 0.6);
     fx.sound('explosion.medium', to, 0.8, 1);
-    const sp = sprites(fx);
-    if (g) sp.add(SP.blast, { p: up(g, -1), s0: 16, s1: 22, life: 2.4, col: ASH, a: 0.6, heat: 1, f0: 0.08, f1: 0.9 });
-    else sp.add(SP.air, { p: to, s0: 14, s1: 20, life: 2, col: ASH, a: 0.55, heat: 1, f0: 0.08, f1: 0.85 });
+    if (g) sp.add(SP.blast, { p: up(g, -1), s0: 13, s1: 18, life: 2.4, col: ASH, a: 0.7, heat: 1, f0: 0.1, f1: 0.9 });
+    else sp.add(SP.air, { p: to, s0: 12, s1: 17, life: 2, col: ASH, a: 0.6, heat: 1, f0: 0.1, f1: 0.85 });
     const fwd = hit.clone().setY(0).normalize(), side = V(-fwd.z, 0, fwd.x);
     // The blast opens outward in the shape of the wings.
-    for (const sd of [-1, 1]) for (let i = 0; i < 6; i++) {
-      const a = (i / 5) * 1.3 - 0.1, d = side.clone().multiplyScalar(sd * Math.cos(a)).add(V(0, Math.sin(a) * 0.9 + 0.1, 0)).addScaledVector(fwd, 0.25);
-      for (let j = fx.n(4); j > 0; j--) {
-        const sp = rnd(18, 34);
-        fx.at(P.streak, to, { vx: d.x * sp, vy: d.y * sp, vz: d.z * sp, drag: 3.2, g: -3, s0: rnd(1.2, 2), s1: rnd(2.2, 3.2), life: rnd(0.6, 1), spin: 0.07, delay: 0.05 + i * 0.02, floor });
-      }
-      if (i % 2 === 0) sp.add(SP.air, { p: to.clone().addScaledVector(d, 3), v: d.clone().multiplyScalar(18), drag: 3, s0: 5, s1: 8, life: rnd(0.9, 1.3), col: ASH, a: 0.35, heat: 1, f0: 0.1, f1: 0.65, delay: 0.08 });
+    for (const sd of [-1, 1]) for (let i = 0; i < 4; i++) {
+      const a = (i / 3) * 1.1 + 0.1, d = side.clone().multiplyScalar(sd * Math.cos(a)).add(V(0, Math.sin(a) * 0.9 + 0.1, 0)).addScaledVector(fwd, 0.3).normalize();
+      sp.add(SP.plume, { p: to.clone(), v: d.clone().multiplyScalar(10), drag: 3, axis: d, s0: 3.5, s1: 5.5 - i * 0.5, stretch: 1.8, life: 1.1, a: 1.1, cool: 0.4, fin: 0.1, fout: 0.6, delay: i * 0.03 });
     }
-    plumeBurst(fx, to, 26, 34, 1.5, floor);
-    fireSparks(fx, to, 90, 34); embers(fx, to, 90, 20, EMBER, 3);
-    for (let i = fx.n(8); i > 0; i--) { const d = randDir(); sp.add(SP.puff, { p: V(to.x + d.x * 5, to.y + 3 + Math.abs(d.y) * 4, to.z + d.z * 5), v: V(d.x * 3, rnd(3, 6), d.z * 3), drag: 1, g: -1, s0: 4, s1: 9, life: rnd(2.5, 3.5), col: ASH, a: 0.45, heat: 1, f0: 0.2, delay: rnd(0.5, 1) }); }
+    plumeBurst(fx, to, 14, 30, 1.5, floor, fwd);
+    fireSparks(fx, to, 70, 30); embers(fx, to, 80, 18, EMBER, 3);
+    for (let i = fx.n(6); i > 0; i--) { const d = randDir(); sp.add(SP.puff, { p: V(to.x + d.x * 4, to.y + 4 + Math.abs(d.y) * 4, to.z + d.z * 4), v: V(d.x * 3, rnd(3, 6), d.z * 3), drag: 1, g: -1, s0: 4, s1: 8, life: rnd(2.5, 3.5), col: ASH, a: 0.4, heat: 1, f0: 0.2, delay: rnd(0.6, 1) }); }
     haze(fx, up(to, 4), 12, 2);
     if (g) {
-      wall(fx, g, { r: 15, h: 5, life: 1.1, a: 1.1 });
-      wall(fx, g, { r: 9, h: 7, life: 0.9, a: 1.15 });
-      sp.add(SP.plume, { p: up(g, -1), s0: 7, s1: 8, stretch: 1.7, life: 1.4, a: 1.1, cool: 0.4, fin: 0.08, fout: 0.6 });
-      fx.decal(D.light, g, 22, 1.2, GOLD, 1.4);
+      wall(fx, g, { r: 14, h: 4, life: 1, a: 1.05 });
+      sp.add(SP.plume, { p: up(g, -1), s0: 6, s1: 7, stretch: 1.7, life: 1.4, a: 1.1, cool: 0.4, fin: 0.08, fout: 0.6 });
+      fx.decal(D.light, g, 22, 1.2, GOLD, 1.2);
       fx.decal(D.scorch, g, 11, 16, WHITE, 1.3);
       fx.decal(D.crack, g, 8, 12, F.a, 1.2);
-      fx.debris('rubble', up(g, 0.5), 12, 12, 0.12, { floor: g.y, life: 2 });
     }
   }
 }

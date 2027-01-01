@@ -71,7 +71,7 @@ export function slag(fx: Fx, r: number) {
 }
 
 interface Body { o: THREE.Object3D; p: Vec3; a: number; r: number; gone: boolean; prop?: unknown }
-interface Held { b: Body; w: Wake; w2: Wake; seed: number; fly: number; done: boolean; last: Vec3; s: number; vel: Vec3; arc: Vec3[] }
+interface Held { b: Body; w: Wake; w2: Wake; seed: number; fly: number; done: boolean; last: Vec3; s: number; vel: Vec3; arc: Vec3[]; near: number }
 
 /** Visuals for one cast of Inferno Orbit. */
 export class Orbit {
@@ -86,7 +86,7 @@ export class Orbit {
     this.strips = new Strips(fx, 4000); this.gr = ground(k, g, R0 * 1.7); calm(k, g, 20, 4);
     this.glow = new HeroLight(fx, k.pl.avatar?.object);
     for (const b of bodies) {
-      this.held.push({ b, w: new Wake(0.5, 36), w2: new Wake(0.5, 30), seed: rnd(0, 10), fly: -1, done: false, last: b.p.clone(), s: Math.min(1.6, Math.max(0.6, b.r)), vel: V(), arc: Array.from({ length: 16 }, () => V()) });
+      this.held.push({ b, w: new Wake(0.5, 36), w2: new Wake(0.5, 30), seed: rnd(0, 10), fly: -1, done: false, last: b.p.clone(), s: Math.min(1.6, Math.max(0.6, b.r)), vel: V(), near: 1, arc: Array.from({ length: 16 }, () => V()) });
       if (!b.prop) {
         fx.debris('rubble', b.p, 6, 7, 0.1, { floor: b.p.y });
         fx.decal(D.crack, b.p, 1.6, 12, HOT, 1);
@@ -141,7 +141,7 @@ export class Orbit {
     const now = this.k.fx.time, ign = smooth(0.1, 0.7, this.t);
     for (const h of this.held) {
       if (h.done || (h.b.gone && h.fly < 0)) continue;
-      const p = this.pos(h), z = h.s;
+      const p = this.pos(h), z = h.s * h.near; if (z < 0.05) continue;
       // Flame wraps the body and streams back along its path.
       const ax = h.vel.lengthSq() > 1 ? h.vel.clone().normalize().negate().add(V(0, h.fly >= 0 ? 0.1 : 0.45, 0)).normalize() : V(0, 1, 0);
       s.draw(SP.plume, p.clone().addScaledVector(ax, -z * 0.8), z * 1.7, h.seed * 5 + now * 26, WHITE, 0.95 * ign, { axis: ax, stretch: 1.6, seed: (h.seed % 1) });
@@ -200,7 +200,9 @@ export class Orbit {
           h.w2.push(V(p.x + Math.cos(t * 16 + h.seed) * h.s, p.y + Math.sin(t * 16 + h.seed) * h.s, p.z + Math.sin(t * 16 + h.seed + 1) * h.s), dt);
         }
         const wind = this.windup(h);
-        if (ru) { ru.uHeat.value = ign * (1 + wind * 0.4 + (h.fly >= 0 ? 0.3 : 0)); ru.uPsi.value = (1 - ign) * 1.2 + 0.1 + wind * 1.5; }
+        // Slabs passing the lens shrink away so they never fill the view.
+        const near = smooth(2.5, 6, p.distanceTo(k.ctx.camera.position)); h.near = near;
+        if (ru) { b.o.scale.setScalar(Math.max(0.001, near)); ru.uHeat.value = ign * (1 + wind * 0.4 + (h.fly >= 0 ? 0.3 : 0)); ru.uPsi.value = (1 - ign) * 1.2 + 0.1 + wind * 1.5; }
         for (let i = fx.n((h.fly >= 0 ? 90 : 16) * dt * ign); i > 0; i--) fx.emit(P.ember, p.x + rnd(-0.5, 0.5) * h.s, p.y + rnd(-0.3, 0.6) * h.s, p.z + rnd(-0.5, 0.5) * h.s, { vx: h.vel.x * 0.3 + rnd(-1, 1), vy: rnd(1, 3.5), vz: h.vel.z * 0.3 + rnd(-1, 1), drag: 1.5, s0: rnd(0.04, 0.08), s1: 0.015, life: rnd(0.5, 1.2), col: EMBER, a: 10, turb: 1.5 });
         // Tether from the hero's hand, strongest while lifting and winding up.
         const tie = Math.max(1 - smooth(0.5, 1.3, t), wind, h.fly >= 0 ? 1 - smooth(0, 0.12, t - h.fly) : 0);
@@ -210,7 +212,7 @@ export class Orbit {
           s.add(h.arc, (x) => 0.15 + 0.4 * Math.sin(x * 3.14), PSI, 1.6 * tie, S.kinetic, h.seed, -t * 10);
         }
       } else { h.done = true; if (h.w.fade(dt)) any = true; h.w2.fade(dt); }
-      h.w.draw(s, h.s * (h.fly >= 0 ? 1.25 : 1.0), WHITE, (on ? 1.1 : 0.6) * ign, S.fire);
+      h.w.draw(s, h.s * (h.fly >= 0 ? 1.25 : 1.0), WHITE, (on ? 1.1 : 0.6) * ign * (0.3 + 0.7 * h.near), S.fire);
       if (h.fly >= 0) h.w2.draw(s, h.s * 0.5, PSI, 0.9, S.kinetic);
     }
 

@@ -120,7 +120,7 @@ const phoenixWings = makeSynergy({
         if (low) k.hub.ignite(g, 6, 5);
         ph.finish(c, low ? g : null);
         for (const e of k.aoe(c, 18, 80, { fx: false, kb: 20, up: 12, destr: 55, tags: ['ultimate'] })) k.afflict(e, 2);
-        if (low) k.nova(g, 14, 20, { dur: 0.6, h: 2, destr: 0 });
+        if (low) k.nova(g, 14, 20, { fx: false, dur: 0.6, h: 2, destr: 0 });
         k.fx.sfx?.hitStop(0.06);
       },
     });
