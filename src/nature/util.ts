@@ -61,8 +61,8 @@ export interface QualityPreset {
   maxDynamic: number; particles: number; impostorShadows: number; density: number;
 }
 export const QUALITY: Record<Quality, QualityPreset> = {
-  low: { lodScale: 0.6, far: 900, farLow: 550, maxImpostors: 8000, maxNear: 24, maxMid: 120, az: 8, el: 3, tile: 64, grassRadius: 16, grassDensity: 0.5, shrubRadius: 70, maxDynamic: 12, particles: 600, impostorShadows: 0, density: 0.6 },
-  medium: { lodScale: 0.8, far: 1400, farLow: 800, maxImpostors: 16000, maxNear: 40, maxMid: 220, az: 12, el: 4, tile: 64, grassRadius: 24, grassDensity: 0.75, shrubRadius: 100, maxDynamic: 24, particles: 1200, impostorShadows: 160, density: 0.8 },
-  high: { lodScale: 1, far: 2000, farLow: 1100, maxImpostors: 28000, maxNear: 60, maxMid: 360, az: 12, el: 4, tile: 96, grassRadius: 32, grassDensity: 1, shrubRadius: 130, maxDynamic: 40, particles: 2000, impostorShadows: 260, density: 1 },
-  ultra: { lodScale: 1.3, far: 2800, farLow: 1400, maxImpostors: 40000, maxNear: 90, maxMid: 520, az: 12, el: 4, tile: 112, grassRadius: 42, grassDensity: 1.3, shrubRadius: 160, maxDynamic: 60, particles: 3000, impostorShadows: 360, density: 1.15 },
+  low: { lodScale: 0.6, far: 900, farLow: 550, maxImpostors: 8000, maxNear: 16, maxMid: 100, az: 8, el: 3, tile: 64, grassRadius: 16, grassDensity: 0.5, shrubRadius: 70, maxDynamic: 12, particles: 600, impostorShadows: 0, density: 0.6 },
+  medium: { lodScale: 0.8, far: 1400, farLow: 800, maxImpostors: 16000, maxNear: 28, maxMid: 180, az: 12, el: 4, tile: 64, grassRadius: 24, grassDensity: 0.75, shrubRadius: 100, maxDynamic: 24, particles: 1200, impostorShadows: 160, density: 0.8 },
+  high: { lodScale: 1, far: 2000, farLow: 1100, maxImpostors: 28000, maxNear: 40, maxMid: 280, az: 12, el: 4, tile: 96, grassRadius: 32, grassDensity: 1, shrubRadius: 130, maxDynamic: 40, particles: 2000, impostorShadows: 260, density: 1 },
+  ultra: { lodScale: 1.3, far: 2800, farLow: 1400, maxImpostors: 40000, maxNear: 60, maxMid: 400, az: 12, el: 4, tile: 112, grassRadius: 42, grassDensity: 1.3, shrubRadius: 160, maxDynamic: 60, particles: 3000, impostorShadows: 360, density: 1.15 },
 };

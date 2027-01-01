@@ -6,6 +6,7 @@ import { NatureFx } from './fx';
 import { Grass } from './grass';
 import { createImpostors } from './impostors';
 import { createSharedUniforms, createTreeMaterials } from './materials';
+import { Grounding } from './pits';
 import { Placement, loadGeo } from './placement';
 import { buildModels } from './species';
 import { loadTextures } from './textures';
@@ -15,7 +16,7 @@ export interface NatureModule extends GameModule {
   group: THREE.Group;
   /** 0 calm .. 1 default breeze .. 3 storm. */
   setWind(k: number): void;
-  /** Pushes trunks out of a moving capsule. Returns true on contact. */
+  /** Pushes a moving capsule out of tree trunks. Returns true on contact. */
   collide(pos: THREE.Vector3, radius: number): boolean;
   impact(i: ImpactInfo): void;
   reset(): void;
@@ -40,14 +41,16 @@ export async function createNature(ctx: GameContext): Promise<NatureModule> {
   const mats = createTreeMaterials(tex, u, false), dyn = createTreeMaterials(tex, u, true);
   const treeModels = models.filter((_, i) => !species.some((s) => s.shrub && s.models.includes(i)));
   const imp = createImpostors(renderer, treeModels, tex, u, q);
-  const placement = new Placement(ctx.world, models, species, geo, q.density);
+  const placement = new Placement(ctx.world, models, species, geo, q.density, ctx.scene);
   const field = new Field(models, placement, mats, imp, u, q);
+  const grounding = new Grounding(models);
+  field.onRebuild = () => grounding.fill(field.nearList);
   const grass = new Grass(ctx.world, placement, tex, u, q);
   const fx = new NatureFx(tex, q.particles);
   const destruction = new TreeDestruction(ctx, field, models, species, dyn, fx, grass, u, q);
   const group = new THREE.Group();
   group.name = 'Nature';
-  group.add(field.group, grass.mesh, destruction.group, fx.group);
+  group.add(field.group, grounding.group, grass.mesh, destruction.group, fx.group);
   ctx.scene.add(group);
 
   const cam = new THREE.Vector3();
@@ -67,10 +70,42 @@ export async function createNature(ctx: GameContext): Promise<NatureModule> {
   on('nature:wind', (e) => { if (typeof e?.strength === 'number') wind = e.strength; });
   on('nature:reset', () => destruction.reset());
   on('nature:gust', (e) => { if (e?.point) destruction.blast(e.point, e.radius ?? 20, e.strength ?? 1); });
-  on('nature:ignite-at', (e) => {
-    if (!e?.point) return;
-    for (const t of field.query(e.point, e.radius ?? 5)) if (Math.hypot(t.x - e.point.x, t.z - e.point.z) < (e.radius ?? 5)) destruction.ignite(t, !!e.byPlayer);
-  });
+  on('nature:ignite-at', (e) => { if (e?.point) destruction.igniteAt(e.point, e.radius ?? 5, !!e.byPlayer); });
+  // Ground fires simulated by the fire power pack.
+  on('powersC:ignite', (e) => { if (e?.point) destruction.igniteAt(e.point, Math.min(Number(e.data) || 3, 40), true); });
+  on('powersC:spread', (e) => { if (e?.point) destruction.igniteAt(e.point, 2.5, true); });
+  on('powersC:quench', (e) => { if (e?.point) destruction.quench(e.point, 5); });
+  on('city:explosion', (e) => { if (e?.point) destruction.igniteAt(e.point, Math.min((e.radius || 6) * 0.6, 10), !!e.byPlayer); });
+  on('ground:cut', (e) => { if (e?.r > 0 && Number.isFinite(e.x) && Number.isFinite(e.z)) grass.scar(e.x, e.z, e.r * 1.6); });
+  const offLand = ctx.events?.on?.('player:landed', (e) => { if (e?.point && e.speed > 20) destruction.blast(e.point, 10 + e.speed * 0.5, Math.min(1.5, e.speed / 40)); });
+  if (offLand) offs.push(offLand);
+
+  let hooked = false;
+  const hook = () => {
+    if (hooked || !ctx.kit?.addModifier) return;
+    hooked = true;
+    const off = ctx.kit.addModifier({
+      id: 'nature.uproot', priority: -10,
+      before: (e) => {
+        if (e.move !== 'grab' || e.prop || e.targets.length || e.cancelled) return;
+        const st = ctx.kit.stats;
+        if (st.maxLiftMass < 300) return;
+        const o = ctx.player.position, range = st.grabRange;
+        let best = null, score = Infinity;
+        for (const t of field.query(o, range)) {
+          if (t.shrub || t.state) continue;
+          const dx = t.x - o.x, dz = t.z - o.z, dist = Math.hypot(dx, dz);
+          if (dist > range + 1 || Math.abs(t.y - o.y) > Math.max(4, range)) continue;
+          const facing = (dx * e.dir.x + dz * e.dir.z) / (dist * Math.hypot(e.dir.x, e.dir.z) || 1);
+          if (facing < 0.5 || destruction.massOf(t) > st.maxLiftMass) continue;
+          const sc = dist / range + (1 - facing) * 2;
+          if (sc < score) { score = sc; best = t; }
+        }
+        if (best) { const p = destruction.uproot(best, ctx.player); if (p) e.prop = p; }
+      },
+    });
+    if (off) offs.push(off);
+  };
 
   let time = 0, wind = 1;
   const tmpC = new THREE.Color();
@@ -101,7 +136,7 @@ export async function createNature(ctx: GameContext): Promise<NatureModule> {
     stats: () => ({ ...field.stats, inventory: placement.inventory, dynamic: destruction.list.length }),
     debug: { field, placement, destruction, models },
     update(dt) {
-      register();
+      register(); hook();
       time += dt;
       u.uTime.value = time;
       ctx.camera.getWorldPosition(cam);
@@ -113,6 +148,9 @@ export async function createNature(ctx: GameContext): Promise<NatureModule> {
       const L = fx.uniforms.uLight.value;
       if (ru?.skyFill && ru.sunColor) L.copy(ru.sunColor.value).multiplyScalar(0.22).add(tmpC.copy(ru.skyFill.value).multiplyScalar(0.6));
       else L.setRGB(1.25, 1.15, 1.05).multiplyScalar(1 - (ru?.night?.value ?? 0) * 0.9);
+      if (ru?.sunDir) u.uSunDir.value.copy(ru.sunDir.value);
+      if (ru?.skyFill && ru.sunColor) u.uScatter.value.copy(ru.sunColor.value).multiplyScalar(0.05);
+      else u.uScatter.value.setRGB(0.2, 0.17, 0.14).multiplyScalar(1 - (ru?.night?.value ?? 0));
       const storm = ctx.render.weather?.storm ?? 0;
       u.uWind.value += (wind + storm * 2.5 - u.uWind.value) * Math.min(1, dt);
       fx.update(dt, time);
@@ -120,7 +158,7 @@ export async function createNature(ctx: GameContext): Promise<NatureModule> {
     dispose() {
       offs.forEach((f) => f());
       ctx.scene.remove(group);
-      destruction.dispose(); field.dispose(); grass.dispose(); fx.dispose(); imp.dispose();
+      destruction.dispose(); grounding.dispose(); field.dispose(); grass.dispose(); fx.dispose(); imp.dispose();
       for (const m of [mats.mat, mats.depth, dyn.mat, dyn.depth]) m.dispose();
       for (const m of models) m.lods.forEach((g) => g.dispose());
       for (const t of [tex.leaves, tex.leafNormals, tex.bark, tex.barkNormals]) t.dispose();
