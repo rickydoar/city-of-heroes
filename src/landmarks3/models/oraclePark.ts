@@ -34,64 +34,11 @@ const hex = (r: number, g: number, bl: number) => {
   const e = (v: number) => Math.round(255 * Math.min(1, v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
   return (e(r) << 16) | (e(g) << 8) | e(bl);
 };
-/** Clip a convex or concave polygon to one side of an axis-aligned line (Sutherland-Hodgman). */
-function clip(p: P2[], ax: 0 | 1, v: number, keepAbove: boolean): P2[] {
-  const out: P2[] = [];
-  for (let i = 0; i < p.length; i++) {
-    const a = p[i], c = p[(i + 1) % p.length];
-    const ia = keepAbove ? a[ax] >= v : a[ax] <= v, ic = keepAbove ? c[ax] >= v : c[ax] <= v;
-    if (ia) out.push(a);
-    if (ia !== ic) out.push(lerp2(a, c, (v - a[ax]) / (c[ax] - a[ax])));
-  }
-  return out;
-}
-const rectClip = (p: P2[], x0: number, x1: number, y0: number, y1: number) => {
-  let q = p;
-  if (x0 > -1e3) q = clip(q, 0, x0, true);
-  if (x1 < 1e3 && q.length) q = clip(q, 0, x1, false);
-  if (y0 > -1e3 && q.length) q = clip(q, 1, y0, true);
-  if (y1 < 1e3 && q.length) q = clip(q, 1, y1, false);
-  return q;
-};
-
-/** Grass surface. The field shader's mowing checker is softened by counter-tinting each cell. */
+/** Grass surface; the field shader draws the mowing checker. */
 function mownGrass(b: Builder, L: Layout, inner: P2[]) {
-  const uv = (p: P2) => L.toF(p);
-  const K = Math.SQRT1_2;
-  const toR = ([x, y]: P2): P2 => [(x + y) * K, (y - x) * K];
-  const fromR = ([r, s]: P2): P2 => L.F((r - s) * K, (r + s) * K);
-  const base = 0.8, tone = (k: number, g = 1) => hex(base * k * 0.92, base * k * g, base * k * 0.95);
-  const surf = (color: number): Surf => ({ kind: 'field', tex: 'grass', color, glow: 0.65 });
-  if (b.lo) { b.set(surf(tone(1))); polyUV(b, inner, 0, uv); return; }
-  const R = inner.map((p) => toR(L.toF(p)));
-  const emit = (q: P2[], color: number) => { if (q.length < 3) return; b.set(surf(color)); polyUV(b, q.map(fromR), 0, uv); };
-  const INF = 1e4, A = 48;
-  const light = tone(0.97 / 1.1 * 1.05), dark = tone(0.97 / 0.85 * 0.95);
-  // cells that hold infield dirt stay uniform; grass-only cells get the counter tint
-  const mound = toR([0, 18]);
-  const dirty = (i: number, j: number) => {
-    const x0 = i * 6, y0 = j * 6;
-    if (x0 < 0 || y0 < 0) return Math.hypot(Math.max(x0, Math.min(0, x0 + 6)), Math.max(y0, Math.min(0, y0 + 6))) < 4.2;
-    if (x0 >= 6 && x0 + 6 <= 24 && y0 >= 6 && y0 + 6 <= 24) return false;
-    const nx = clamp(mound[0], x0, x0 + 6), ny = clamp(mound[1], y0, y0 + 6);
-    return Math.hypot(nx - mound[0], ny - mound[1]) < 29.2;
-  };
-  const cells = (x0: number, x1: number, y0: number, y1: number, infield = false) => {
-    const region = rectClip(R, x0, x1, y0, y1);
-    if (region.length < 3) return;
-    const xs = region.map((p) => p[0]);
-    for (let i = Math.floor(Math.min(...xs) / 6); i * 6 < Math.max(...xs); i++) {
-      const col = rectClip(region, i * 6, i * 6 + 6, -INF, INF);
-      if (col.length < 3) continue;
-      const cy = col.map((p) => p[1]);
-      for (let j = Math.floor(Math.min(...cy) / 6); j * 6 < Math.max(...cy); j++) emit(rectClip(col, -INF, INF, j * 6, j * 6 + 6), infield && dirty(i, j) ? tone(0.97) : (((i + j) % 2) + 2) % 2 ? light : dark);
-    }
-  };
-  cells(-6, A, -6, A, true);
-  cells(A, INF, -INF, INF);
-  cells(-INF, -6, -INF, INF);
-  cells(-6, A, A, INF);
-  cells(-6, A, -INF, -6);
+  const k = 0.8 * 0.97;
+  b.set({ kind: 'field', tex: 'grass', color: hex(k * 0.92, k, k * 0.95), glow: 0.65 });
+  polyUV(b, inner, 0, (p) => L.toF(p));
 }
 
 function field(c: Ctx, outline: P2[]) {

@@ -15,7 +15,6 @@ export const facade = (tex: Surf['tex'], color: number, style: FacadeStyle, seed
 export const FACADE_BAY: Record<FacadeStyle, [number, number]> = { punched: [3.6, 4], tall: [4.5, 7], arched: [4, 5], ribbon: [3, 3.8], house: [3.2, 3.2], arcade: [7, 9], industrial: [5, 5], shop: [5, 4.5] };
 export const metal = (color: number, m = 1, rough = 0.35, o: Partial<Surf> = {}): Surf => ({ kind: 'shiny', tex: 'metal', color, aux: m * 255, rough, ...o });
 export const lamp = (color: number, i = 1, mode = 0): Surf => ({ kind: 'lamp', color, glow: i, aux: mode });
-export const GOLD = metal(0xd8a848, 1, 0.3, { wear: 0.1 });
 export const IRON = S('metal', 0x2a2c2e, { rough: 0.5 });
 
 /** Window pane. style 0 home, 1 civic, 2 office, 3 shop. */
@@ -119,11 +118,6 @@ export function cornice(p: number, h: number, lod = 0): P2[] {
   return [[0, 0], [p * 0.15, 0], [p * 0.2, h * 0.12], [p * 0.28, h * 0.15], [p * 0.3, h * 0.35], [p * 0.45, h * 0.45], [p * 0.85, h * 0.55], [p * 0.88, h * 0.78], [p, h * 0.9], [p, h], [-0.05, h]];
 }
 export function band(p: number, h: number): P2[] { return [[0, 0], [p, h * 0.15], [p, h * 0.85], [0, h]]; }
-
-/** Cornice along a straight wall in the wall frame. */
-export function ledge(b: Builder, x0: number, x1: number, y: number, p: number, h: number, z = 0) {
-  b.sweep([[x0, z], [x1, z]], y, cornice(p, h, b.lod), false);
-}
 
 /** Classical column. order: 0 tuscan, 1 doric, 2 corinthian. */
 export function column(b: Builder, x: number, y: number, z: number, r: number, h: number, o: { order?: number; cap?: Surf; shaft?: Surf; fluted?: boolean } = {}) {
@@ -314,36 +308,6 @@ export function parapet(b: Builder, p: P2[], y: number, h = 0.9, t = 0.3) {
   b.sweep(p, y, [[0, 0], [0, h], [-t, h], [-t, 0]], true);
 }
 
-/** Leafy shrub made of clustered leaf cards around a dark core. */
-export function shrub(b: Builder, x: number, y: number, z: number, r: number, sy = 0.8, color = 0x9aa888) {
-  if (b.lo) return;
-  const seed = b.rand() * 10, cy = y + r * sy * 0.75;
-  b.with({ kind: 'foliage', color, ao: 0.6 }, () => b.lathe(x, cy, z, [[0.01, -r * sy * 0.7], [r * 0.7, -r * sy * 0.3], [r * 0.72, r * sy * 0.2], [r * 0.4, r * sy * 0.6], [0.01, r * sy * 0.72]], 7, { smooth: true }));
-  const n = b.hi ? Math.min(60, 16 + Math.floor(r * 22)) : 10;
-  b.with({ kind: 'cutout', aux: CUT.leaves, color }, () => {
-    for (let i = 0; i < n; i++) {
-      const v = (i + 0.5) / n, e = Math.asin(-0.5 + 1.5 * v), a = i * 2.39996 + seed;
-      const nx = Math.cos(a) * Math.cos(e), ny = Math.sin(e), nz = Math.sin(a) * Math.cos(e);
-      const k = r * (0.7 + b.rand() * 0.25), s = r * (b.hi ? 0.42 : 0.7) * (0.8 + b.rand() * 0.4);
-      const c: V3 = [x + nx * k, cy + ny * k * sy, z + nz * k];
-      const roll = b.rand() * 6.28, tilt = (b.rand() - 0.5) * 1.2;
-      // card basis, roughly tangent to the blob
-      let tx = -Math.sin(a), tz = Math.cos(a);
-      const ux = -Math.cos(a) * ny, uy = Math.cos(e), uz = -Math.sin(a) * ny;
-      const cr = Math.cos(roll), sr = Math.sin(roll);
-      const T: V3 = [(tx * cr + ux * sr + nx * tilt) * s, uy * sr * s, (tz * cr + uz * sr + nz * tilt) * s];
-      const U: V3 = [(-tx * sr + ux * cr) * s, uy * cr * s, (-tz * sr + uz * cr) * s];
-      const i0 = b.count;
-      for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        const px = c[0] + T[0] * p + U[0] * q, py = c[1] + T[1] * p + U[1] * q, pz = c[2] + T[2] * p + U[2] * q;
-        let mx = px - x, my = (py - cy) / sy + r * 0.3, mz = pz - z; const l = Math.hypot(mx, my, mz) || 1;
-        b.vert(px, py, pz, mx / l, my / l, mz / l, p * 0.5 + 0.5, q * 0.5 + 0.5, 0.45 + 0.55 * Math.min(1, Math.max(0, (py - y) / (r * sy * 1.6))));
-      }
-      b.quadI(i0, i0 + 1, i0 + 2, i0 + 3); b.quadI(i0 + 1, i0, i0 + 3, i0 + 2);
-    }
-  });
-}
-
 /** Flag on a pole. */
 export function flag(b: Builder, x: number, y: number, z: number, h: number, d: Decal = 'flag', size = 2.4, rot = 0.3) {
   b.with(metal(0xc8c8c8, 0.8, 0.4), () => { b.cyl(x, y, z, 0.07 * Math.max(1, h / 10), h, 6, 0.04); if (b.hi) b.sphere(x, y + h, z, 0.12, 6); });
@@ -359,15 +323,6 @@ export function flag(b: Builder, x: number, y: number, z: number, h: number, d: 
       for (let i = 0; i < n; i++) { const a = i0 + i; if (side > 0) b.quadI(a, a + 1, a + n + 2, a + n + 1); else b.quadI(a + 1, a, a + n + 1, a + n + 2); }
     }
   }));
-}
-
-/** Street / plaza lamp post with a night light. */
-export function lampPost(b: Builder, x: number, y: number, z: number, h = 4, real = false) {
-  if (!b.lo) {
-    b.with(IRON, () => { b.lathe(x, y, z, [[0.18, 0], [0.14, 0.6], [0.07, 0.8], [0.05, h]], 8); });
-    b.with(lamp(0xffd09a, 1.5), () => b.sphere(x, y + h + 0.2, z, 0.22, 8, 1.3));
-  }
-  b.light(x, y + h + 0.2, z, 0xffc890, { intensity: real ? 30 : 0, range: 18, glare: 1.6 });
 }
 
 /** Classical urn. */

@@ -127,7 +127,7 @@ function build(b: Builder, geo: Geo) {
     const apt = R('apartment', [40.3, -6.2, 57.8, 7.5]), car = R('carousel', [40.4, -27.9, 57.9, -6.1]);
     const wur = R('wurster', [-23.2, -40.3, 42.8, -16]), pow = R('power', [-68.1, -39, -30.5, -6.4]);
     const plz = R('plaza', [-16.1, -19.4, 21.2, -2.1]), inf = R('infill', [-23.7, 6.8, 3.8, 16.9]);
-    const anx = R('annex', [-67.8, -6.3, -51.7, 10.7]), lnk = R('link', [34.3, 28.5, 37.1, 42.6]);
+    const lnk = R('link', [34.3, 28.5, 37.1, 42.6]);
 
     const COCOA_H = 18, MUST_H = 12, CHOC_H = 20.5;
     const xSplit = cocoa[2], xChoc = cocoa[0], zS = 44.4;

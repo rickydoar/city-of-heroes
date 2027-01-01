@@ -15,7 +15,6 @@ export const KIND = {
   glazing: 5,  // greenhouse glazing with mullions, uv in metres
   seats: 6,    // stadium seating rows, uv in metres (v across rows)
   decal: 7,    // atlas decal (clocks, reliefs, scoreboard), uv in atlas space
-  foliage: 8,  // dense foliage
   cutout: 9,   // alpha-tested lattice / railing / chain link, uv in metres
   field: 10,   // baseball field, uv in metres from home plate
   cloth: 11,   // wind-animated flag, uv 0..1 (u = 0 at the pole)
@@ -26,7 +25,7 @@ export type Kind = keyof typeof KIND;
 export const FACADE = { punched: 0, tall: 1, arched: 2, ribbon: 3, house: 4, arcade: 5, industrial: 6, shop: 7 } as const;
 export type FacadeStyle = keyof typeof FACADE;
 /** Cutout patterns for KIND.cutout. */
-export const CUT = { bars: 0, lattice: 1, mesh: 2, baluster: 3, leaves: 4, spindles: 5, xbrace: 6, grid: 7 } as const;
+export const CUT = { bars: 0, lattice: 1, mesh: 2, baluster: 3, spindles: 5, xbrace: 6, grid: 7 } as const;
 export type CutStyle = keyof typeof CUT;
 
 export interface Surf {

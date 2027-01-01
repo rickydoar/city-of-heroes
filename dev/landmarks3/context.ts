@@ -19,7 +19,7 @@ export async function addContext(scene: THREE.Scene, id: string, O: THREE.Vector
   }
   const trees = c.t.filter(([x, z]) => !clear(O.x + x, O.z + z) && !avoid.some((a) => Math.hypot(a.x - x, a.z - z) < 30));
   if (!trees.length) return;
-  const tex = await new THREE.TextureLoader().loadAsync(import.meta.env.BASE_URL + 'landmarks3/leaves.webp');
+  const tex = await new THREE.TextureLoader().loadAsync(new URL('./assets/leaves.webp', import.meta.url).href);
   tex.colorSpace = THREE.SRGBColorSpace;
   let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];

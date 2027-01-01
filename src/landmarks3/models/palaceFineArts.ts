@@ -1,8 +1,8 @@
-import { type Builder, type Surf, type P2, toPts, centroid, ngon, rect, simplify } from '../builder';
+import { type Builder, type Surf, type P2, toPts, centroid, ngon, rect, simplify, offsetPoly } from '../builder';
 import { S, shade, column, cornice, band, decal, archRing, urn, statue, archPane, metal } from '../kit';
 import type { LandmarkDef, Geo } from '../types';
 
-const STONE = 0xa8916f, TRIM = 0xb09a7a, ROSE = 0x8c6a60, DOME = 0xc4b49c;
+const STONE = 0xa8916f, TRIM = 0xb09a7a, ROSE = 0x8c6a60, DOME = 0xb3a28a;
 const stone: Surf = S('ashlar', STONE, { wear: 0.7, scale: 1.3 });
 const trim: Surf = S('plaster', TRIM, { wear: 0.65 });
 const dark: Surf = S('ashlar', shade(STONE, 0.82), { wear: 0.8 });
@@ -14,6 +14,7 @@ const rotTo = (a: number) => Math.atan2(Math.cos(a), Math.sin(a)); // frame whos
 /** Entablature block over a rectangle: architrave, frieze, cornice. */
 function entablature(b: Builder, p: P2[], y: number, h: number, o: { frieze?: boolean; proj?: number } = {}) {
   const proj = o.proj ?? h * 0.35;
+  if (b.lo) { b.with(trim, () => b.prism(offsetPoly(p, proj * 0.5), y, y + h, { bottom: true })); return; }
   b.with(trim, () => {
     b.prism(p, y, y + h * 0.72, { top: false, bottom: true });
     if (!b.lo) { b.sweep(p, y + h * 0.12, band(0.08, h * 0.14)); b.sweep(p, y + h * 0.3, band(0.14, h * 0.06)); }
@@ -45,7 +46,7 @@ function rotunda(b: Builder, cx: number, cz: number, y0: number, phase: number) 
     b.chunk('root');
     const fl = ngon(0, 0, 25, 8, -phase + step / 2);
     b.with(S('paving', 0x9a9084, { wear: 0.7, glow: 0.15 }), () => { b.prism(fl, -4, 0.6); });
-    b.with(trim, () => { for (let i = 1; i <= 3; i++) b.prism(ngon(0, 0, 25 + i * 0.6, 8, -phase + step / 2), -4, 0.6 - i * 0.18); });
+    if (!b.lo) b.with(trim, () => { for (let i = 1; i <= 3; i++) b.prism(ngon(0, 0, 25 + i * 0.6, 8, -phase + step / 2), -4, 0.6 - i * 0.18); });
     b.solidCyl(0, 0, 25, -4, 0.6);
 
     for (let i = 0; i < 8; i++) {
@@ -59,7 +60,7 @@ function rotunda(b: Builder, cx: number, cz: number, y0: number, phase: number) 
         pts.push([r, 0], [hw, 0], [hw, ENT], [-hw, ENT]);
         b.with(stone, () => b.extrude(pts, -T, 0, { back: true }));
         b.with(trim, () => {
-          archRing(b, 0, spring, r, 0.9, 0.35);
+          if (!b.lo) archRing(b, 0, spring, r, 0.9, 0.35);
           if (!b.lo) {
             archRing(b, 0, spring, r + 0.9, 0.35, 0.55);
             for (const s of [-1, 1]) {
@@ -93,7 +94,7 @@ function rotunda(b: Builder, cx: number, cz: number, y0: number, phase: number) 
           b.aabb(-W / 2, -3, -3, W / 2, POD, D);
           b.aabb(-2.6, POD, -4, 2.6, ENT, 0.8);
         });
-        b.with(trim, () => {
+        if (!b.lo) b.with(trim, () => {
           const pr = rect(0, (D - 3) / 2, W, D + 3);
           b.sweep(pr, POD - 0.8, cornice(0.5, 0.8, b.lod)); b.sweep(pr, 0, [[0.4, -1], [0.4, 1], [0, 1.3]]);
         });
@@ -118,9 +119,9 @@ function rotunda(b: Builder, cx: number, cz: number, y0: number, phase: number) 
         });
         // curved exedra wall with garland relief and urns
         {
-          const ex: P2[] = []; for (let k = 0; k <= 8; k++) { const t = (k / 8 - 0.5) * 2.2; ex.push([Math.sin(t) * 5.5, D - 1.5 + Math.cos(t) * 4.5]); }
+          const ex: P2[] = []; const ne = b.lo ? 3 : 8; for (let k = 0; k <= ne; k++) { const t = (k / ne - 0.5) * 2.2; ex.push([Math.sin(t) * 5.5, D - 1.5 + Math.cos(t) * 4.5]); }
           b.with(stone, () => b.prism(ex, -3, 3.4));
-          b.with(trim, () => { b.sweep(ex, 3.0, cornice(0.3, 0.45, b.lod)); for (const s of [-1, 1]) { if (!b.lo) b.box(s * 3.6, 3.4, D + 0.9, 1.4, 1.0, 1.4); urn(b, s * 3.6, 4.4, D + 0.9, 2.2); } });
+          if (!b.lo) b.with(trim, () => { b.sweep(ex, 3.0, cornice(0.3, 0.45, b.lod)); for (const s of [-1, 1]) { if (!b.lo) b.box(s * 3.6, 3.4, D + 0.9, 1.4, 1.0, 1.4); urn(b, s * 3.6, 4.4, D + 0.9, 2.2); } });
           if (!b.lo) b.walls(ex, 0, (len, _i, p, q) => { if (p[1] > D && q[1] > D) decal(b, 'swag', 0, 0.7, len, 2.9, 0.03, { color: STONE, glow: b.glow, sub: [(_i % 4) / 4, 0, (_i % 4 + 1) / 4, 1] }); });
         }
         b.solid(0, 1, W, D + 3, -3, ENT + EH);
@@ -181,16 +182,16 @@ function pavilion(b: Builder, x: number, y: number, z: number, rot: number) {
     const h = 2.6;
     for (const i of [-1, 1]) for (const j of [-1, 1]) {
       column(b, i * h, 0, j * h, 0.85, CH, { order: 2, shaft: trim, cap: trim, fluted: true });
-      b.with(trim, () => b.box(i * h, -3, j * h, 2.4, 3.4, 2.4));
+      if (!b.lo) b.with(trim, () => b.box(i * h, -3, j * h, 2.4, 3.4, 2.4));
       b.solidCyl(i * h, j * h, 1, -3, CH);
     }
     entablature(b, rect(0, 0, 7.4, 7.4), CH, CE, { proj: 0.8 });
     const y1 = CH + CE;
     b.with(stone, () => b.box(0, y1, 0, 5.6, 4.6, 5.6));
-    b.with(trim, () => { b.sweep(rect(0, 0, 5.6, 5.6), y1 + 4.1, cornice(0.45, 0.6, b.lod)); b.sweep(rect(0, 0, 5.6, 5.6), y1, band(0.3, 0.5)); });
+    if (!b.lo) b.with(trim, () => { b.sweep(rect(0, 0, 5.6, 5.6), y1 + 4.1, cornice(0.45, 0.6, b.lod)); b.sweep(rect(0, 0, 5.6, 5.6), y1, band(0.3, 0.5)); });
     for (let k = 0; k < 4; k++) b.at(0, y1, 0, k * Math.PI / 2, () => {
       if (!b.lo) reliefPanel(b, -1.6, 1.1, 1.6, 3.6, 'relief', 2.8);
-      b.with(trim, () => { if (b.lo) b.box(2.9, 0.6, 2.9, 0.8, 3.4, 0.8); else { b.box(3.0, 0, 3.0, 1.3, 0.7, 1.3); statue(b, 3.05, 0.7, 3.05, 3.6, Math.PI * 1.25, 0.6); } });
+      if (!b.lo) b.with(trim, () => { b.box(3.0, 0, 3.0, 1.3, 0.7, 1.3); statue(b, 3.05, 0.7, 3.05, 3.6, Math.PI * 1.25, 0.6); });
     });
     b.solid(0, 0, 7.4, 7.4, CH, y1 + 4.6);
   });
@@ -212,7 +213,7 @@ function colonnadeRun(b: Builder, path: P2[], y: number) {
     for (const s of [-1, 1]) {
       const x = p[0] - d[1] * s * CW / 2, z = p[1] + d[0] * s * CW / 2;
       column(b, x, 0.3 + y, z, 0.72, CH - 0.3, { order: 2, shaft: trim, cap: trim, fluted: true });
-      b.with(trim, () => b.box(x, y - 3, z, 2, 3.3, 2));
+      if (!b.lo) b.with(trim, () => b.box(x, y - 3, z, 2, 3.3, 2));
       b.solidCyl(x, z, 0.8, y - 3, y + CH);
     }
   }
@@ -225,7 +226,7 @@ function colonnadeRun(b: Builder, path: P2[], y: number) {
         for (const s of [-1, 1]) b.aabb(-0.15, CH, s * CW / 2 - 0.95, len + 0.15, CH + CE, s * CW / 2 + 0.95, '');
         b.aabb(-0.6, CH + 0.2, -CW / 2, 0.6, CH + CE - 0.6, CW / 2, 'fk');
         if (b.hi) b.aabb(len / 2 - 0.3, CH + 0.8, -CW / 2, len / 2 + 0.3, CH + CE - 0.8, CW / 2, 'fk');
-        for (const s of [1, -1]) {
+        if (!b.lo) for (const s of [1, -1]) {
           const path2: P2[] = s > 0 ? [[-0.15, w], [len + 0.15, w]] : [[len + 0.15, -w], [-0.15, -w]];
           b.sweep(path2, CH + CE - 0.8, cornice(0.7, 0.8, b.lod), false);
           if (!b.lo) b.sweep(path2, CH + 0.5, band(0.1, 0.4), false);
@@ -252,7 +253,7 @@ function hall(b: Builder, geo: Geo) {
     const ring = (r0: number, r1: number) => [...arc(r0, s0, s1), ...arc(r1, s1, s0)];
     b.with(wall, () => b.prism(ring(112.5, 155), y - 4, y + 15, { roof }));
     b.with(wall, () => b.prism(ring(130.5, 138.5), y + 15, y + 19.5, { roof }));
-    b.with(htrim, () => {
+    if (!b.lo) b.with(htrim, () => {
       b.sweep(arc(112.5, s0, s1), y + 14, cornice(0.8, 1.1, b.lod), false);
       b.sweep(arc(155, s1, s0), y + 14, cornice(0.8, 1.1, b.lod), false);
       b.sweep(arc(112.5, s0, s1), y + 15, [[0, 0], [0, 1], [-0.5, 1], [-0.5, 0]], false);
