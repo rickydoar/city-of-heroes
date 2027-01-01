@@ -11,8 +11,8 @@ import { PRESETS, type QualityPreset } from './quality';
 import { createSun } from './shadows';
 import { createSky, createSkyUniforms } from './sky';
 import { Rain } from './weather';
+import { WeatherStack, type Weather } from './weatherStack';
 
-type Weather = { fog?: number; overcast?: number; storm?: number; tint?: THREE.ColorRepresentation };
 
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 
@@ -69,7 +69,7 @@ export class Renderer implements RenderSystem {
   private w = { fog: 0.15, overcast: 0, storm: 0, tint: C(1, 1, 1) };
   private wFrom = { fog: 0.15, overcast: 0, storm: 0, tint: C(1, 1, 1) };
   private wTo = { fog: 0.15, overcast: 0, storm: 0, tint: C(1, 1, 1) };
-  private tintIn = C(1, 1, 1);
+  private wx = new WeatherStack();
   private wT = 1;
   private wDur = 1;
   private lightDir = new THREE.Vector3(0, 1, 0);
@@ -165,19 +165,30 @@ export class Renderer implements RenderSystem {
   }
 
   setWeather(w: Weather, transition = 3) {
+    this.wx.apply(w);
+    this.retarget(transition);
+  }
+  /** Layer a temporary change over the current weather. Call the result to remove it. */
+  pushWeather(w: Weather, transition = 1.5) {
+    const off = this.wx.push(w);
+    this.retarget(transition);
+    return (back = transition) => { off(); this.retarget(back); };
+  }
+  /** Weather underneath all temporary changes. */
+  setBaseWeather(w: Weather) { this.wx.setBase(w); this.retarget(0); }
+  /** The weather currently requested. Passing a saved copy back to setWeather ends the change made after saving it. */
+  get weather() { return this.wx.snapshot(); }
+
+  private retarget(transition: number) {
     Object.assign(this.wFrom, { fog: this.w.fog, overcast: this.w.overcast, storm: this.w.storm });
     this.wFrom.tint.copy(this.w.tint);
-    if (w.fog !== undefined) this.wTo.fog = clamp(w.fog, 0, 1);
-    if (w.overcast !== undefined) this.wTo.overcast = clamp(w.overcast, 0, 1);
-    if (w.storm !== undefined) this.wTo.storm = clamp(w.storm, 0, 1);
-    if (w.tint !== undefined && w.tint !== null) {
-      // Keep the hue and drop most of the darkening a mid-grey tint would cause.
-      const t = this.wTo.tint.set(this.tintIn.set(w.tint));
-      t.multiplyScalar(1 / Math.max(t.r, t.g, t.b, 0.05)).lerp(this.tmp.setRGB(1, 1, 1), 0.4);
-    } else if (w.tint === null || Object.keys(w).length === 0 || (w.fog === 0 && w.overcast === 0 && w.storm === 0)) { this.wTo.tint.setRGB(1, 1, 1); this.tintIn.setRGB(1, 1, 1); }
-    if (Object.keys(w).length === 0) Object.assign(this.wTo, { fog: 0.15, overcast: 0, storm: 0 });
+    const n = this.wx.current;
+    Object.assign(this.wTo, { fog: n.fog, overcast: n.overcast, storm: n.storm });
+    // Keep the hue and drop most of the darkening a mid-grey tint would cause.
+    const t = this.wTo.tint.copy(n.tint);
+    t.multiplyScalar(1 / Math.max(t.r, t.g, t.b, 0.05)).lerp(this.tmp.setRGB(1, 1, 1), 0.4);
     this.onWeather?.(this.wTo);
-        this.wT = 0;
+    this.wT = 0;
     this.wDur = Math.max(0, transition);
     if (this.wDur === 0) {
       this.stepWeather(1);
@@ -186,10 +197,6 @@ export class Renderer implements RenderSystem {
       this.envAge = 1e9;
       this.applySky(0);
     }
-  }
-  /** The weather last requested. Passing it back to setWeather restores it exactly. */
-  get weather() {
-    return { fog: this.wTo.fog, overcast: this.wTo.overcast, storm: this.wTo.storm, tint: this.tintIn.clone() };
   }
   /** Remember a quality choice. Resolution follows at once; effect passes change on the next load. */
   setQuality(q: Quality) {

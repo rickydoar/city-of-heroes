@@ -181,7 +181,7 @@ async function start() {
   for (const k of ['fog', 'overcast', 'storm']) if (params.has(k)) wx[k] = Number(params.get(k));
   const audioWeather = (t: { storm: number }) => events.emitAny('audio:weather', { rain: smoothstep(0.2, 0.9, t.storm), storm: t.storm });
   render.onWeather = audioWeather;
-  if (Object.keys(wx).length) render.setWeather(wx, 0);
+  if (Object.keys(wx).length) render.setBaseWeather(wx);
 
   render.onThunder = (s) => setTimeout(() => ctx.audio.play('thunder', { volume: 0.5 + s * 0.5 }), 400 + Math.random() * 1500);
   if (!managed) events.on('level:up', ({ level }) => {
