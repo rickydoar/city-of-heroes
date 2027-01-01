@@ -171,7 +171,7 @@ const OPTS: [string, Opt[]][] = [
   ['Audio', (['master', 'music', 'sfx', 'ambience'] as const).map((k) => ({ k, label: { master: 'Master volume', music: 'Music', sfx: 'Effects', ambience: 'Ambience' }[k], type: 'range' as const, min: 0, max: 1, step: 0.05, fmt: pct }))],
   ['Gameplay', [
     { k: 'difficulty', label: 'Difficulty', type: 'choice', choices: [[0.6, 'Story'], [1, 'Hero'], [1.5, 'Veteran'], [2, 'Nightmare']], hint: 'Scales the damage you take.' },
-    { k: 'sensitivity', label: 'Mouse sensitivity', type: 'range', min: 0.2, max: 3, step: 0.05, fmt: (v) => v.toFixed(2) },
+    { k: 'sensitivity', label: 'Camera sensitivity', hint: 'Hold the right mouse button and drag to look around.', type: 'range', min: 0.2, max: 3, step: 0.05, fmt: (v) => v.toFixed(2) },
     { k: 'invertY', label: 'Invert vertical look', type: 'toggle' },
     { k: 'damageNumbers', label: 'Damage numbers', type: 'toggle' }, { k: 'enemyBars', label: 'Enemy health bars', type: 'toggle' },
     { k: 'minimapRotate', label: 'Rotate minimap', type: 'toggle' }, { k: 'subtitles', label: 'Subtitles', type: 'toggle' }]],
@@ -217,7 +217,7 @@ export class SettingsScreen implements Screen {
       return `<div class="s-row"><div><b>${o.label}</b>${o.hint ? `<small>${o.hint}</small>` : ''}</div><div class="s-c">${c}</div></div>`;
     }).join('');
     if (name === 'Controls') {
-      const fixed = [['Move', 'W A S D'], ['Sprint', 'Shift'], ['Jump / ascend · double-tap to fly', 'Space'], ['Descend', 'C'], ['Dodge', 'Ctrl / Alt'], ['Interact', 'F'], ['Talents', 'T'], ['Ability bar', 'K'], ['Map', 'M'], ['Bestiary', 'B'], ['Journal', 'J'], ['Choose pending power', 'N'], ['Pause', 'Esc']];
+      const fixed = [['Move', 'W A S D'], ['Look around', 'RMB drag'], ['Look while attacking', 'LMB drag'], ['Sprint', 'Shift'], ['Jump / ascend · double-tap to fly', 'Space'], ['Descend', 'C'], ['Dodge', 'Ctrl / Alt'], ['Interact', 'F'], ['Talents', 'T'], ['Ability bar', 'K'], ['Map', 'M'], ['Bestiary', 'B'], ['Journal', 'J'], ['Choose pending power', 'N'], ['Pause', 'Esc']];
       body = `<div class="s-cols"><div><h4>General</h4>${fixed.map(([a, k]) => `<div class="s-row tight"><b>${a}</b><kbd>${k}</kbd></div>`).join('')}</div><div><h4>Ability bar</h4>${SLOTS.map((sl) => `<div class="s-row tight"><b>${SLOT_NAMES[sl]}</b><button class="l-key ${this.rec === sl ? 'rec' : ''}" data-bind="${sl}">${this.rec === sl ? 'Press a key' : esc(this.ui.pw.bindings.label(sl))}</button></div>`).join('')}<p class="s-msg">${esc(this.msg)}</p><button class="btn sm" data-a="resetkeys">Restore defaults</button></div></div>`;
     }
     $(this.el, '.s-body').innerHTML = `<h2>${name}</h2>${body}`;

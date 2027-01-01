@@ -41,6 +41,9 @@ export class Bindings {
   private hit = new Set<string>();
   private up = new Set<string>();
   private off: () => void;
+  private routed = false;
+  private press!: (c: string) => void;
+  private rel!: (c: string) => void;
   listening = true;
 
   constructor() {
@@ -50,8 +53,9 @@ export class Bindings {
     const rel = (c: string) => { if (this.held.delete(c)) this.up.add(c); };
     const kd = (e: KeyboardEvent) => { if (!e.repeat) press(e.code); };
     const ku = (e: KeyboardEvent) => rel(e.code);
-    const md = (e: MouseEvent) => { if ((e.target as HTMLElement)?.tagName === 'CANVAS' || document.pointerLockElement) press('Mouse' + e.button); };
-    const mu = (e: MouseEvent) => rel('Mouse' + e.button);
+    this.press = press; this.rel = rel;
+    const md = (e: MouseEvent) => { if (!this.routed && (e.target as HTMLElement)?.tagName === 'CANVAS') press('Mouse' + e.button); };
+    const mu = (e: MouseEvent) => { if (!this.routed) rel('Mouse' + e.button); };
     const blur = () => this.clear();
     addEventListener('keydown', kd, true); addEventListener('keyup', ku, true);
     addEventListener('mousedown', md, true); addEventListener('mouseup', mu, true); addEventListener('blur', blur);
@@ -59,6 +63,11 @@ export class Bindings {
       removeEventListener('keydown', kd, true); removeEventListener('keyup', ku, true);
       removeEventListener('mousedown', md, true); removeEventListener('mouseup', mu, true); removeEventListener('blur', blur);
     };
+  }
+  /** Take mouse presses from the engine, which separates clicks from camera drags. */
+  routeMouse() {
+    this.routed = true;
+    return (c: string, down: boolean) => (down ? this.press(c) : this.rel(c));
   }
   isCustom(s: SlotId) { return this.map[s] !== DEFAULT_BINDINGS[s]; }
   down(s: SlotId) { return this.held.has(this.map[s]); }

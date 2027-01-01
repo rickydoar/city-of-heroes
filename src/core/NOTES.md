@@ -4,14 +4,14 @@
 
 Load order: audio, world, landmarks*, citylight, nature, city, destruction, detail, hero, player and kit, powers, monsters, bosses, game, missions, ui. The real `ui` loads only alongside the real `game`.
 
-To try one module on this branch, check its folders out and open `/?play&level=10&powers=fire&nolock` (with `src/game`) or `/?level=10&powers=fire` (without). `window.__game` exposes `ctx`, `render`, `player`, `kit`, `rig`, `input`, `loaded`, `errors()` and `step(n, dt, draw)`.
+To try one module on this branch, check its folders out and open `/?play&level=10&powers=fire` (with `src/game`) or `/?level=10&powers=fire` (without). `window.__game` exposes `ctx`, `render`, `player`, `kit`, `rig`, `input`, `loaded`, `errors()` and `step(n, dt, draw)`.
 
 ## URL parameters
-`?quality=low|medium|high|ultra`, `time=<0-24|golden|sunset|midday|twilight|midnight>`, `sunbearing=<deg>`, `scale=<0-1>` (render scale), `freeze` (stop the clock), `fog=`, `overcast=`, `storm=`, `seed=`, `nohud`, `fixedres` (no dynamic resolution), `manual` (drive with `__game.step`), `stub=world,city|all|powers`, `nomonsters` (stub monsters only). `nolock` (drag to look). `level`, `powers` and the other session flags are read by the game module.
+`?quality=low|medium|high|ultra`, `time=<0-24|golden|sunset|midday|twilight|midnight>`, `sunbearing=<deg>`, `scale=<0-1>` (render scale), `freeze` (stop the clock), `fog=`, `overcast=`, `storm=`, `seed=`, `nohud`, `fixedres` (no dynamic resolution), `manual` (drive with `__game.step`), `stub=world,city|all|powers`, `nomonsters` (stub monsters only). `level`, `powers` and the other session flags are read by the game module.
 
 ## Conventions the engine assumes
 - **Camera**: `cam.pitch > 0` looks up. `cam.yaw` uses the same convention as `player.yaw`.
-- **Input**: with `input.enabled = false`, `pause`, `talents` and `map` still register. Disabling input releases pointer lock. `V` also dodges; `U` unsticks the player. Gamepads work.
+- **Input**: with `input.enabled = false`, `pause`, `talents` and `map` still register. The pointer is never locked or hidden. Right-drag turns the camera and a right click fires `secondary`; for held or repeating actions, holding right still for 0.2 s starts the action. Left-drag and middle-drag also turn the camera. The power system can set `input.mouse` to classify and receive mouse presses. `V` also dodges; `U` unsticks the player. Gamepads work.
 - **Pause**: while `game.state.phase === 'paused'` the simulation stops; `game`, `ui` and `audio` keep updating with real dt.
 - **Combat**: modifiers run first, then empower/weaken/vulnerable, then shield absorption, then `target.takeDamage(info)`. `takeDamage` is expected to apply `resist`. Combat applies `info.knockback` through `applyImpulse` and emits `entity:damaged` and `entity:killed` (duplicate kill events for one life are dropped).
 - Combat counts down `status.duration`, removes expired statuses, and ticks `burn`, `irradiated` and `regen` every 0.5 s. `combat.applyStatus(target, s)` adds a status and emits `status:applied`.

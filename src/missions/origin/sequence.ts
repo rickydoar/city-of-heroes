@@ -186,7 +186,7 @@ export class OriginSequence {
       name: 'walk', dur: 40, play: true,
       enter: () => {
         ui.fade(0);
-        this.goal('An ordinary evening', 'Head to the Halcyon demonstration', 'WASD to walk  ·  Shift to jog', this.meet);
+        this.goal('An ordinary evening', 'Head to the Halcyon demonstration', 'WASD to walk  ·  Drag to look  ·  Shift to jog', this.meet);
         ui.say([{ ...JUNE, text: 'Free clean power for the whole city, apparently. Get close and send me a video.' }]);
         this.line(9, { ...PA, text: 'Ladies and gentlemen, the Lantern ignition begins in one minute. Please remain behind the barrier.' });
       },
