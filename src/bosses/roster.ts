@@ -97,7 +97,7 @@ export const ROSTER: BossDef[] = [
       sweep({ id: 'whirl', name: 'Sweeping Arms', dmg: 15, r: 18 }),
       tether({ id: 'grasp', name: 'Sucker Grab', dmg: 10, range: 160, type: 'physical', hold: 1.5 }),
       flak({ id: 'inkflak', name: 'Ink Burst', dmg: 9, r: 10, n: 5, kind: 'glob', el: 'ink', type: 'physical', status: ['blind', 2.5, 1] }),
-      breath({ id: 'jet', name: 'Pressure Jet', dmg: 14, len: 130, dur: 2.5, sweep: 0.1, width: 6, type: 'kinetic', knock: 14 }),
+      breath({ id: 'jet', name: 'Pressure Jet', dmg: 14, len: 130, dur: 2.5, sweep: 0.1, width: 7, type: 'kinetic', knock: 14 }),
       erupt({ id: 'arms', name: 'Arms Through the Street', dmg: 13, n: 6, r: 9, pattern: 'chase', gapT: 0.4, delay: 1.1, range: 200 }),
       volley({ id: 'inkrain', name: 'Ink Spray', dmg: 10, n: 8, kind: 'glob', r: 8, arc: 0.35, speed: 60, spread: 25, pool: 6, el: 'ink', type: 'physical', status: ['slow', 2, 0.3], phase: 1, range: 220 }),
       quake({ id: 'thrash', name: 'Thrashing Arms', dmg: 16, r: 90, n: 3, phase: 1, type: 'physical' }),

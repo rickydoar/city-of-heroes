@@ -83,7 +83,7 @@ void main(){
       gl_FragColor = vec4(vC.rgb*lit, t.a*vC.a*soft);
     } else if (uMode < 1.5) {
       vec3 e = mix(texture2D(map2, u0).rgb, texture2D(map2, u1).rgb, ft);
-      gl_FragColor = vec4((t.rgb*(ambC*1.6 + sunC*0.5) + e*2.2*uGain)*vC.rgb, t.a*vC.a*soft);
+      vec3 base = t.rgb*(ambC*1.6 + sunC*0.5); vec3 cc = vC.r < 0.0 ? vec3(dot(base, vec3(0.33)))*0.7 + (-vC.rgb)*(e.r*0.9*uGain + dot(t.rgb, vec3(0.33))*0.3) : (base + e*2.2*uGain)*vC.rgb; gl_FragColor = vec4(cc, t.a*vC.a*soft);
     } else {
       float l = dot(t.rgb, vec3(0.45, 0.4, 0.15));
       gl_FragColor = vec4(vC.rgb*(l*l*1.6 + l*0.5)*vC.a*soft*uGain, 1.0);
@@ -227,6 +227,22 @@ const BVERT = `uniform float time; uniform sampler2D noise; varying vec2 vUv; va
 void main(){ vUv = uv; float n = texture2D(noise, vec2(uv.x, uv.y*2.0 - time*2.0)).r; vec3 p = position*(1.0 + vec3(1,0,1)*(n-0.5)*0.7);
   vec4 mv = modelViewMatrix*vec4(p,1.0); vFace = abs(dot(normalize(normalMatrix*normal), normalize(-mv.xyz))); gl_Position = projectionMatrix*mv; }`;
 
+const JFRAG = `
+uniform sampler2D noise; uniform vec3 color; uniform vec3 lightC; uniform float time, alpha, len; varying vec2 vUv; varying float vFace;
+void main(){
+  vec2 uv = vec2(vUv.x*3.0, vUv.y*len*0.05 - time*5.0);
+  float n = texture2D(noise, uv).g, n2 = texture2D(noise, uv*vec2(2.0, 1.7) + 0.4).r;
+  float body = vFace*(1.4 - vUv.y*0.6) + (n - 0.5)*0.9 + (n2 - 0.5)*0.5;
+  float a = smoothstep(0.35, 0.9, body) * smoothstep(0.0, 0.03, vUv.y) * smoothstep(1.0, 0.75, vUv.y);
+  vec3 c = color*lightC*(0.55 + 0.9*n + 0.5*vFace*vFace);
+  gl_FragColor = vec4(c, a*alpha*0.95);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+const JVERT = `uniform float time; uniform sampler2D noise; varying vec2 vUv; varying float vFace;
+void main(){ vUv = uv; float n = texture2D(noise, vec2(uv.x*2.0, uv.y*3.0 - time*4.0)).r; vec3 p = position; p.xz *= (0.35 + uv.y*1.3)*(0.8 + n*0.5);
+  vec4 mv = modelViewMatrix*vec4(p,1.0); vFace = abs(dot(normalize(normalMatrix*normal), normalize(-mv.xyz))); gl_Position = projectionMatrix*mv; }`;
+
 export interface Telegraph { mesh: THREE.Mesh; set(prog: number): void; move(p: THREE.Vector3, yaw?: number): void; end(): void }
 export interface Beam { set(a: THREE.Vector3, b: THREE.Vector3, r: number): void; end(): void }
 interface Timed { t: number; life: number; fn: (k: number, dt: number, t: number) => void | boolean; end?: () => void }
@@ -331,14 +347,14 @@ export class Fx {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.283 + rnd(-0.3, 0.3), s = r * rnd(0.8, 1.8) * power, d = r * rnd(0.1, 0.5);
       _a.set(c.x + Math.cos(a) * d, c.y + r * 0.15, c.z + Math.sin(a) * d); _b.set(Math.cos(a) * s, r * rnd(0.1, 0.5) * power, Math.sin(a) * s);
-      this.puff(_a, _b, r * rnd(0.4, 0.7), rnd(1.8, 3.4), color, rnd(0.4, 0.7), { floor: c.y - r * 0.15, glow: rnd(0.75, 1.1) });
+      this.puff(_a, _b, r * rnd(0.35, 0.6), rnd(1.4, 2.8), color, rnd(0.25, 0.42), { floor: c.y - r * 0.15, glow: rnd(0.7, 1.05), size1: r * 1.2 });
     }
   }
   column(c: THREE.Vector3, r: number, h: number, count = 8, color: THREE.ColorRepresentation = ELEM.dust.smoke) {
-    const n = Math.max(1, Math.round(count / 3));
+    const n = Math.max(1, Math.round(count / 4.5));
     for (let i = 0; i < n; i++) {
-      _a.set(c.x + (i ? rnd(-r, r) * 0.6 : 0), c.y, c.z + (i ? rnd(-r, r) * 0.6 : 0)); const s = Math.max(r * 3, h * 1.6) * (i ? rnd(0.5, 0.8) : 1);
-      this.plume.emit({ p: _a, size: s * 0.8, size1: s * 1.25, life: rnd(2.4, 3.4), color, alpha: 0.95, f0: 2, f1: 63, fadeIn: 0.03, rot: 0, spin: 0 });
+      _a.set(c.x + (i ? rnd(-r, r) * 0.6 : 0), c.y, c.z + (i ? rnd(-r, r) * 0.6 : 0)); const s = Math.max(r * 2.4, h * 1.2) * (i ? rnd(0.5, 0.8) : 1);
+      this.plume.emit({ p: _a, size: s * 0.8, size1: s * 1.25, life: rnd(2.4, 3.4), color, alpha: 0.55, f0: 2, f1: 63, fadeIn: 0.03, rot: 0, spin: 0 });
     }
   }
   sparks(c: THREE.Vector3, count: number, speed: number, color: THREE.ColorRepresentation = 0xffa040, size = 0.12, dir?: THREE.Vector3, floor?: number) {
@@ -368,18 +384,18 @@ export class Fx {
       this.shake(c, Math.min(1, 0.25 + r * 0.04) * power, 0.6, 60 + r * 8); return;
     } const sp = Math.min(45, 9 + r * 1.8) * power; const heavy = power > 1.15;
     const dc = E.hot || el === 'shock' || el === 'blood' || el === 'web' ? ELEM.dust.smoke : E.smoke;
-    this.dust(c, r, (10 + r) * power, dc, power);
-    if (r > 3) this.column(c, r * 0.6, r * (heavy ? 2.2 : 1.3) * power, heavy ? 9 : 3, dc);
-    this.rocks(c, r, (8 + r) * power, sp, THREE.MathUtils.clamp(r * 0.045, 0.1, 2.2));
+    this.dust(c, r, Math.min(24, 8 + r * 0.6) * power, dc, power);
+    if (r > 3) this.column(c, r * 0.5, r * (heavy ? 1.3 : 1.0), heavy ? 9 : 3, dc);
+    this.rocks(c, r, Math.min(40, 8 + r) * power, sp, THREE.MathUtils.clamp(r * 0.04, 0.1, 1.6));
     if (el !== 'fire') this.decal(c, r * (heavy ? 1.5 : 1.15), 0, E.glow, E.hot ? 1 : 0);
     if (el === 'fire') { this.explode(c, r * 0.8); this.decal(c, r * 1.2, 1, E.glow, 1); }
     else if (el === 'gamma') this.explode(c, r * 0.7, E.glow);
     else if (el !== 'dust' && el !== 'shock') this.splash(c, r, el);
     if (heavy) {
-      this.rocks(c, r * 0.8, 5, sp * 0.7, THREE.MathUtils.clamp(r * 0.11, 0.25, 4));
+      this.rocks(c, r * 0.8, 5, sp * 0.7, THREE.MathUtils.clamp(r * 0.08, 0.2, 3));
       this.slabs(c, r);
       // fast low skirt of grit
-      for (let i = 0; i < this.n(16); i++) { const a = rnd(0, 6.283); _a.set(c.x, c.y + r * 0.08, c.z); _b.set(Math.cos(a) * r * 4, r * 0.3, Math.sin(a) * r * 4); this.puff(_a, _b, r * 0.3, rnd(0.8, 1.4), 0x6e665c, 0.7, { drag: 3, floor: c.y - 0.5 }); }
+      for (let i = 0; i < this.n(16); i++) { const a = rnd(0, 6.283); _a.set(c.x, c.y + r * 0.08, c.z); _b.set(Math.cos(a) * r * 4, r * 0.3, Math.sin(a) * r * 4); this.puff(_a, _b, r * 0.3, rnd(0.8, 1.4), 0x6e665c, 0.5, { drag: 3, floor: c.y - 0.5 }); }
       this.sparks(_a.set(c.x, c.y + 0.3, c.z), 14, sp * 1.4, 0xffb070, Math.max(0.06, r * 0.008), undefined, c.y);
     }
     this.shake(c, Math.min(1, 0.25 + r * 0.04) * power * (heavy ? 1.4 : 1), heavy ? 0.8 : 0.5, 60 + r * 8);
@@ -389,7 +405,7 @@ export class Fx {
   slabs(c: THREE.Vector3, r: number) {
     const g = new THREE.Group(); g.position.copy(c); const n = this.n(9);
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * 6.283 + rnd(-0.2, 0.2), s = r * rnd(0.14, 0.26), d = r * rnd(0.55, 0.85); const m = new THREE.Mesh(PROPS.chunk.geo, PROPS.chunk.mat);
+      const a = (i / n) * 6.283 + rnd(-0.2, 0.2), s = Math.min(4, r * rnd(0.12, 0.2)), d = r * rnd(0.55, 0.85); const m = new THREE.Mesh(PROPS.chunk.geo, PROPS.chunk.mat);
       const dx = Math.cos(a) * d, dz = Math.sin(a) * d; m.position.set(dx, THREE.MathUtils.clamp(this.ground(c.x + dx, c.z + dz) - c.y, -r, r), dz); m.scale.set(s * 1.5, s * 0.45, s * 1.2); m.rotation.set(0, -a, rnd(0.35, 0.8), 'YXZ'); m.castShadow = m.receiveShadow = true; g.add(m);
     }
     this.root.add(g);
@@ -402,9 +418,12 @@ export class Fx {
         this.boom.emit({ p: c, size: r * 3.4, size1: r * 4, life: rnd(2, 2.6), f0: 1, f1: 63, fadeIn: 0.02, rot: 0, spin: 0 });
         if (r > 8) for (let i = 0; i < 2; i++) this.boom.emit({ p: _a.set(c.x + rnd(-0.6, 0.6) * r, c.y, c.z + rnd(-0.6, 0.6) * r), size: r * 2.2, size1: r * 2.8, life: rnd(1.6, 2.4), f0: 0, f1: 63, fadeIn: 0.05, rot: 0, spin: 0 });
       }
-    } else for (let i = 0; i < this.n(5); i++) {
-      _a.set(c.x + rnd(-0.4, 0.4) * r, c.y + r * rnd(0.3, 0.7), c.z + rnd(-0.4, 0.4) * r); _b.set(rnd(-1, 1) * r * 0.4, r * rnd(0.3, 0.8), rnd(-1, 1) * r * 0.4);
-      this.glowPuff(_a, _b, r * 1.1, rnd(0.6, 1.1), tint, { size1: r * 2.2 }); this.puff(_a, _b, r, 2.5, 0x4a5048, 0.6);
+    } else {
+      // recolor the simulated explosion: its emission is mostly red, so tint through a desaturating path
+      const tc = new THREE.Color(tint).multiplyScalar(-1);
+      if (air) this.burst.emit({ p: c, v: _b.set(0, r * 0.2, 0), size: r * 3, size1: r * 3.8, life: rnd(1.6, 2.2), f0: 1, f1: 63, fadeIn: 0.02, spin: 0.1, color: tc });
+      else this.boom.emit({ p: c, size: r * 3.4, size1: r * 4, life: rnd(2, 2.6), f0: 1, f1: 63, fadeIn: 0.02, rot: 0, spin: 0, color: tc });
+      _a.set(c.x, c.y + r * 0.4, c.z); this.glowPuff(_a, _b.set(0, r * 0.5, 0), r * 1.6, 0.6, tint, { size1: r * 2.6, glow: 0.6 });
     }
     const col = tint ?? 0xff8030; _a.copy(c); if (!air) _a.y += r * 0.4;
     this.sparks(_a, 24, 15 + r * 2, col, Math.max(0.08, r * 0.012), undefined, air ? undefined : c.y);
@@ -422,13 +441,13 @@ export class Fx {
   }
   /** Expanding wall of dust. */
   ringWave(c: THREE.Vector3, r0: number, r1: number, dur: number, el: Element = 'dust') {
-    const E = ELEM[el]; const o = c.clone(); let acc = 0; const w = Math.max(1.5, r1 * 0.06);
+    const E = ELEM[el]; const o = c.clone(); let acc = 0; const w = Math.min(8, Math.max(1.2, r1 * 0.05));
     this.vis(dur, (k, dt) => {
-      const r = r0 + (r1 - r0) * k; acc += dt * 110 * this.k * Math.min(3, 1 + r / 20);
+      const r = r0 + (r1 - r0) * k; acc += dt * 80 * this.k * Math.min(3, 1 + r / 20);
       while (acc > 1) {
         acc--; const a = rnd(0, 6.283); _a.set(o.x + Math.cos(a) * r, 0, o.z + Math.sin(a) * r); const gy = this.ground(_a.x, _a.z); _b.set(Math.cos(a) * w * 2, w * rnd(0.5, 1.5), Math.sin(a) * w * 2);
-        _a.y = gy + w * 0.5; this.puff(_a, _b, w * rnd(2, 3.2), rnd(0.9, 1.6), this.wet(_a.x, _a.z) ? ELEM.water.smoke : E.hot ? ELEM.dust.smoke : E.smoke, rnd(0.35, 0.6), { floor: gy - w * 0.5 });
-        if (E.hot) this.glowPuff(_a, _b, w * 1.5, 0.5, E.glow);
+        _a.y = gy + w * 0.5; this.puff(_a, _b, w * rnd(1.6, 2.6), rnd(0.8, 1.4), this.wet(_a.x, _a.z) ? ELEM.water.smoke : E.hot ? ELEM.dust.smoke : E.smoke, rnd(0.3, 0.5), { floor: gy - w * 0.5 });
+        if (E.hot && Math.random() < 0.3) this.glowPuff(_a, _b, w * 1.5, 0.5, E.glow, { glow: 0.4 });
         if (Math.random() < 0.15 && !this.wet(_a.x, _a.z)) this.debris.emit(_a, _b.set(_b.x, w * 4, _b.z), w * 0.15, gy);
       }
     }, () => {});
@@ -473,9 +492,10 @@ export class Fx {
       () => { holder.removeFromParent(); m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
     return { mesh: m, set: (p) => (u.prog.value = p), move, end: () => { if (dying < 0) dying = 0; void t; } };
   }
-  beam(color: THREE.ColorRepresentation): Beam {
-    const u = { noise: { value: TEX.noise }, color: { value: new THREE.Color(color) }, time: { value: 0 }, alpha: { value: 0 }, len: { value: 10 } };
-    const g = new THREE.Group(); const mat = new THREE.ShaderMaterial({ vertexShader: BVERT, fragmentShader: BFRAG, uniforms: u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  /** Additive energy beam, or an opaque-ish liquid jet. */
+  beam(color: THREE.ColorRepresentation, liquid = false): Beam {
+    const u = { noise: { value: TEX.noise }, color: { value: new THREE.Color(color) }, time: { value: 0 }, alpha: { value: 0 }, len: { value: 10 }, lightC: this.shared.lightC };
+    const g = new THREE.Group(); const mat = liquid ? new THREE.ShaderMaterial({ vertexShader: JVERT, fragmentShader: JFRAG, uniforms: u, transparent: true, depthWrite: false }) : new THREE.ShaderMaterial({ vertexShader: BVERT, fragmentShader: BFRAG, uniforms: u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
     const a = new THREE.Mesh(this.beamGeo, mat), b = new THREE.Mesh(this.beamGeo, mat); b.scale.set(1.9, 1, 1.9); a.frustumCulled = b.frustumCulled = false; a.renderOrder = b.renderOrder = 12; g.add(a, b); this.root.add(g);
     let dying = false;
     this.vis(Infinity, (_k, dt) => { u.time.value += dt; u.alpha.value += ((dying ? 0 : 1) - u.alpha.value) * Math.min(1, dt * 12); if (dying && u.alpha.value < 0.03) return false; }, () => { g.removeFromParent(); mat.dispose(); });

@@ -227,7 +227,7 @@ export const breath = (o: Base & { len: number; dur?: number; sweep?: number; wi
   const src = o.from ?? 'mouth';
   yield* windup(b, w, 0.75, (k) => { tg.set(k); tg.move(b.onGround(b.position), b.yaw); const m = b.sock(src); if (E.hot || o.beam) b.fx.glowPuff(m, V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)), width * (0.3 + k * 0.5), 0.25, E.glow, { glow: 0.4 }); });
   tg.end();
-  const base = b.yaw; const aim = b.tcenter(); const beam = o.beam ? b.own(b.fx.beam(E.glow)) : null; let tick = 0, fxT = 0, poolT = 0; const side = Math.random() < 0.5 ? 1 : -1;
+  const base = b.yaw; const aim = b.tcenter(); const beam = o.beam ? b.own(b.fx.beam(E.glow)) : null; const jet = !o.beam && !E.hot ? b.own(b.fx.beam(E.smoke, true)) : null; let tick = 0, fxT = 0, poolT = 0; const side = Math.random() < 0.5 ? 1 : -1;
   b.loop(o.snd ?? (o.beam || e !== 'fire' ? 'boss.beam' : 'fire.loop'), b.position, dur);
   const light = b.ctx.render.light(aim, E.glow, E.hot ? 2.5 : 0.01, width * 10, dur);
   yield b.over(dur, (k, dt) => {
@@ -239,10 +239,10 @@ export const breath = (o: Base & { len: number; dur?: number; sweep?: number; wi
     let L = o.len; const q = V();
     for (let s = 1; s <= 24; s++) { q.copy(m).addScaledVector(dir, (o.len * s) / 24); if (q.y < b.floor(q.x, q.z)) { L = Math.min(o.len, (o.len * s) / 24 + width * 0.5); break; } }
     const end = m.clone().addScaledVector(dir, L); light.position.copy(end);
-    if (beam) beam.set(m, end, width * 0.4);
-    const n = beam ? (Math.random() < 0.5 ? 1 : 0) : b.fx.n(E.hot ? 5 : 3);
+    if (beam) beam.set(m, end, width * 0.4); if (jet) jet.set(m, end, width * 0.5);
+    const n = beam ? (Math.random() < 0.5 ? 1 : 0) : b.fx.n(E.hot ? 5 : 4);
     for (let i = 0; i < n; i++) {
-      const sp = o.len / 0.7; const v = dir.clone().add(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(beam ? 0.03 : 0.07)).multiplyScalar(sp * rnd(0.8, 1.1)); const life = (L / sp) * rnd(0.9, 1.15);
+      const sp = o.len / (jet ? 1.0 : 0.7); const v = dir.clone().add(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(beam ? 0.03 : 0.07)).multiplyScalar(sp * rnd(0.8, 1.1)); const life = (L / sp) * rnd(0.9, 1.15);
       if (E.hot) {
         const st = m.clone().addScaledVector(v, rnd(0, dt));
         b.fx.glowPuff(st, v, width * 0.35, life, e === 'fire' ? (i % 2 ? 0xff8a40 : 0xff5a20) : E.glow, { size1: width * (beam ? 1.2 : 2.6), drag: 0, glow: beam ? 0.2 : 0.32, fadeIn: 0.03, fadeOut: 0.3, f0: 0, f1: 50 });
@@ -250,9 +250,10 @@ export const breath = (o: Base & { len: number; dur?: number; sweep?: number; wi
       }
       else if (!beam) {
         // a dense liquid core inside a looser mist
-        if (i === 0) b.fx.puff(m, v, width * 0.5, life, E.smoke, 0.35, { size1: width * 2.6, drag: 0, grav: 0 });
-        const core = dir.clone().add(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(0.035)).multiplyScalar(sp * 1.2);
-        b.fx.puff(m, core, width * 0.25, life * 0.85, E.smoke, 0.9, { size1: width * 0.9, drag: 0, grav: 4, glow: 0.7 });
+        const st = m.clone().addScaledVector(v, rnd(0, dt * 2));
+        if (i === 0) b.fx.puff(st, v, width * 0.5, life, E.smoke, 0.3, { size1: width * 2.2, drag: 0, grav: 0, fadeIn: 0.02, fadeOut: 0.25 });
+        const core = dir.clone().add(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(0.03)).multiplyScalar(sp);
+        if (i % 2) b.fx.puff(st, core, width * 0.4, life, E.smoke, 0.6, { size1: width * 1.2, drag: 0, grav: 0, glow: 1.2, fadeIn: 0.05, fadeOut: 0.3, f0: 20, f1: 45 });
         b.fx.spark.emit({ p: m, v: v.clone().multiplyScalar(1.1), size: Math.max(0.06, width * 0.04), life, color: E.glow, glow: 1.2, grav: 9, fadeIn: 0, stretch: 0.05 });
       }
       if (E.hot && Math.random() < 0.3) b.fx.sparks(m, 1, sp, E.glow, Math.max(0.1, width * 0.05), dir);
@@ -261,7 +262,7 @@ export const breath = (o: Base & { len: number; dur?: number; sweep?: number; wi
     if (o.pool) { poolT -= dt; if (poolT <= 0) { poolT = 0.6; pool(b, end, width * 1.2, 5, o.dmg * 0.15, ty(o, 'fire'), e); } }
     tick -= dt; if (tick <= 0) { tick = 0.25; for (const h of b.hostiles(m.clone().lerp(end, 0.5), L * 0.5 + width * 2)) { const c = mid(h); const along = c.distanceTo(m) / o.len; const under = V(c.x, 0, c.z), m0 = V(m.x, 0, m.z), e0 = V(end.x, 0, end.z); if (segDist(c, m, end) < width * (beam ? 0.8 : 0.5 + along) + h.radius || (end.y - b.floor(end.x, end.z) < width * 1.5 && c.y - b.floor(c.x, c.z) < width + 2 && segDist(under, m0, e0) < width * 0.8 + h.radius)) b.hurt(h, o.dmg * 0.25, ty(o, 'fire'), { knock: o.knock ?? 4, status: o.status, tags: ['beam'] }); } }
   });
-  beam?.end(); b.state2.aura = 0; yield 0.8;
+  beam?.end(); jet?.end(); b.state2.aura = 0; yield 0.8;
 });
 
 /** Delayed eruptions tracking the target, in a pattern. */
@@ -280,7 +281,7 @@ export const erupt = (o: Base & { n: number; r: number; pattern?: 'chase' | 'lin
       if (!b.alive) return;
       b.fx.impact(c, o.r, e, 1.2); b.sound(o.snd ?? (E.hot ? 'explosion.large' : o.pillar ? 'earth.spike' : 'impact.heavy'), c, 1);
       if (E.hot) for (let j = 0; j < b.fx.n(8); j++) b.fx.glowPuff(c.clone().add(V(rnd(-1, 1) * o.r * 0.4, j * o.r * 0.3, rnd(-1, 1) * o.r * 0.4)), V(0, o.r * 3, 0), o.r * 1.1, 0.8, E.glow, { glow: 0.5 });
-      else b.fx.column(c, o.r * 0.7, o.r * 3, 6, E.smoke);
+      else b.fx.column(c, o.r * 0.6, o.r * 2.2, 4, E.smoke);
       if (o.pillar && o.pillar !== 'none') pillar(b, c, o.r, o.pillar);
       b.blast(c, o.r, o.dmg, ty(o), { lift: 22, knock: o.knock ?? 8, status: o.status, h: o.r * 2.5, wreck: o.wreck ?? 0.9, tags: o.sky ? ['projectile', 'aoe'] : ['aoe'] });
       if (o.pool) pool(b, c, o.r * 0.8, o.pool, o.dmg * 0.25, ty(o), e, o.status);
@@ -395,7 +396,7 @@ export const strafe = (o: Base & { len: number; width: number; alt: number }) =>
   const hit = new Set<Entity>(); let acc = 0, pt = 0; b.loop('fire.loop', b.position, 2.6);
   yield b.over(2.6, (k, dt) => {
     const line = a.clone().lerp(z, k); const g = V(line.x, b.floor(line.x, line.z), line.z); b.position.copy(line).addScaledVector(dir, -o.alt * 0.6).setY(Math.max(line.y, g.y) + o.alt); const m = b.sock('mouth');
-    for (let i = 0; i < b.fx.n(8); i++) { const v = g.clone().add(V(rnd(-1, 1), 0, rnd(-1, 1)).multiplyScalar(o.width * 0.3)).sub(m).multiplyScalar(2.5); const f = rnd(0, 0.12); b.fx.glowPuff(m.clone().addScaledVector(v, f), v, o.width * (0.2 + f * 2), 0.42 - f, e === 'fire' ? 0xff7020 : E.glow, { size1: o.width * 0.7, drag: 0, glow: 0.3 }); }
+    for (let i = 0; i < b.fx.n(12); i++) { const v = g.clone().add(V(rnd(-1, 1), 0, rnd(-1, 1)).multiplyScalar(o.width * 0.25)).sub(m).multiplyScalar(2.5); const f = rnd(0, 0.1); b.fx.glowPuff(m.clone().addScaledVector(v, f), v, o.width * (0.25 + f * 1.5), 0.42 - f, e === 'fire' ? (i % 2 ? 0xff5a10 : 0xff3a08) : E.glow, { size1: o.width * 1.0, drag: 0, glow: 0.3, fadeIn: 0.02, fadeOut: 0.2 }); }
     for (const h of b.hostiles(g, o.width)) if (!hit.has(h)) { hit.add(h); b.hurt(h, o.dmg, ty(o, 'fire'), { status: o.status, knock: 10, lift: 8 }); }
     acc += dt; pt += dt; if (acc > 0.25) { acc = 0; b.fx.explode(g, o.width * 0.4, e === 'fire' ? undefined : E.glow); b.wreck(g, o.width * 0.6, 1.2, ty(o, 'fire')); }
     if (pt > 0.5) { pt = 0; pool(b, g, o.width * 0.4, 6, o.dmg * 0.1, ty(o, 'fire'), e); }
@@ -412,7 +413,7 @@ export const cataclysm = (o: Base & { r: number; charge?: number; safe?: boolean
   const tg = b.own(b.fx.telegraph('circle', c, o.r, { color: b.tele })); b.sound('boss.charge', c, 1.5, 0.6);
   // safe pockets
   const pockets: THREE.Vector3[] = []; if (o.safe !== false) for (let i = 0; i < 3; i++) { const a = yawOf(c, b.tpos()) + (i - 1) * 2.1 + 0.5 + rnd(0, 0.3); const p = b.onGround(c.clone().addScaledVector(dirOf(a), Math.min(o.r * 0.7, Math.max(b.radius + 15, b.distTo(b.tpos()))))); pockets.push(p); const s = b.own(b.fx.telegraph('circle', p, 7, { color: 0x40c0ff })); s.set(1); }
-  b.ctx.render.fx.tint(E.glow, 0.15, T);
+  b.ctx.render.fx.tint(E.glow, 0.08, T);
   yield b.over(T, (k, dt) => {
     tg.set(k); const core = b.sock('core');
     for (let i = 0; i < b.fx.n(3); i++) { const d = V(rnd(-1, 1), rnd(-0.5, 1), rnd(-1, 1)).normalize(); const p = core.clone().addScaledVector(d, b.H); b.fx.glowPuff(p, d.multiplyScalar(-b.H * 2), b.H * 0.08, 0.5, E.glow, { drag: 0, size1: b.H * 0.02 }); }
@@ -420,9 +421,9 @@ export const cataclysm = (o: Base & { r: number; charge?: number; safe?: boolean
     b.fx.shake(c, 0.15 + k * 0.3, 0.1, o.r * 2);
   });
   tg.end(); b.act('slam', 0.05, 0.5, 1);
-  b.ctx.render.fx.flash(E.glow, 0.6, 0.8); b.ctx.render.fx.shockwave(c, 1, 1.2, o.r); b.sound(e === 'gamma' ? 'radiation.meltdown' : 'explosion.huge', c, 2);
-  b.fx.impact(c, Math.min(60, o.r * 0.4), e, 2); b.fx.ringWave(c, b.radius, o.r, 1.2, e);
-  for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283; const p = b.onGround(c.clone().add(V(Math.cos(a), 0, Math.sin(a)).multiplyScalar(o.r * rnd(0.4, 0.8)))); b.fx.after(i * 0.06, () => { b.fx.impact(p, o.r * 0.12, e); b.wreck(p, o.r * 0.2, 1.5, ty(o)); }); }
+  b.ctx.render.fx.flash(E.glow, 0.35, 0.6); b.ctx.render.fx.shockwave(c, 1, 1.2, o.r); b.sound(e === 'gamma' ? 'radiation.meltdown' : 'explosion.huge', c, 2);
+  b.fx.impact(c, Math.min(35, o.r * 0.25), e, 1.6); b.fx.ringWave(c, b.radius, o.r, 1.2, e);
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; const p = b.onGround(c.clone().add(V(Math.cos(a), 0, Math.sin(a)).multiplyScalar(o.r * rnd(0.4, 0.8)))); b.fx.after(i * 0.06, () => { b.fx.impact(p, Math.min(14, o.r * 0.1), e); b.wreck(p, o.r * 0.2, 1.5, ty(o)); }); }
   for (const h of b.hostiles(c, o.r)) { if (pockets.some((p) => Math.hypot(p.x - h.position.x, p.z - h.position.z) < 7.5)) continue; b.hurt(h, o.dmg, ty(o), { knock: 40, lift: 20, status: o.status, tags: ['ultimate', 'aoe'] }); }
   b.state2.aura = 0; yield 2;
 });
