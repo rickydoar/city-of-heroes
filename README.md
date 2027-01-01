@@ -1,22 +1,37 @@
 # city-of-heroes
 
-Open-world superhero game in the browser, built with three.js, Vite and TypeScript.
+Open-world superhero game in the browser, set in San Francisco and built with three.js, Vite and TypeScript.
 
 ```
 npm install
 npm run dev
 ```
 
-`npm run build` makes a production build and `npm run typecheck` checks types.
+Open `http://localhost:5173` and choose **New game**. `npm run build` makes a production build and `npm run typecheck` checks types.
 
-Engine conventions, URL parameters and integration hooks are in [src/core/NOTES.md](src/core/NOTES.md). The shared module contract is [src/contracts/index.ts](src/contracts/index.ts).
+## What's in it
 
-Open `http://localhost:5173`. Add `?skipintro&offer=lightning,fire,energy,speed` to jump to power selection, or `?level=40&powers=lightning,fire` to play with a built loadout. More flags are in [dev/game/NOTES.md](dev/game/NOTES.md).
+- San Francisco built from real map data, with fifteen landmarks including the Golden Gate and Bay bridges, traffic, pedestrians, trees and destructible buildings.
+- An origin sequence and a six-chapter story, plus side challenges and city emergencies.
+- Twelve powers with talent trees and synergies between them.
+- Sixteen monster kinds and six multi-phase bosses, from level 1 to 60.
 
 ## Controls
 
-WASD move, mouse look, Shift sprint, Space jump, Ctrl or V dodge, left click melee, right click or F grab and throw, 1-6 abilities, Q and E synergies, R utility, T talents, K abilities, M map, B bestiary, Esc pause.
+WASD move, mouse look, Shift sprint, Space jump (double-tap to fly with Flight), C descend, Ctrl or V dodge, left click melee, right click or F grab and throw, F interact, 1-6 abilities, Q and E synergies, R utility, T talents, K abilities, M map, J journal, B bestiary, U unstick, Esc pause. Hold Enter to skip the origin.
+
+## Quick starts
+
+| URL | Effect |
+|---|---|
+| `?skipintro&offer=ice,strength,fire,flight` | Go straight to power selection |
+| `?level=40&powers=lightning,fire` | Play with a built loadout |
+| `?level=10&powers=strength&chapter=1&boss` | Start at the first boss |
+| `?quality=low` | Pick `low`, `medium`, `high` or `ultra` |
+| `?time=midday` | Set the time of day |
+
+More flags are in [src/core/NOTES.md](src/core/NOTES.md), [dev/game/NOTES.md](dev/game/NOTES.md) and [dev/missions/NOTES.md](dev/missions/NOTES.md). Each module documents itself in `dev/<module>/NOTES.md`, and the shared contract is [src/contracts/index.ts](src/contracts/index.ts).
 
 ## Credits
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL), with Overture Maps, DataSF and USGS data. The full source list is in `public/world/manifest.json`. Asset credits are in each module's `CREDITS.md`.
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL). The in-game **Credits** screen, on the main and pause menus, lists every module's `CREDITS.md` from `src/` and `dev/`.

@@ -133,7 +133,7 @@ ${o.suit ? `{
   else if (uStyle > 2.5) flick = 0.75 + 0.5 * sin(uTime * 3.0 + vRest.y * 8.0);
   float g = (t0 * (0.85 + 0.15 * flick) + (t1 + t2) * (0.65 + 0.5 * wave) * flick) * (1.0 + uPulse * 1.5);
   vec3 gc = mix(uGlow, uGlow2, clamp(gm.b + gm.g * 0.35, 0.0, 1.0));
-  totalEmissiveRadiance += gc * g * 1.5 + vec3(1.0) * max(g - 2.2, 0.0) * 0.15;
+  totalEmissiveRadiance += gc * g * 1.25 + vec3(1.0) * max(g - 2.2, 0.0) * 0.15;
 }` : ''}
 {
   float fr = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 5.0);
@@ -235,6 +235,7 @@ export async function loadHeroModel(quality: Quality, renderer?: THREE.WebGLRend
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
+    if (d.name === 'armor' || d.name === 'maskplates') mesh.userData.noGhost = true; // afterimages only need the silhouette
     root.add(mesh);
     mesh.bind(skeleton, new THREE.Matrix4());
     meshes.push(mesh); (isHero ? heroM : civ).push(mesh);

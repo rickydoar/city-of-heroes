@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Shared } from './particles';
-import { col, textures, v3, clamp, easeOut, type Col, type V3 } from './util';
+import { col, textures, uEmit, KEEP_ALPHA, v3, clamp, easeOut, type Col, type V3 } from './util';
 
 export const DECAL = { cracks: 0, scorch: 1, fissure: 2, sand: 3 } as const;
 export interface DecalOpts { kind?: keyof typeof DECAL; size?: number; len?: number; yaw?: number; life?: number; glow?: Col; hdr?: number; glowLife?: number; color?: Col; alpha?: number; grow?: number; spin?: number; normal?: V3; delay?: number }
@@ -17,12 +17,12 @@ export class Decals {
     const mk = (n: string) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; };
     this.a = mk('iA'); this.b = mk('iB'); this.c = mk('iC');
     const mat = new THREE.ShaderMaterial({
-      uniforms: { ...shared, uTex: { value: T.decals }, tDirt: { value: T.dirt.map }, tDirtN: { value: T.dirt.normalMap }, tSand: { value: T.sand.map }, tRub: { value: T.rubble.map }, tLava: { value: T.lava } },
+      uniforms: { ...shared, uEmit, uTex: { value: T.decals }, tDirt: { value: T.dirt.map }, tDirtN: { value: T.dirt.normalMap }, tSand: { value: T.sand.map }, tRub: { value: T.rubble.map }, tLava: { value: T.lava } },
       vertexShader: `attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;
         varying vec2 vUv; varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec3 vW; varying vec3 vN;
         void main(){ vUv = uv; vA = iA; vB = iB; vC = iC; vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(instanceMatrix) * vec3(0.0, 1.0, 0.0)); vec3 toC = cameraPosition - w.xyz; float L = length(toC); vec3 n = toC / max(L, 1e-3); float pull = min(min(0.2 / max(abs(dot(n, vN)), 0.1), 1.5), L * 0.5); gl_Position = projectionMatrix * viewMatrix * vec4(w.xyz + n * pull, 1.0); }`,
       fragmentShader: `uniform sampler2D uTex; uniform sampler2D tDirt; uniform sampler2D tDirtN; uniform sampler2D tSand; uniform sampler2D tRub; uniform sampler2D tLava;
-        uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uAmb;
+        uniform float uEmit; uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uAmb;
         varying vec2 vUv; varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec3 vW; varying vec3 vN;
         void main(){
           float k = floor(vC.x + 0.5); vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
@@ -40,7 +40,7 @@ export class Decals {
             a = smoothstep(0.2, 0.75, t.r + (dot(rb, vec3(0.33)) - 0.13) * 3.0 * (1.0 - abs(t.r * 2.0 - 1.0)));
             alb *= 1.0 - 0.8 * smoothstep(0.2, 1.0, t.g);
           } else if (k < 1.5) { alb = vec3(0.02) + texture2D(tDirt, tuv).rgb * 0.08; a *= 0.9; }
-          else { alb = mix(texture2D(tSand, tuv).rgb, texture2D(tSand, tuv2).rgb, inner) * (0.55 + 0.6 * t.b) * (1.0 - t.g * 0.8); }
+          else { alb = mix(texture2D(tSand, tuv).rgb, texture2D(tSand, tuv2).rgb, inner); alb = mix(vec3(dot(alb, vec3(0.33))), alb, 0.5) * 0.6 * (0.55 + 0.6 * t.b) * (1.0 - t.g * 1.1); }
           vec3 N = normalize(vN + vec3(nm.x, 0.0, nm.y) * 0.8);
           vec3 lit = alb * vA.rgb * (uAmb + uSunCol * max(dot(N, uSun), 0.0) * 1.6);
           a *= vA.a * reveal;
@@ -49,9 +49,9 @@ export class Decals {
           gl_FragColor = vec4(lit, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
-          gl_FragColor = vec4(gl_FragColor.rgb * a + glow, a);
+          gl_FragColor = vec4(gl_FragColor.rgb * a + glow * uEmit, a);
         }`,
-      transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, ...KEEP_ALPHA,
       polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     });
     this.mesh = new THREE.InstancedMesh(g, mat, cap); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; this.mesh.count = 0;
@@ -65,7 +65,7 @@ export class Decals {
     q.multiply(new THREE.Quaternion().setFromAxisAngle(Y, o.yaw ?? (kind === 2 ? 0 : Math.random() * 6.283)));
     const size = o.size ?? 3;
     const d: Decal = { m: new THREE.Matrix4().compose(p, q, v3(size, 1, o.len ?? size)), t: -(o.delay ?? 0), life: o.life ?? 10, o, kind, scale: size,
-      c: col(o.color ?? 0xffffff), g: col(o.glow ?? 0xff6a20).clone().multiplyScalar(o.glow === undefined ? 0 : o.hdr ?? 3) };
+      c: col(o.color ?? 0xffffff), g: col(o.glow ?? 0xff6a20).clone().multiplyScalar(o.glow === undefined ? 0 : o.hdr ?? 1.6) };
     this.list.push(d); return d;
   }
   update(dt: number) {

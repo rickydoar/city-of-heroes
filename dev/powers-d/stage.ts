@@ -110,10 +110,10 @@ void main(){
   vec3 col = vec3(texture2D(tDiffuse, uv + c * ca).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - c * ca).b);
   if (uSpeed > 0.01) {
     float r = length(c); float m = smoothstep(0.18, 0.6, r) * uSpeed; vec3 acc = col;
-    for (int i = 1; i < 8; i++) acc += texture2D(tDiffuse, uv - c * float(i) * 0.012 * m).rgb;
+    for (int i = 1; i < 8; i++) acc += texture2D(tDiffuse, uv - c * float(i) * 0.007 * m).rgb;
     col = acc / 8.0;
     float a = atan(c.y, c.x) * 60.0; float s = h1(floor(a) + floor(uTime * 20.0) * 7.0);
-    col += vec3(1.0, 0.95, 0.9) * step(0.93, s) * smoothstep(0.35, 0.75, r) * uSpeed * 0.25 * sin(fract(a) * 3.1416);
+    col += vec3(1.0, 0.95, 0.9) * step(0.93, s) * smoothstep(0.35, 0.75, r) * uSpeed * 0.1 * sin(fract(a) * 3.1416);
   }
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, vec3(l), uDesat); col = mix(col, col * uTint.rgb * 1.6 + uTint.rgb * 0.03, uTint.a);
@@ -143,7 +143,7 @@ void main(){
     uniforms: { time: { value: 0 }, night: { value: 0 }, fogColor: { value: fogC }, sunDir: { value: sunDir }, sunColor: { value: sunCol } },
     light(p, c, i, range, dur) {
       count('light'); const L = lights[li++ % lights.length];
-      L.l.position.copy(p); L.l.color.set(c); L.l.distance = range * 1.5; L.t = 0; L.dur = dur; L.i = i;
+      L.l.position.copy(p); L.l.color.set(c); L.l.distance = range; L.l.decay = 1.4; L.t = 0; L.dur = dur; L.i = i;
       L.h = { position: L.l.position, intensity: i, release() { L.dur = 0; } }; return L.h;
     },
   };
@@ -163,7 +163,7 @@ void main(){
     for (const L of lights) {
       L.t += dt;
       if (L.dur <= 0 || L.t >= L.dur) { L.l.intensity = 0; continue; }
-      L.l.intensity = (isFinite(L.dur) ? L.i * (1 - L.t / L.dur) ** 2 : L.h.intensity) * 1.5;
+      const u = L.t / L.dur; L.l.intensity = (isFinite(L.dur) ? L.i * (1 - u * u) : L.h.intensity) * Math.pow(L.l.distance * 0.3, 1.4) * 0.8;
     }
     ground.position.set(Math.round(camera.position.x), 0, Math.round(camera.position.z));
     sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(sunDir, 120);

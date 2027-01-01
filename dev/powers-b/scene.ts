@@ -156,7 +156,7 @@ export function propLayout() {
   }
   // Fill the empty stretch of the main street.
   [[-4.6, 2], [4.6, -4], [-4.6, -12], [4.6, -20], [-4.6, -24], [1.5, -16]].forEach(([x, z], i) => out.push({ spec: propSpec(CARS[(i + 1) % 4], i % 3), p: new THREE.Vector3(x, 0, z), yaw: Math.PI / 2 + (x > 0 ? Math.PI : 0) + (i === 5 ? 0.5 : 0) }));
-  for (let i = 0; i < 6; i++) out.push({ spec: propSpec(i % 2 ? 'metal_trash_can' : 'concrete_road_barrier'), p: new THREE.Vector3(i % 2 ? 3 : -2.5, 0, 5 - i * 4.5), yaw: i });
+  for (let i = 0; i < 6; i++) out.push({ spec: propSpec(i % 2 ? 'metal_trash_can' : 'modular_street_seating'), p: new THREE.Vector3(i % 2 ? 3 : -2.5, 0, 5 - i * 4.5), yaw: i });
   return out;
 }
 export const carSpec = () => propSpec(CARS[Math.floor(Math.random() * 4)]);

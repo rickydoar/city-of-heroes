@@ -13,7 +13,9 @@ const VARY = 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 v
 const plainVert = /* glsl */`${VARY}
 void main(){ vUv=uv; vP=position; vDisp=0.0; vec4 w=modelMatrix*vec4(position,1.0); vN=normalize(mat3(modelMatrix)*normal); vV=cameraPosition-w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
 
-const dispVert = /* glsl */`${NOISE}${VARY}
+const dispVert = /* glsl */`uniform sampler2D uNoise; uniform float uTime;
+vec4 tri(vec3 p){ return (texture2D(uNoise, p.xy) + texture2D(uNoise, p.zy+0.37) + texture2D(uNoise, p.xz+0.71)) / 3.0; }
+${VARY}
 uniform float uDisp; uniform float uSeed; uniform float uT;
 void main(){ vUv=uv; vP=position;
   vec4 n = tri(position*0.35 + uSeed*3.1 + vec3(0.0,-uTime*0.2,uTime*0.08));
@@ -23,6 +25,7 @@ void main(){ vUv=uv; vP=position;
 
 // 0 scorch, 1 contaminated ground, 2 pressure front, 3 electrified surface, 4 light pool, 5 vortex, 6 gathering charge, 7 molten
 const decalFrag = /* glsl */`${HEAD}
+uniform sampler2D uScorch; uniform sampler2D uScorchGlow; uniform float uHasScorch;
 void main(){
   vec2 q = vUv*2.0-1.0; float r = length(q); if (r>1.0) discard;
   float ang = atan(q.y,q.x)/6.2831;
@@ -30,7 +33,13 @@ void main(){
   vec4 n = nz(q*0.6+o); vec4 n2 = nz(q*2.3+o*1.7); vec4 n3 = nz(q*6.0+o);
   float edge = smoothstep(1.0,0.7,r);
   vec3 c = vec3(0.0); float a = 0.0;
-  if (uMode < 0.5) {
+  if (uMode < 0.5 && uHasScorch > 0.5) {
+    vec4 t = texture2D(uScorch, vUv); vec4 e = texture2D(uScorchGlow, vUv);
+    a = t.a*0.9;
+    float heat = pow(1.0-uT, 5.0);
+    float em = max(e.r, max(e.g, e.b)) * (e.a > 0.0 ? e.a : 1.0);
+    c = hotRamp(em*heat*1.4)*em*heat*1.5 + t.rgb*t.rgb*a*0.5;
+  } else if (uMode < 0.5) {
     // radial blast soot with branching burn figure
     float rays = nz(vec2(ang*4.0, r*0.25)+o).r;
     float soot = smoothstep(0.95,0.15,r + (n.r-0.5)*0.6 + (rays-0.5)*0.5 + (n3.a-0.5)*0.15);
@@ -49,7 +58,7 @@ void main(){
     float breathe = 0.75+0.25*sin(uTime*1.7 + m.a*6.0);
     float seep = smoothstep(0.5,0.85,m.r*0.7+n2.r*0.45)*breathe;
     float speck = smoothstep(0.72,0.9,n3.a*0.7+n2.g*0.5)*(0.5+0.5*sin(uTime*3.0+n3.r*40.0));
-    c = (uColor*seep*seep*0.5 + uColor*seep*0.12 + uColor2*speck*0.6 + uColor*0.03)*body*stain;
+    c = (uColor*seep*seep*0.7 + uColor*seep*0.25 + uColor2*speck*0.8 + uColor*0.06)*body*stain;
     a = stain*0.5; c += uColor*0.01*a;
   } else if (uMode < 2.5) {
     float R = 0.1+0.85*(1.0-pow(1.0-uT,3.0));
@@ -98,7 +107,7 @@ void main(){
     c = (hotRamp(heat*0.95)*heat + uColor*halo*0.3*body*(1.0-uT))*1.2;
     a = body*0.8; c += vec3(0.02)*a*(0.4+n3.r);
   }
-  gl_FragColor = vec4(clamp(c*uPower*uAlpha*edge,0.0,40.0), a*uAlpha*edge);
+  gl_FragColor = vec4(clamp(c*uPower*uAlpha*edge,0.0,40.0)*uGain, a*uAlpha*edge);
 }`;
 
 // 0 plasma core, 1 field, 2 pressure shell, 3 (unused fireball), 4 lightless core, 5 ionized haze
@@ -144,7 +153,7 @@ void main(){
     float wisp = smoothstep(0.48,0.72,n.r*0.55+n2.g*0.55+n2.r*0.2);
     c = mix(uColor,uColor2,n2.r*0.5)*wisp*soft*(0.25+fr)*0.6;
   }
-  gl_FragColor = vec4(clamp(c*uPower*uAlpha,0.0,40.0), a*uAlpha);
+  gl_FragColor = vec4(clamp(c*uPower*uAlpha,0.0,40.0)*uGain, a*uAlpha);
 }`;
 
 // 0 beam, 1 rising column, 2 vortex column, 3 spray cone
@@ -184,7 +193,7 @@ void main(){
     float fade = smoothstep(1.0,0.3,y+(n.r-0.5)*0.6)*smoothstep(0.0,0.1,y)*pow(ndv,1.5);
     c = mix(uColor2,uColor,smoothstep(0.0,0.5,y))*smoothstep(0.3,0.9,n.r*0.6+n2.g*0.6)*fade*0.8;
   }
-  gl_FragColor = vec4(clamp(c*uPower*uAlpha,0.0,40.0), a*uAlpha);
+  gl_FragColor = vec4(clamp(c*uPower*uAlpha,0.0,40.0)*uGain, a*uAlpha);
 }`;
 
 export const SHADERS = {

@@ -57,7 +57,7 @@ export class Pipeline {
   width = 1;
   height = 1;
   /** Tunables. */
-  settings = { ao: 1, contact: 0.8, ssr: 1, motionBlur: 0.25, sharpen: 1, exposureKey: 0.1, adaptRange: [Math.log2(0.55), Math.log2(1.5)] };
+  settings = { ao: 1, contact: 0.8, ssr: 1, motionBlur: 0.25, sharpen: 1, exposureKey: 0.1, adaptRange: [Math.log2(0.55), Math.log2(1.35)] };
   /** Optional external reflection source (premultiplied rgb + coverage) used where SSR misses. */
   fallbackReflections: THREE.Texture | null = null;
   wetness = 0;

@@ -19,7 +19,7 @@ void main() {
   float c = cos(iK.y), s = sin(iK.y);
   vec2 q = position.xy;
   if (iK.x > 1.5 && iK.x < 2.5) q.x *= 0.35 + 0.65 * abs(sin(iK.y * 1.7));
-  if (iK.x > 0.5 && iK.x < 1.5) { q.x *= 0.75; q.y *= 1.5; mvPosition.xy += vec2(q.x + (q.y + 0.75) * c * 0.12, q.y + 0.4) * iP.w; }
+  if (iK.x > 0.5 && iK.x < 1.5) { q.x *= 0.75; q.y *= 1.5; mvPosition.xy += vec2(q.x + (q.y + 0.75) * c * 0.12, q.y + 0.1) * iP.w; }
   else mvPosition.xy += mat2(c, s, -s, c) * q * iP.w;
   vDepth = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
@@ -41,14 +41,15 @@ void main() {
     o = vec4(vC.rgb * uLight * (0.4 + tx.r * 1.2), tx.a * vC.a);
   } else if (kind < 1.5) {
     vec4 tx = texture2D(tFire, cellUv(seed * 64.0 + uTime * 24.0, vec2(16.0, 4.0)));
-    o = vec4(tx.rgb * 4.0, tx.a * vC.a);
+    o = vec4(tx.rgb * vec3(2.4, 1.9, 1.5), tx.a * vC.a);
   } else if (kind < 2.5) {
     float tile = floor(vK.w);
     vec2 cell = vec2(mod(tile, uGrid.x), floor(tile / uGrid.x));
-    vec2 sub = vec2(0.3, 0.3) + seed * 0.2 + vUv * 0.22;
-    vec4 tx = texture2D(tLeaves, (cell + sub) / uGrid);
-    if (tx.a * step(length(vUv - 0.5), 0.5) < 0.5) discard;
-    o = vec4(tx.rgb * vC.rgb * uLight * 1.6, 1.0);
+    vec2 q = vUv * 2.0 - 1.0;
+    if (abs(q.x) > 0.55 * (1.0 - q.y * q.y)) discard;
+    vec4 tx = textureLod(tLeaves, (cell + 0.5) / uGrid, 8.0);
+    vec3 lc = tx.rgb * vC.rgb * (0.7 + 0.6 * seed) * (0.85 + 0.3 * step(0.0, q.x));
+    o = vec4(lc * uLight * 1.8, 1.0);
   } else {
     float a = smoothstep(0.5, 0.0, length(vUv - 0.5));
     o = vec4(vec3(1.0, 0.4, 0.08) * 6.0, a * vC.a);
@@ -123,7 +124,7 @@ export class NatureFx {
   leaves(p: THREE.Vector3, spread: THREE.Vector3, n: number, tile: number, tint: number[], floor: number, push?: THREE.Vector3, speed = 2) {
     for (let i = 0; i < n; i++) {
       const a = this.r(0, 6.28), e = this.r(-1, 1), k = Math.sqrt(1 - e * e) * this.r(0.3, 1);
-      const s = tile === 10 || tile === 12 ? 0.45 : 0.22;
+      const s = (tile === 10 || tile === 12 ? 0.3 : 0.13) * this.r(0.7, 1.4);
       this.emit(P.Leaf, p.x + Math.cos(a) * k * spread.x, p.y + e * spread.y, p.z + Math.sin(a) * k * spread.z,
         this.r(-1, 1) * speed + (push?.x ?? 0), this.r(-0.5, 1) * speed + (push?.y ?? 0), this.r(-1, 1) * speed + (push?.z ?? 0),
         this.r(3, 6), s, s, tint[0], tint[1], tint[2], floor, tile);
@@ -132,7 +133,7 @@ export class NatureFx {
   dust(p: THREE.Vector3, n: number, size: number, speed = 3) {
     for (let i = 0; i < n; i++) {
       const a = this.r(0, 6.28), s = this.r(0.3, 1) * speed;
-      this.emit(P.Dust, p.x + this.r(-1, 1) * size * 0.5, p.y + 0.3, p.z + this.r(-1, 1) * size * 0.5, Math.cos(a) * s, this.r(0.2, 1.2), Math.sin(a) * s, this.r(1.8, 3.5), size * 0.6, size * 2.2, 0.42, 0.37, 0.31);
+      this.emit(P.Dust, p.x + this.r(-1, 1) * size * 0.5, p.y + 0.3, p.z + this.r(-1, 1) * size * 0.5, Math.cos(a) * s, this.r(0.2, 1.2), Math.sin(a) * s, this.r(1.8, 3.5), size * 0.8, size * 2.6, 0.3, 0.27, 0.23);
     }
   }
   splinters(p: THREE.Vector3, n: number, speed: number, size: number, floor: number, dir?: THREE.Vector3) {
@@ -146,6 +147,8 @@ export class NatureFx {
     }
     this.chips.visible = true;
   }
+
+  clear() { this.soft.parts = []; this.add.parts = []; for (const c of this.chipState) c.age = 99; for (let i = 0; i < this.chips.count; i++) this.chips.setMatrixAt(i, this.m4.makeScale(0, 0, 0)); this.chips.instanceMatrix.needsUpdate = true; }
 
   update(dt: number, time: number) {
     this.uniforms.uTime.value = time;
@@ -165,12 +168,12 @@ export class NatureFx {
             p.vx += (0.9 + Math.sin(p.age * 3 + p.rot) * 1.5) * dt; p.vz += Math.cos(p.age * 2.3 + p.tile * 9) * 1.5 * dt;
             p.rot += p.vr * dt;
           } else { p.vx = p.vy = p.vz = 0; p.y = p.floor + 0.03; }
-        } else if (p.kind === P.Fire) { p.vy += 2.5 * dt; alpha = Math.min(1, t * 6) * (1 - t * t); }
+        } else if (p.kind === P.Fire) { p.vy += 1.0 * dt; alpha = Math.min(1, t * 6) * (1 - t * t); }
         else if (p.kind === P.Ember) { p.vy += 0.8 * dt; p.vx += Math.sin(p.age * 5 + p.rot * 9) * 3 * dt + 0.8 * dt; alpha = 1 - t; }
         else {
           const dr = Math.exp(-(p.kind === P.Dust ? 1.6 : 0.5) * dt); p.vx *= dr; p.vz *= dr; if (p.kind === P.Dust) p.vy *= dr;
           p.vx += 1.2 * dt; p.vz += 0.4 * dt; p.rot += p.vr * dt;
-          alpha = Math.min(1, t * 5) * (1 - t) * (p.kind === P.Dust ? 0.45 : 0.6);
+          alpha = Math.min(1, t * 5) * (1 - t) * (p.kind === P.Dust ? 0.22 : 0.4);
         }
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
         let s = p.s0 + (p.s1 - p.s0) * Math.sqrt(t);

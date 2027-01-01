@@ -25,8 +25,8 @@ export function previewLoop(ctx: GameContext, at: V3, build: (fx: Fx, c: V3, api
     fx.update(d > 0 && d < 0.25 ? d : real);
     raf = requestAnimationFrame(tick);
   };
-  raf = requestAnimationFrame(tick);
-  const stop: PreviewStop = () => { if (!alive) return; alive = false; cancelAnimationFrame(raf); for (const k of kept) { k.stop?.(); k.end?.(); } fx.dispose(); };
-  stop.step = (dt) => { cancelAnimationFrame(raf); if (alive) fx.update(dt); };
+  if (typeof requestAnimationFrame !== 'undefined') raf = requestAnimationFrame(tick);
+  const stop: PreviewStop = () => { if (!alive) return; alive = false; if (raf) cancelAnimationFrame(raf); for (const k of kept) { k.stop?.(); k.end?.(); } fx.dispose(); };
+  stop.step = (dt) => { if (raf) cancelAnimationFrame(raf); if (alive) fx.update(dt); };
   return stop;
 }

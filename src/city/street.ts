@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext } from '@/contracts';
-import { RoadNet, sample, mkSample, signalState, type Edge } from './roads';
+import { RoadNet, sample, mkSample, signalState, project, drivable, type Edge } from './roads';
 import type { PropSys, Thing } from './props';
 import type { VehicleModel } from './models/vehicles';
 import { Rng, U, hash2, yawOf, type Budget } from './util';
@@ -42,6 +42,7 @@ export class Street {
       this.queue.length = 0;
       for (const e of this.net.near(focus.x, focus.z, R)) {
         if (e.kind !== 'street' && e.kind !== 'major' && e.kind !== 'path') continue;
+        if (e.info?.service || e.info?.bridge || e.info?.steps || e.dup) continue;
         const n = Math.ceil(e.len / CH);
         for (let i = 0; i < n; i++) {
           const key = hash2(e.key, i, 7);
@@ -55,8 +56,8 @@ export class Street {
       this.rebuild(focus);
       for (const s of this.signals) { const n = s.end === 'a' ? s.e.a : s.e.b; s.t.look.state = this.dark(s.t.position) ? -1 : signalState(n, s.e, U.uTime.value); }
     }
-    let budget = force ? 1e9 : 2;
-    while (budget-- > 0 && this.queue.length) { const q = this.queue.pop()!; if (!this.chunks.has(q.key)) this.load(q.e, q.i, q.key); }
+    const t0 = performance.now();
+    while (this.queue.length && (force || performance.now() - t0 < 2.5)) { const q = this.queue.pop()!; if (!this.chunks.has(q.key)) this.load(q.e, q.i, q.key); }
   }
 
   /** Edges were replaced; keep signals pointing at live ones. */
@@ -90,7 +91,21 @@ export class Street {
     }
   }
 
+  private clearings = new Map<string, { x: number; z: number; r: number }[]>();
+  private inClearing(x: number, z: number) {
+    for (const list of this.clearings.values()) for (const a of list) if ((a.x - x) ** 2 + (a.z - z) ** 2 < a.r * a.r) return true;
+    return false;
+  }
+  /** Hold street furniture back inside a staged area until it is released with an empty list. */
+  setClearing(id: string, areas: { x: number; z: number; r: number }[]) {
+    if (areas.length) this.clearings.set(id, areas); else this.clearings.delete(id);
+    for (const c of this.chunks.values()) for (const it of c.items) {
+      if (it.thing && this.inClearing(it.x, it.z)) { const t = it.thing; t.onDetach?.(t); t.onDetach = null; this.props.destroy(t); it.lost = -1e6; }
+    }
+  }
+
   private spawnItem(it: Item) {
+    if (this.clearings.size && this.inClearing(it.x, it.z)) { it.lost = -1e6; return; }
     if (it.parked) { if (this.parked >= this.B.parked) { it.lost = U.uTime.value - 100; return; } this.parked++; }
     const t = this.props.create(it.model);
     if (it.scale !== 1) { t.setScale(it.scale); t.mass = t.model.mass; t.calcInertia(); }
@@ -101,7 +116,7 @@ export class Street {
       // follow the slope
       const fx = -Math.sin(it.yaw) * 1.5, fz = -Math.cos(it.yaw) * 1.5;
       const a = this.net.floor(it.x + fx, it.z + fz, it.y), b = this.net.floor(it.x - fx, it.z - fz, it.y);
-      if (Math.abs(a - b) < 1.5) t.place(it.x, (a + b) / 2, it.z, it.yaw, Math.atan2(a - b, 3));
+      if (Math.abs(a - b) < 1.5) t.place(it.x, (a + b) / 2 + this.net.facts.roadLift, it.z, it.yaw, Math.atan2(a - b, 3));
     }
     this.props.settle(t);
     it.thing = t; it.lost = -1;
@@ -126,11 +141,13 @@ export class Street {
     const W = this.ctx.world;
     const dist = W.districtAt?.(sm.x, sm.z);
     const dname = ((dist?.id ?? '') + ' ' + (dist?.name ?? '')).toLowerCase();
-    const waterfront = /embarcadero|wharf|waterfront|beach|marina|pier|ferry/.test(dname) || this.nearWater(sm.x, sm.z);
-    const downtown = /financial|soma|union|market|downtown|civic|embarcadero|fidi|mission bay|rincon/.test(dname) || (!dist && e.kind === 'major');
-    const industrial = /bayview|dogpatch|potrero|industrial|port|hunter/.test(dname);
+    const waterfront = /embarcadero|wharf|waterfront|south beach|marina|pier|ferry/.test(dname) || this.nearWater(sm.x, sm.z);
+    const downtown = /financial|soma|union|market|downtown|civic|embarcadero|fidi|mission bay|rincon|tenderloin/.test(dname) || (!dist && e.kind === 'major');
+    const industrial = /bayview|dogpatch|industrial|\bport\b|hunter/.test(dname);
+    const quiet = /presidio|park|sunset|richmond|twin|marin|noe|bernal|glen|excelsior|ingleside|visitacion|daly|brisbane|sausalito|lake|pacific|cow hollow|potrero|angel/.test(dname);
+    const real = this.net.surveyed ? this.net.survey : null;
     const lampKind = (waterfront || /chinatown|north beach|castro|hayes|union/.test(dname) || erng.chance(0.25)) && this.has('lamp2') ? 'lamp2' : 'lamp';
-    const dens = this.B.propDensity * clampD(this.density);
+    const dens = this.B.propDensity * clampD(this.density) * (quiet ? 0.45 : real ? 0.7 : 1);
     const placed: [number, number, number][] = [];
 
     const put = (model: string, s: number, off: number, yaw: number, o: Partial<Item> & { r?: number; stack?: number } = {}) => {
@@ -139,12 +156,13 @@ export class Street {
       const x = sm.x - sm.dz * off, z = sm.z + sm.dx * off, r = o.r ?? 0.5;
       if (!o.stack) {
         for (const p of placed) if ((p[0] - x) ** 2 + (p[1] - z) ** 2 < (p[2] + r) ** 2) return false;
-        if (!o.parked && (this.net.onRoad(x, z, 0.2, e) || this.excluded(x, z))) return false;
+        if (o.parked ? this.net.facts.known && this.net.onRoad(x, z, 0.5, e) : this.net.onRoad(x, z, 0.2, e) || this.excluded(x, z)) return false;
       }
       let y = o.parked ? this.net.floor(x, z, sm.y) : this.net.open(x, sm.y, z, Math.min(r, 0.8));
-      if (Number.isNaN(y) || Math.abs(y - sm.y) > 2) return false;
-      if (!o.parked && e.kind !== 'path') { const sf = W.surfaceAt(x, z); if (sf === 'water') return false; }
-      y += o.stack ?? 0;
+      if (Number.isNaN(y) || Math.abs(y - sm.y) > (this.net.facts.known ? 3 : 2)) return false;
+      if (!o.stack && this.crowded(x, y, z, o.parked ? 1.2 : Math.min(r, 1) * 0.6, !!o.parked)) return false;
+      if (!o.parked && e.kind !== 'path') { const sf = W.surfaceAt(x, z); if (sf === 'water' || (this.net.facts.known && sf === 'grass')) return false; }
+      y += (o.stack ?? 0) + (o.parked ? this.net.facts.roadLift : e.kind === 'path' ? this.net.facts.roadLift * 0.7 : this.net.facts.walkLift);
       placed.push([x, z, r]);
       const cols = this.props.models[model].vehicle?.colors ?? this.colors[model];
       const it: Item = { model, x, y, z, yaw: yawOf(sm.dx, sm.dz) + yaw, tint: o.tint ?? (cols ? rng.pick(cols) : 0xffffff), scale: o.scale ?? 1, thing: null, lost: -1, edge: o.edge, node: o.node, parked: o.parked };
@@ -160,7 +178,40 @@ export class Street {
 
     const news = () => rng.pick(['newsbox', 'newsbox1', 'newsbox2', 'newsbox3']);
     const can = () => rng.pick(['bin', 'bin', 'bin2']);
+    // surveyed furniture belonging to this stretch
+    const stops: number[] = [], hyd: number[] = [];
+    const surveyed = () => {
+      if (!real) return;
+      sample(e, s0 + L / 2, sm);
+      const spots = real.near(sm.x, sm.z, L / 2 + e.width / 2 + 8);
+      spots.sort((p, q) => (ORDER[p.k] ?? 9) - (ORDER[q.k] ?? 9));
+      for (const sp of spots) {
+        const pr = project(e, sp.x, sp.z);
+        if (pr.s < s0 || pr.s >= s1 || pr.d > e.width / 2 + 8) continue;
+        const side = pr.side >= 0 ? 0 : 1, sg = side ? -1 : 1;
+        const owner = this.net.nearest(sp.x, sp.z, 25, (q) => drivable(q) && !q.info?.bridge && q.walk[0] + q.walk[1] > 0);
+        if (e.kind === 'path') {
+          if (owner && owner.d < owner.e.width / 2 + 6) continue;
+          const m = REAL[sp.k]; if (!m) continue;
+          if (this.net.nearest(sp.x, sp.z, 12, (q) => q.kind === 'path' && !q.dup)?.e !== e) continue;
+          put(m, pr.s, sg * Math.max(pr.d, e.width / 2 + 0.5), face(side), { r: m === 'bench' ? 1 : 0.5 });
+          continue;
+        }
+        if (owner?.e !== e || !e.walk[side]) continue;
+        const curb = e.walk[side], ww = e.walkW[side], at = clampN(pr.s, lo, Math.max(lo, hi));
+        const off = sg * clampN(pr.d, curb + 0.55, curb + Math.max(0.6, ww - 0.5)), flag = side ? 0 : Math.PI;
+        if (sp.k === 'shelter') {
+          if (ww >= 2.8 && put('shelter', at, sg * (curb + Math.min(ww - 1.1, 2.4)), face(side), { r: 2.3 })) { stops.push(at); put('bussign', at + (side ? -3.4 : 3.4), sg * (curb + 0.6), flag); }
+          else if (put('bussign', at, sg * (curb + 0.6), flag)) stops.push(at);
+        } else if (sp.k === 'busstop') { if (put('bussign', at, sg * (curb + 0.6), flag)) stops.push(at); }
+        else if (sp.k === 'meter') put('meter', at, sg * (curb + 0.45), face(side), { r: 0.25 });
+        else if (sp.k === 'hydrant') { if (put('hydrant', at, sg * (curb + 0.6), face(side))) hyd.push(at); }
+        else put(REAL[sp.k], at, off, sp.k === 'bench' ? face(side) + (pr.d < curb + 1.5 ? Math.PI : 0) : face(side) + Math.PI, { r: sp.k === 'bench' ? 1 : 0.5 });
+      }
+    };
+
     if (e.kind === 'path') {
+      surveyed();
       if (e.width < 2.5) return;
       for (let s = lo + 4; s < hi; s += rng.range(8, 14)) {
         const side = rng.int(2), sg = side ? -1 : 1, off = sg * (e.width / 2 + 0.7);
@@ -178,19 +229,22 @@ export class Street {
     for (const end of ['a', 'b'] as const) {
       if ((end === 'a' && i !== 0) || (end === 'b' && i !== n - 1)) continue;
       const node = end === 'a' ? e.a : e.b;
-      if (node.edges.length < 3) continue;
+      if (node.edges.length < 3 || node.trim === 0) continue;
       // traffic arriving at b drives on the right (side 0)
       const side = end === 'b' ? 0 : 1, sg = side ? -1 : 1;
       if (!e.walk[side]) continue;
       const s = end === 'b' ? e.len - e.trimB - 0.5 : e.trimA + 0.5, off = sg * (e.walk[side] + 0.6);
-      if (node.signal) put('signal', s, off, face(side), { edge: e, node: end, r: 0.6 });
-      else put('stopsign', s, off, end === 'b' ? Math.PI : 0, { r: 0.4 });
+      const arrives = !(e.oneway && end === 'a') && e.len > 14;
+      if (arrives && node.signal) put('signal', s, off, face(side), { edge: e, node: end, r: 0.6 });
+      else if (arrives && node.stop) put('stopsign', s, off, end === 'b' ? Math.PI : 0, { r: 0.4 });
+      if (e.len < 20) continue;
       const inward = end === 'b' ? -1 : 1;
       if (rng.chance(0.75)) put('litterbin', s + inward * 2.2, off, face(side) + Math.PI);
       if (rng.chance(downtown ? 0.75 : 0.4)) { const k = 2 + rng.int(3); for (let j = 0; j < k; j++) put(news(), s + inward * (3.4 + j * 0.62), off + sg * 0.1, face(side) + Math.PI, { r: 0.3 }); }
-      if (rng.chance(0.3)) put('mailbox', s + inward * 6.8, off, face(side) + Math.PI);
+      if (!real && rng.chance(0.3)) put('mailbox', s + inward * 6.8, off, face(side) + Math.PI);
     }
     if (hi - lo < 4) return;
+    surveyed();
 
     for (const side of [0, 1]) {
       const sg = side ? -1 : 1, curb = e.walk[side], ww = e.walkW[side];
@@ -198,18 +252,20 @@ export class Street {
       const hasOuter = ww >= 3.2;
       let hydrantS = -100, stopS = -100;
       if (curb) {
-        const spacing = lampKind === 'lamp2' ? 20 : 28, shift = side ? spacing / 2 : 0;
+        // the real world paints light pools every 32 m along each path
+        const lit = this.net.facts.litGround, spacing = lit ? 32 : lampKind === 'lamp2' ? 20 : 28, shift = lit ? 16 - e.s0 : side ? spacing / 2 : 0;
         for (let s = Math.ceil((lo - shift) / spacing) * spacing + shift; s < hi; s += spacing) put(lampKind, s, inner, face(side), { r: 0.5 });
-        if (e.kind === 'major' && i === (side ? Math.floor(n / 3) : Math.floor((2 * n) / 3)) && ww >= 3) {
+        if (!real && e.kind === 'major' && i === (side ? Math.floor(n / 3) : Math.floor((2 * n) / 3)) && ww >= 3) {
           const s = (lo + hi) / 2 + 3;
           if (put('shelter', s, sg * (curb + Math.min(ww - 1.1, 2.4)), face(side), { r: 2.3 })) { stopS = s; put('bussign', s + (side ? -3.4 : 3.4), inner, side ? 0 : Math.PI); }
         }
-        if (rng.chance(0.5)) { const s = rng.range(lo, hi); if (put('hydrant', s, inner, face(side))) hydrantS = s; }
+        if (!hyd.length && rng.chance(real ? 0.3 : 0.5)) { const s = rng.range(lo, hi); if (put('hydrant', s, inner, face(side))) hydrantS = s; }
       }
       if (e.park > 0) {
         const fill = (downtown ? 0.6 : 0.72) * clampD(this.density);
         for (let s = Math.max(lo, e.trimA + 8); s < Math.min(hi, e.len - e.trimB - 8); s += 6.6) {
-          if (!rng.chance(fill) || Math.abs(s - hydrantS) < 6 || Math.abs(s - stopS) < 12) continue;
+          if (!rng.chance(fill) || Math.abs(s - hydrantS) < 6 || Math.abs(s - stopS) < 12 || hyd.some((h) => Math.abs(s - h) < 6) || stops.some((h) => Math.abs(s - h) < 12)) continue;
+          if (side && e.oneway) continue;
           const yaw = (side ? Math.PI : 0) + rng.sym(0.02);
           if (rng.chance(0.012) && put('coveredcar', s, sg * e.park, yaw, { parked: false, r: 2.4 })) continue;
           const v = pickVehicle(this.vehicles, rng.next(), (m) => m.park && (m.kind === 'car' || industrial));
@@ -217,7 +273,7 @@ export class Street {
         }
       }
       if (!curb) continue;
-      if (e.park > 0 && downtown) for (let s = lo + 3; s < hi; s += 13.2) if (rng.chance(0.6)) put('meter', s, sg * (curb + 0.45), face(side), { r: 0.25 });
+      if (e.park > 0 && downtown && !real) for (let s = lo + 3; s < hi; s += 13.2) if (rng.chance(0.6)) put('meter', s, sg * (curb + 0.45), face(side), { r: 0.25 });
       if (rng.chance(0.55)) put(rng.pick(['parksign', 'parksign', 'speedsign', 'crosssign']), rng.range(lo, hi), sg * (curb + 0.45), side ? 0 : Math.PI, { r: 0.3 });
 
       // clutter clusters with plenty of light throwables
@@ -234,7 +290,7 @@ export class Street {
           else if (q < 0.75) { this.stack(put, 'tyre', s, out, 2 + rng.int(3), rng); put('handtruck', s + 1.1, out, f, { r: 0.4 }); }
           else if (q < 0.88 || !industrial || ww < 4) { put(rng.pick(['barrier', 'barrier2']), s, inner, f, { r: 1.1 }); put('cone', s + 1.6, inner, 0, { r: 0.25 }); }
           else put('container', s, sg * (curb + ww - 1.4), 0, { r: 3.2 });
-        } else if (r < 0.17 && hasOuter) { // cafe seating
+        } else if (r < 0.17 && hasOuter && !quiet) { // cafe seating
           const o2 = out - sg * 0.25;
           for (let j = 0; j < 2; j++) {
             const ss = s + j * 2.5;
@@ -267,6 +323,13 @@ export class Street {
   dark: (p: THREE.Vector3) => boolean = () => false;
   colors: Record<string, number[]> = {};
   exclusions: { x: number; z: number; radius: number }[] = [];
+  private probe = new THREE.Vector3();
+  /** Something from a neighbouring stretch already stands here. */
+  private crowded(x: number, y: number, z: number, r: number, car: boolean) {
+    let hit = false;
+    this.props.grid.each(x, z, r + 4, (t) => { if (!hit && (!car || t.model.vehicle) && t.distTo(this.probe.set(x, y + 0.6, z)) < r) hit = true; });
+    return hit;
+  }
   private has(id: string) { return !!this.props.models[id]; }
   private excluded(x: number, z: number) { for (const e of this.exclusions) if (e.radius > 0 && (e.x - x) ** 2 + (e.z - z) ** 2 < e.radius * e.radius) return true; return false; }
   private top(id: string) { return this.props.models[id]?.hi.boundingBox!.max.y ?? 0.5; }
@@ -288,5 +351,8 @@ export class Street {
     return false;
   }
 }
+const clampN = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const REAL: Record<string, string> = { hydrant: 'hydrant', bench: 'bench', bikerack: 'bikerack', bin: 'litterbin', mailbox: 'mailbox', bollard: 'bollard', utility: 'utility' };
+const ORDER: Record<string, number> = { shelter: 0, busstop: 1, hydrant: 2, utility: 3, meter: 20 };
 const clampD = (d: number) => Math.max(0, Math.min(1.5, d));
 type Put = (m: string, s: number, o: number, y: number, opt?: any) => boolean;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { col, textures, rnd, v3, type Col, type V3 } from './util';
+import { col, textures, rnd, v3, uEmit, type Col, type V3 } from './util';
 
 const VERT = /* glsl */ `
 attribute vec3 aTan; attribute vec4 aCol; attribute vec4 aInfo; // side, width, u, style
@@ -10,11 +10,11 @@ void main() {
   vec3 side = cross(aTan, toCam);
   float l = length(side); side = l > 1e-5 ? side / l : vec3(1.0, 0.0, 0.0);
   w.xyz += side * aInfo.x * aInfo.y;
-  vUv = vec2(aInfo.z, aInfo.x); vCol = aCol; vStyle = floor(aInfo.w); vSeed = fract(aInfo.w);
+  vUv = vec2(aInfo.z, aInfo.x); vCol = aCol; vCol.a *= smoothstep(1.0, 5.0, distance(cameraPosition, w.xyz)); vStyle = floor(aInfo.w); vSeed = fract(aInfo.w);
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const FRAG = /* glsl */ `
-uniform sampler2D uNoise; uniform float uTime;
+uniform sampler2D uNoise; uniform float uTime; uniform float uEmit;
 varying vec2 vUv; varying vec4 vCol; varying float vStyle; varying float vSeed;
 void main() {
   float d = min(abs(vUv.y), 1.0);
@@ -39,7 +39,7 @@ void main() {
   } else {
     a = exp(-d * d * 5.0) * (1.0 - d); c = vCol.rgb;
   }
-  gl_FragColor = vec4(c * a * vCol.a, 1.0);
+  gl_FragColor = vec4(c * a * vCol.a * uEmit, 1.0);
 }`;
 
 export const STYLE = { energy: 0, bolt: 1, wind: 2, glow: 3 } as const;
@@ -60,7 +60,7 @@ export class RibbonBatch {
     this.g.setAttribute('position', mk(this.pos, 3)); this.g.setAttribute('aTan', mk(this.tan, 3));
     this.g.setAttribute('aCol', mk(this.colr, 4)); this.g.setAttribute('aInfo', mk(this.info, 4));
     this.g.setIndex(new THREE.BufferAttribute(this.idx, 1).setUsage(THREE.DynamicDrawUsage));
-    const m = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: { uTime, uNoise: { value: textures().noise } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const m = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: { uTime, uEmit, uNoise: { value: textures().noise } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
     this.mesh = new THREE.Mesh(this.g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 21;
   }
   begin() { this.nv = 0; this.ni = 0; }

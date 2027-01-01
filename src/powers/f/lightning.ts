@@ -128,7 +128,7 @@ function fireBolt(k: Kit, from: Vec3, to: Vec3, target: Entity | null, base: num
 }
 const bolt = ability('lightning', {
   id: 'bolt', name: 'Charged Bolts', desc: 'Hurl a bolt of lightning. Each hit restores energy. Current spreads through water and leaps to nearby metal.',
-  icon: I.bolt, cd: 0.45, cost: 0, range: 70, slot: 'primary',
+  icon: I.bolt, cd: 0.45, cost: 0, range: 70, slot: 'secondary',
   cast: (k) => {
     k.s.hand = !k.s.hand; k.anim(k.s.hand ? 'castOne' : 'castForward', 0.3);
     const a = k.aim(70); const t = a.entity ?? k.nearest(a.point, 3);
@@ -194,7 +194,9 @@ function spawnCoil(k: Kit, g: Vec3, dur: number) {
   const max = k.has('grid') ? 3 : 1;
   while (coils.length >= max) coils[0].stop();
   // Charge a real metal object if one is near; otherwise charge the ground itself.
-  const host = metalNear(k, g, 8)[0];
+  const cands = metalNear(k, g, 8);
+  // Fixed street furniture makes the steadiest conductor.
+  const host = cands.find((m) => m.anchored) ?? cands[0];
   if (host) g = k.ground(host.position);
   const h = host ? Math.max(1.5, host.position.y - g.y + Math.min(host.radius, 2.5)) : 1.2;
   const top = V(g.x, g.y + h, g.z);
@@ -209,9 +211,10 @@ function spawnCoil(k: Kit, g: Vec3, dur: number) {
   k.fx.crackle(() => (c.alive ? top : null), 1.3, dur, P.main, 30, 0.1);
   k.run((dt) => {
     if (!c.alive) return false;
-    if (Math.random() < dt * 14) { const a = rnd(0, 6.28), d = rnd(1.5, 4); k.fx.bolt(top, V(g.x + Math.cos(a) * d, g.y, g.z + Math.sin(a) * d), { color: P.main, width: 0.14, life: 0.12, jag: 0.25 }); }
+    for (let i = k.fx.n(dt * 40); i > 0; i--) { const a = rnd(0, 6.28), d = rnd(1.5, 5); k.fx.bolt(top, V(g.x + Math.cos(a) * d, g.y, g.z + Math.sin(a) * d), { color: P.main, width: 0.2, life: 0.15, jag: 0.25 }); }
+    k.fx.emit({ kind: 'glow', p: top, life: Math.max(0.034, dt * 1.01), size: rnd(1.5, 2.5), color: toCol(P.main), intensity: 1.5 });
     if (Math.random() < dt * 8) k.fx.sparks(top, 0xffc890, 5, 8);
-    if (l) l.intensity = rnd(15, 60);
+    if (l) l.intensity = rnd(0.6, 2.2);
   });
   k.aoe(g, 4, 10, { id: 'lightning.coil', kb: 8, destr: 8 });
   const range = k.L(14, 24);
@@ -282,7 +285,7 @@ const storm = ability('lightning', {
     const P = pal(k); const c = k.aimGround(80); const r = k.L(18, 40), dur = k.L(8, 12), H = k.L(35, 55);
     const cc = V(c.x, c.y + H, c.z);
     const cloud = k.own(stormCloud(k.fx, cc, r * 1.2, dur + 1, P, c));
-    k.weather({ storm: 1, overcast: 0.9 }, dur);
+    k.weather({ storm: 0.85, overcast: 0.8 }, dur);
     arc(k, k.sock('handR'), cc, 2);
     k.fx.sfx?.flash(P.hot, 0.4, 0.5); k.fx.shake(0.4, 1);
     k.s.storm = { c, r, cc, cloud };
@@ -401,7 +404,7 @@ const GRID: Tal[] = [
     on: (k) => k.move('charged', 'throw', (e) => {
       const boom = (p: Vec3) => { explosion(k.fx, p, k.L(3, 6), pal(k), k.floor(p.x, p.z, p.y + 1)); k.aoe(p, k.L(5, 9), 20, { kb: 10, up: 5, status: ['shock', 1.2], tags: ['thrown'] }); conduct(k, p, 1.5); };
       if (e.prop) { k.log('charged'); let live = true; const pr = e.prop; k.fx.trail(() => (live ? pr.position : null), pal(k).main, 0.6); k.fx.crackle(() => (live ? pr.position : null), pr.radius + 0.5, 4, pal(k).main); k.trackProp(pr, (p) => { live = false; boom(p); }); }
-      else if (e.targets[0]) { k.log('charged'); const t = e.targets[0]; k.after(0.6, () => boom(k.chest(t))); }
+      else if (e.targets[0]) { k.log('charged'); k.trackThrown(e.targets[0], boom); }
     }) },
   { id: 'coil', name: 'Overcharge', tier: 1, grants: 'coil', icon: I.coil, desc: 'Unlocks Overcharge: charge a metal object or the ground so it keeps shocking nearby enemies.' },
   { id: 'riptide', name: 'Galvanic Tide', tier: 1, req: ['relay'], icon: I.wave, desc: 'Current you put into water spreads twice as far, lingers for seconds and flashes the surface to steam.',
@@ -426,7 +429,7 @@ const GRID: Tal[] = [
     on: (k) => k.every(1, Infinity, () => { if (k.foes(k.pos, 20).length && k.ctx.world.roadsNear(k.pos, 10).some((r) => r.kind === 'cablecar' || r.kind === 'rail')) { conduct(k, k.pos, 1); } }) },
   { id: 'cars', name: 'Battery Rupture', tier: 3, req: ['maglev'], desc: 'Current that reaches a car overloads its battery and fuel, and the car explodes.',
     on: (k) => k.hook('metal', (m: Prop) => {
-      if ((m.kind !== 'car' && m.kind !== 'bus') || !k.cd('car' + m.id, 8)) return;
+      if (m.anchored || !/car|bus|truck|van|taxi|vehicle/.test(m.kind) || !k.cd('car' + m.id, 8)) return;
       k.log('cars'); k.fx.crackle(m.position, m.radius * 1.3, 0.6, pal(k).main, 40);
       k.after(0.6, () => { const p = m.position.clone(); explosion(k.fx, p, 5, FIRE, k.floor(p.x, p.z, p.y + 1)); k.aoe(p, 7, 25, { kb: 12, up: 6, destr: 20, tags: ['proc'], type: 'fire' }); m.damage(k.info(200)); });
     }) },
@@ -476,16 +479,20 @@ const BODY: Tal[] = [
   { id: 'sprint', name: 'Arc Runner', tier: 2, req: ['jolt'], desc: 'You sprint faster on stimulated muscles. The ground you cross stays charged for a moment and shocks pursuers.',
     on: (k) => { k.p.locomotion.sprintSpeed *= 1.6; let on = false;
       let tr: { stop(): void } | null = null; k.cleanup(() => tr?.stop());
-      k.run(() => { on = k.ctx.input.down('sprint') && k.p.velocity.lengthSq() > 100; if (on && !tr) tr = k.fx.trail(() => k.chest(), pal(k).main, 0.5, 20, 2); if (!on && tr) { tr.stop(); tr = null; } if (!on || !k.cd('run', 0.3)) return; k.log('sprint');
+      k.run(() => { on = k.sprinting && k.p.velocity.lengthSq() > 100; if (on && !tr) tr = k.fx.trail(() => k.chest(), pal(k).main, 0.5, 20, 2); if (!on && tr) { tr.stop(); tr = null; } if (!on || !k.cd('run', 0.3)) return; k.log('sprint');
         const g = k.ground(k.pos); k.fx.decal('electric', g, 3, { color: pal(k).main, life: 2 }); k.fx.crackle(k.chest(), 1, 0.2, pal(k).main);
         k.aoe(k.chest(), 3.5, 8, { kb: 3, destr: 0, tags: ['proc'], status: ['shock', 0.6] });
         for (let i = 1; i <= 3; i++) k.after(i * 0.6, () => k.dot(g, 3, 3)); }); } },
   { id: 'meteor', name: 'Ground Strike', tier: 2, req: ['jolt'], desc: 'Attacking in midair, you ride a bolt straight down and discharge it into the ground where you land.',
     on: (k) => k.move('meteor', 'airAttack', (e) => {
-      if (!k.cd('meteor', 1.5)) return; e.cancelled = true; k.log('meteor');
+      if (!k.cd('meteor', 1.5)) return; k.log('meteor');
+      const land = (from: Vec3) => { arc(k, from, k.chest(), 2); strike(k, k.ground(k.pos), k.L(1.5, 3), 28); k.fx.shake(0.5); k.fx.sfx?.hitStop(0.07); };
+      // Step 1 is the engine's own ground slam, which resolves on touchdown.
+      if (e.step === 1 || k.p.onGround) { land(k.chest().add(V(0, 14, 0))); return; }
+      e.cancelled = true;
       const from = k.chest(); const g = k.ground(k.pos.clone().addScaledVector(e.dir.clone().setY(0).normalize(), 4));
       k.anim('slam', 0.5);
-      k.dash(g, 0.18, () => { arc(k, from, k.chest(), 2); strike(k, k.ground(k.pos), k.L(1.5, 3), 28); k.fx.shake(0.5); k.fx.sfx?.hitStop(0.07); });
+      k.dash(g, 0.18, () => land(from));
     }, 'before') },
   { id: 'lunge', name: 'Piercing Jab', tier: 3, req: ['faraday'], desc: 'Sprint attacks and every third melee hit send a bolt straight on through the enemies in front of you.',
     on: (k) => { let n = 0; k.melee('lunge', (e) => {
@@ -503,7 +510,7 @@ const BODY: Tal[] = [
   { id: 'ride', name: 'Earthing', tier: 4, req: ['sprint'], desc: 'Whenever you land from a jump or fall, or finish an Arc Dash, you earth your stored charge and the ground around you stays live for three seconds.',
     on: (k) => {
       const earth = (p: Vec3) => { if (!k.cd('earth', 1)) return; k.log('ride'); const g = k.ground(p); const r = k.L(6, 11); field(k, g, r, 3, 10); zapImpact(k.fx, g.clone().setY(g.y + 0.3), 2.2, pal(k), g.y); k.aoe(g, r, 12, { status: ['shock', 1], destr: 8, tags: ['proc'] }); };
-      k.move('ride', 'land', () => earth(k.pos));
+      k.move('ride', 'land', (e) => { if ((e.speed ?? 12) > 8) earth(k.pos); });
       k.hook('blink', (_a: Vec3, b: Vec3) => earth(b));
     } },
   { id: 'avatar', name: 'Full Output', tier: 6, cap: true, req: ['defib', 'ride'], desc: 'When three or more enemies close in, you stop holding back for 15 seconds. Current pours off your body into everything nearby and your hits draw down lightning.',
@@ -532,8 +539,8 @@ const tree = buildTree('lightning', [
 ]);
 
 function preview(ctx: GameContext, at: Vec3) {
-  const { fx, end } = openPreview(ctx);
-  const P = (x: number, y: number, z: number) => V(at.x + x, at.y + y, at.z + z);
+  const { fx, end, place } = openPreview(ctx);
+  const P = place(at);
   const src = P(-3, 1.4, 0), tg = [P(2.5, 1, -1), P(3.5, 1, 1.5), P(1, 1, 2.5)];
   fx.crackle(src, 0.5, Infinity, VOLT.main, 15);
   fx.shell('orb', src, 0.15, { color: VOLT.main, color2: VOLT.hot, life: Infinity });

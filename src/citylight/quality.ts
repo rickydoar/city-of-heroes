@@ -27,11 +27,11 @@ export function settingsFor(q: Quality): CityLightSettings {
     case 'low':
       return { mapSize: 512, nearCell: 6, budgetMs: 1.5, volSize: 48, volLevels: 8, volCell: 12, rays: 16, steps: 8, bakeFrames: 24, shaftSteps: 0, shaftScale: 0.25, scanPerFrame: 150 };
     case 'medium':
-      return { mapSize: 768, nearCell: 5, budgetMs: 2, volSize: 80, volLevels: 12, volCell: 10, rays: 24, steps: 10, bakeFrames: 32, shaftSteps: 12, shaftScale: 0.25, scanPerFrame: 250 };
+      return { mapSize: 768, nearCell: 5, budgetMs: 2, volSize: 80, volLevels: 12, volCell: 10, rays: 24, steps: 10, bakeFrames: 32, shaftSteps: 16, shaftScale: 0.3, scanPerFrame: 250 };
     case 'high':
-      return { mapSize: 1024, nearCell: 4, budgetMs: 2, volSize: 128, volLevels: 16, volCell: 8, rays: 32, steps: 12, bakeFrames: 48, shaftSteps: 20, shaftScale: 0.375, scanPerFrame: 400 };
+      return { mapSize: 1024, nearCell: 4, budgetMs: 2, volSize: 128, volLevels: 16, volCell: 8, rays: 32, steps: 12, bakeFrames: 48, shaftSteps: 24, shaftScale: 0.4, scanPerFrame: 400 };
     case 'ultra':
-      return { mapSize: 1024, nearCell: 4, budgetMs: 2.5, volSize: 128, volLevels: 16, volCell: 8, rays: 48, steps: 14, bakeFrames: 48, shaftSteps: 28, shaftScale: 0.5, scanPerFrame: 500 };
+      return { mapSize: 1024, nearCell: 4, budgetMs: 2.5, volSize: 128, volLevels: 16, volCell: 8, rays: 48, steps: 14, bakeFrames: 48, shaftSteps: 32, shaftScale: 0.5, scanPerFrame: 500 };
     default: {
       const unknown: never = q;
       void unknown;

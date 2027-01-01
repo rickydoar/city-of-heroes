@@ -31,7 +31,11 @@ export class WorldSampler {
   failures = 0;
   samples = 0;
 
+  private col: any = null;
+
   constructor(private world: WorldSystem) {
+    const col = (world as any).col;
+    if (typeof col?.bridge === 'function' && typeof col?.surface === 'function') this.col = col;
     const b = world.bounds;
     const ok = b && [b.minX, b.maxX, b.minZ, b.maxZ].every(Number.isFinite) && b.maxX - b.minX > 50 && b.maxZ - b.minZ > 50;
     const s = world.startPoint;
@@ -87,6 +91,11 @@ export class WorldSampler {
       }
       if (h < this.sea) h = this.sea;
       if (h > this.sea + DECK_CLEARANCE && this.water(x, z)) return this.sea;
+      if (this.col) {
+        // Elevated roads of the SF world: keep the ground beneath them.
+        const br = this.col.bridge(x, z, PROBE_Y);
+        if (br > -Infinity && br >= h - 0.01) return Math.max(this.sea, this.col.surface(x, z));
+      }
       return h;
     } catch {
       this.failures++;

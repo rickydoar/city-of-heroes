@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Shared } from './particles';
-import { col, textures, v3, clamp, easeOut, type Col, type V3 } from './util';
+import { col, textures, uEmit, v3, clamp, easeOut, type Col, type V3 } from './util';
 
 export type ShellKind = 'dome' | 'ring' | 'disc' | 'beam' | 'vortex' | 'pillar' | 'cone' | 'slash' | 'orb' | 'shield';
 
@@ -23,11 +23,11 @@ void main() {
 }`;
 
 const HEAD = /* glsl */ `
-uniform sampler2D uNoise; uniform float uTime; uniform vec3 uC1; uniform vec3 uC2; uniform float uA; uniform float uT; uniform float uSeed; uniform vec2 uScroll; uniform float uRep; uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uAmb;
+uniform sampler2D uNoise; uniform float uTime; uniform float uEmit; uniform vec3 uC1; uniform vec3 uC2; uniform float uA; uniform float uT; uniform float uSeed; uniform vec2 uScroll; uniform float uRep; uniform vec3 uSun; uniform vec3 uSunCol; uniform vec3 uAmb;
 varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vL;
 vec4 nz(vec2 p) { return texture2D(uNoise, p); }
 `;
-const TAIL_ADD = `gl_FragColor = vec4(c * max(a, 0.0) * uA, 1.0); }`;
+const TAIL_ADD = `gl_FragColor = vec4(c * max(a, 0.0) * uA * uEmit, 1.0); }`;
 const TAIL_MIX = `
 #ifndef VORTEX
 c *= uAmb + uSunCol * 0.6;
@@ -89,10 +89,10 @@ const BODY: Record<ShellKind, string> = {
     float n3 = nz(vec2(vUv.x * 3.0 - h, h * 2.5) + uScroll * uTime * 0.7).b;
     float ends = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.55, 1.0, h + (n - 0.5) * 0.4));
     float body = smoothstep(0.15, 0.75, n * 0.7 + n3 * 0.5);
-    a = ends * smoothstep(0.0, 0.7, f + (n3 - 0.5) * 0.5) * (0.25 + body * 0.75 + s * s * 0.4);
+    a = ends * smoothstep(0.0, 0.7, f + (n3 - 0.5) * 0.5) * (0.55 + body * 0.6 + s * s * 0.4);
     #ifdef SMOKE
     float lit = 0.5 + 0.5 * dot(normalize(vN), uSun);
-    c = mix(uC2, uC1, clamp(n3 * 0.8 + s * 0.4, 0.0, 1.0)) * (uAmb + uSunCol * lit * (0.5 + n));
+    c = mix(uC2, uC1, clamp(n3 * 0.8 + s * 0.4, 0.0, 1.0)) * (uAmb * 0.8 + uSunCol * lit * lit * (0.3 + n * 1.4));
     #else
     a *= s * 1.3; c = mix(uC2, uC1, clamp(s * s * 1.5, 0.0, 1.0));
     #endif`,
@@ -138,7 +138,7 @@ function geo(k: ShellKind) {
     case 'ring': case 'disc': g = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2); break;
     case 'beam': g = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0); break;
     case 'pillar': g = new THREE.CylinderGeometry(1, 1, 1, 40, 1, true).translate(0, 0.5, 0); break;
-    case 'vortex': g = lathe((t) => 0.18 + 0.82 * Math.pow(t, 1.7) + 0.12 * Math.exp(-t * 12), 48, 24); break;
+    case 'vortex': g = lathe((t) => 0.28 + 0.72 * Math.pow(t, 1.5) + 0.15 * Math.exp(-t * 12), 48, 24); break;
     case 'cone': g = lathe((t) => 0.08 + 0.92 * Math.sqrt(t), 32, 10); break;
     case 'slash': g = arcGeo(); break;
     default: { const n: never = k; throw new Error(n); }
@@ -213,7 +213,7 @@ export class Shells {
     if (!m) m = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: HEAD + 'void main(){ vec3 c; float a;\n' + BODY[kind] + '\n' + (o.smoke ? TAIL_MIX : TAIL_ADD),
       defines: { ...(kind === 'vortex' ? { VORTEX: 1 } : {}), ...(o.smoke ? { SMOKE: 1 } : {}) },
-      uniforms: { ...this.shared, uNoise: { value: textures().noise }, uC1: { value: new THREE.Color() }, uC2: { value: new THREE.Color() }, uA: { value: 0 }, uT: { value: 0 }, uSeed: { value: 0 }, uScroll: { value: new THREE.Vector2() }, uRep: { value: 1 }, uWobble: { value: 0 } },
+      uniforms: { ...this.shared, uEmit, uNoise: { value: textures().noise }, uC1: { value: new THREE.Color() }, uC2: { value: new THREE.Color() }, uA: { value: 0 }, uT: { value: 0 }, uSeed: { value: 0 }, uScroll: { value: new THREE.Vector2() }, uRep: { value: 1 }, uWobble: { value: 0 } },
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: o.smoke ? THREE.NormalBlending : THREE.AdditiveBlending,
     });
     m.userData.key = key;

@@ -28,7 +28,9 @@ export interface TreeSpec {
   twigs: Level;
   cards: { size: [number, number]; droop: number; flat?: number; cull?: number; ao?: number; reach?: number;
     /** Leaf mass around each branch end: radius, count, vertical stretch, and where along the branch it sits. */
-    puff: { r: number; n: number; sy: number; at?: number[]; hang?: number; skip?: number } };
+    puff: { r: number; n: number; sy: number; at?: number[]; hang?: number; skip?: number };
+    /** Sprays rooted on twigs instead of masses: cards per twig. */
+    sprays?: number };
   wind: number;
 }
 
@@ -135,7 +137,7 @@ function growTree(sp: TreeSpec, rng: Rng) {
         if (B.flat) bd.y *= 1 - B.flat;
         bd.normalize();
         const blen = len * lerp(B.len[0], B.len[1], bt) * R(0.8, 1.15);
-        const br = grow(a.p, bd, blen, Math.max(0.015, a.r * 0.6), 0.012, B.segs, B, rng, 2, clump++, undefined, L.ceiling);
+        const br = grow(a.p, bd, blen, Math.max(0.015, a.r * (sp.cards.sprays ? 0.7 : 0.6)), 0.012, B.segs, B, rng, 2, clump++, undefined, L.ceiling);
         br.parent = limb;
         out.push(br);
         const nw = W.n + (W.n && rng() < 0.4 ? 1 : 0);
@@ -235,14 +237,14 @@ function shadeCards(cards: Card[], crown: Crown, reach: number, k: number) {
   }
 }
 
-const GROWTH = 1.42;
+const GROWTH = 1.5;
 function addCard(gb: Builder, c: Card, crown: Crown, lod: number, aoMin = 0.08) {
   const side = new V3().crossVectors(c.up, c.face).normalize();
   const nrm = new V3().crossVectors(side, c.up).normalize();
   const t = c.tile;
   const [u0, u1] = c.mirror ? [t.u1, t.u0] : [t.u0, t.u1];
   const cols = lod ? [-1, 1] : [-1, 0, 1];
-  const rows = lod ? [0, 1] : [0, 0.5, 1];
+  const rows = [0, 1];
   const mid = c.at.clone().addScaledVector(c.up, (t.height / 2) * c.size);
   const lf = Math.round(lerp(LEAF_FADE[0], LEAF_FADE[1], c.rnd));
   const range: [number, number] = lod ? [lf, lf + 6] : NEAR_MORPH;
@@ -251,13 +253,13 @@ function addCard(gb: Builder, c: Card, crown: Crown, lod: number, aoMin = 0.08) 
   for (const sy of rows) for (const col of cols) {
     const sx = col * lerp(t.foot, t.top, sy), h = sy * t.height;
     const flat = (s: number) => mid.clone().addScaledVector(side, sx * s * c.aspect).addScaledVector(c.up, (h - t.height / 2) * s);
-    const near = flat(c.size).addScaledVector(nrm, (0.1 - Math.abs(sx) * 0.4 - (sy - 0.4) * (sy - 0.4) * 0.5) * c.size);
+    const near = flat(c.size).addScaledVector(nrm, (0.1 - Math.abs(sx) * 0.45 - sy * 0.12) * c.size);
     const far = flat(c.size * GROWTH);
     const shell = near.clone().sub(crown.C).divide(crown.R).normalize();
     const lump = near.clone().sub(c.clumpC); lump.y += 0.15 * c.size; lump.normalize();
-    const n = shell.multiplyScalar(0.55).addScaledVector(lump, 0.65);
+    const n = shell.multiplyScalar(0.85).addScaledVector(lump, 0.45);
     n.y += 0.12;
-    n.addScaledVector(nrm, nrm.dot(n) < 0 ? -0.2 : 0.2).normalize();
+    n.addScaledVector(nrm, nrm.dot(n) < 0 ? -0.25 : 0.25).normalize();
     gb.v(lod ? far : near, n, lerp(u0, u1, sx + 0.5), lerp(t.v0, t.v1, h), LEAF, ao * lerp(0.85, 1.08, sy), lerp(0.75, 1, sy), c.rnd, lod || !c.kept ? mid : far, range);
   }
   const w = cols.length;
@@ -272,19 +274,54 @@ function placeCards(sp: TreeSpec, branches: Branch[], tiles: TileInfo[], rng: Rn
   const cards: Card[] = [];
   const C = sp.cards, P = C.puff;
   let id = 100000;
+  if (C.sprays) {
+    const put = (b: Branch, t: number, k: number) => {
+      const { p, d } = along(b, t);
+      const o = new V3(p.x - crown.C.x, (p.y - crown.C.y) * 0.5, p.z - crown.C.z).normalize();
+      const up = d.clone().multiplyScalar(0.8).addScaledVector(o, 0.45).add(new V3(R(-0.55, 0.55), R(-0.3, 0.4), R(-0.55, 0.55)));
+      up.y -= C.droop; up.normalize();
+      let face = o.clone().multiplyScalar(0.5).add(new V3(R(-0.8, 0.8), 0.6 + R(-0.6, 0.6), R(-0.8, 0.8)));
+      face.addScaledVector(up, -face.dot(up));
+      if (face.lengthSq() < 1e-4) face = new V3(0, 1, 0).cross(up);
+      face.normalize();
+      const size = R(C.size[0], C.size[1]) * k;
+      const at = p.clone().addScaledVector(up, -size * 0.4);
+      const par = b.parent ?? b;
+      cards.push({ at, up, face, size, tile: tiles[sp.tiles[Math.floor(rng() * sp.tiles.length)]], clump: b.clump, mirror: rng() < 0.5, rnd: rng(), center: at.clone().addScaledVector(up, size * 0.55), open: 1, kept: true, clumpC: par.pts[Math.floor(par.pts.length / 2)], aspect: 1 });
+    };
+    // Each limb carries its own weight of foliage, so whole sectors open up between the masses.
+    const fill = new Map<number, number>();
+    const skip = P.skip ?? 0;
+    for (const b of branches) {
+      if (b.level === 1) fill.set(b.clump, R(0.85, 1.2));
+      if (b.level === 2) fill.set(b.clump, rng() < skip ? 0 : fill.get(b.parent!.clump)! * R(0.7, 1.2));
+    }
+    for (const b of branches) {
+      const f = fill.get(b.clump) ?? 0;
+      if (!f) continue;
+      if (b.level === 3) {
+        const n = Math.max(1, Math.floor(C.sprays * f + rng()));
+        for (let k = 0; k < n; k++) put(b, lerp(0.45, 1, (k + R(0.4, 1)) / n), 1);
+      } else if (b.level === 2) { put(b, 1, 1.1); put(b, R(0.55, 0.8), 0.95); }
+      else if (b.level === 1) put(b, 1, 1.1);
+    }
+    return cards;
+  }
   for (const b of branches) {
     if (b.level !== 2 && b.level !== 1) continue;
-    for (const t of b.level === 1 ? [1] : P.at ?? [0.85]) {
+    const ats = b.level === 1 ? [1] : P.at ?? [0.85];
+    for (const t0 of ats) {
       if (P.skip && rng() < P.skip) continue;
+      const t = ats.length > 1 ? clamp(t0 + R(-0.15, 0.1), 0.2, 1) : t0;
       const { p } = along(b, t);
-      const pr = P.r * R(0.75, 1.25);
-      const c = p.clone(); c.y -= (P.hang ?? 0) * pr;
+      const pr = P.r * R(0.6, 1.4) * (t < 0.7 ? 0.85 : 1);
+      const c = p.clone().add(new V3(R(-0.3, 0.3), R(-0.2, 0.2), R(-0.3, 0.3)).multiplyScalar(pr)); c.y -= (P.hang ?? 0) * pr;
       const clump = id++;
-      const n = Math.round(P.n * R(0.8, 1.2));
+      const n = Math.round(P.n * 1.25 * R(0.8, 1.2));
       for (let k = 0; k < n; k++) {
         const yy = R(-0.8, 1), a = R(0, 6.283), rr = Math.sqrt(1 - yy * yy);
         const dir = new V3(Math.cos(a) * rr, yy, Math.sin(a) * rr);
-        const shell = R(0.45, 1);
+        const shell = rng() < 0.12 ? R(1.1, 1.5) : R(0.3, 1.05);
         const pos = c.clone().add(new V3(dir.x * pr * shell, dir.y * pr * P.sy * shell, dir.z * pr * shell));
         const o = new V3(pos.x - crown.C.x, (pos.y - crown.C.y) * 0.6, pos.z - crown.C.z).normalize();
         const up = dir.clone().multiplyScalar(0.7).addScaledVector(o, 0.4).add(new V3(R(-0.7, 0.7), R(-0.4, 0.5), R(-0.7, 0.7)));
@@ -296,7 +333,7 @@ function placeCards(sp: TreeSpec, branches: Branch[], tiles: TileInfo[], rng: Rn
         face.addScaledVector(up, -face.dot(up));
         if (face.lengthSq() < 1e-4) face = new V3(0, 1, 0).cross(up);
         face.normalize();
-        const size = R(C.size[0], C.size[1]);
+        const size = R(C.size[0], C.size[1]) * 0.9;
         const at = pos.clone().addScaledVector(up, -size * 0.5);
         cards.push({ at, up, face, size, tile: tiles[sp.tiles[Math.floor(rng() * sp.tiles.length)]], clump, mirror: rng() < 0.5, rnd: rng(), center: pos, open: 1, kept: true, clumpC: c, aspect: 1 });
       }
@@ -323,7 +360,7 @@ export function buildTree(sp: TreeSpec, seed: number, tiles: TileInfo[], opts: {
   const vis = cards.filter((c) => c.open >= least).sort((a, b) => b.open - a.open);
   // Normalise so the outer shell reads fully open.
   const hi = sorted[Math.floor(sorted.length * 0.95)] || 1;
-  vis.forEach((c, i) => { c.kept = (i % 7) % 2 === 0; c.open = clamp(c.open / hi, 0, 1); });
+  vis.forEach((c, i) => { c.kept = i % 5 === 0 || i % 5 === 2; c.open = clamp(c.open / hi, 0, 1); });
   const tmp = new V3();
   const aoAt = (p: V) => {
     if (p.y < crown.box.min.y - 0.3) return lerp(0.95, 0.7, smooth(crown.box.min.y - 3, crown.box.min.y, p.y)) * lerp(0.7, 1, smooth(0, 0.6, p.y));
@@ -334,10 +371,10 @@ export function buildTree(sp: TreeSpec, seed: number, tiles: TileInfo[], opts: {
     const gb = new Builder();
     for (const b of branches) {
       if (opts.shrub && b.level > 1) continue;
-      const both = b.level <= 1 || (b.level === 2 && b.rad[0] > 0.07);
+      const both = b.level <= 1 || (b.level === 2 && (b.rad[0] > 0.07 || (!!sp.cards.sprays && b.clump % 2 === 0)));
       if (lod && !both) continue;
-      const radial = opts.shrub ? 4 : [14, 8, both ? 6 : 4, 3][b.level];
-      if (b.level === 3) continue;
+      const radial = opts.shrub ? 4 : [14, 8, b.rad[0] > 0.07 ? 6 : 4, 3][b.level];
+      if (b.level === 3 && !sp.cards.sprays) continue;
       addTube(gb, b, radial, both ? (b.level === 0 ? 2 : 3) : 0, lod, sp.bark, sp.barkScale, aoAt, b.level === 0 && !opts.shrub ? 0.35 : 0);
     }
     for (const c of vis) if (!lod || c.kept) addCard(gb, c, crown, lod);
@@ -357,7 +394,7 @@ export function buildPalm(seed: number, tiles: TileInfo[], height: number, frond
   for (let y = 3; y < height - 1.6; y += 1.5) prof.push([y, 1 - 0.08 * (y / height) + R(-0.02, 0.02)]);
   const mk = (pr: [number, number][]): Branch => ({ pts: pr.map(([y]) => axis(y)), rad: pr.map(([, k]) => r * k), ts: pr.map(([y]) => y / height), len: height, level: 0, clump: 0 });
   const trunk = mk(prof);
-  const knob = mk([[height - 1.7, 0.93], [height - 1.35, 1.05], [height - 1.0, 1.45], [height - 0.6, 1.85], [height - 0.2, 1.95], [height + 0.15, 1.7], [height + 0.45, 1.1], [height + 0.7, 0.3]]);
+  const knob = mk([[height - 1.7, 0.92], [height - 1.3, 1.0], [height - 0.95, 1.3], [height - 0.6, 1.6], [height - 0.25, 1.65], [height + 0.1, 1.45], [height + 0.4, 1.0], [height + 0.6, 0.3]]);
   const head = axis(height + 0.1);
   interface Frond { pts: V[]; side: V; w: number; rnd: number; open: number; roll: number; kept: boolean }
   const list: Frond[] = [];
@@ -367,10 +404,10 @@ export function buildPalm(seed: number, tiles: TileInfo[], height: number, frond
     az += 2.39996 + R(-0.15, 0.15);
     const out = new V3(Math.cos(az), 0, Math.sin(az));
     const side = new V3(-out.z, 0, out.x);
-    let el = lerp(1.4, 0.05, Math.pow(f, 0.9)) + R(-0.1, 0.1);
+    let el = lerp(1.35, 0.0, Math.pow(f, 0.8)) + R(-0.1, 0.1);
     const len = lerp(4.2, 5.6, smooth(0, 0.45, f)) * R(0.9, 1.08);
-    const droop = lerp(0.7, 1.45, f) * R(0.85, 1.15);
-    const p = head.clone().addScaledVector(out, lerp(0.1, 0.6, f)).add(new V3(0, lerp(0.45, -0.1, f), 0));
+    const droop = lerp(0.9, 1.5, f) * R(0.85, 1.15);
+    const p = head.clone().addScaledVector(out, lerp(0.1, 0.55, f)).add(new V3(0, lerp(0.4, -0.35, f), 0));
     const pts = [p.clone()];
     const segs = 10;
     const twist = R(-0.25, 0.25);
@@ -381,14 +418,14 @@ export function buildPalm(seed: number, tiles: TileInfo[], height: number, frond
       p.addScaledVector(o2, (Math.cos(el) * len) / segs).y += (Math.sin(el) * len) / segs;
       pts.push(p.clone());
     }
-    list.push({ pts, side, w: R(0.7, 0.85), rnd: rng(), open: lerp(1, 0.6, f) * R(0.85, 1.05), roll: R(-0.5, 0.5), kept: i % 2 === 0 });
+    list.push({ pts, side, w: R(0.8, 0.95), rnd: rng(), open: lerp(1, 0.6, f) * R(0.85, 1.05), roll: R(-0.7, 0.7), kept: i % 2 === 0 });
   }
   const tile = tiles[TILE.palm];
   const crown = crownOf(list.flatMap((f) => f.pts));
   const lods = [0, 1].map((lod) => {
     const gb = new Builder();
     addTube(gb, trunk, 16, 2, lod, BARK.palm, 1.45, (p) => lerp(0.75, 1, smooth(0, 0.8, p.y)) * lerp(1, 0.6, smooth(height - 4, height - 1.5, p.y)), 0.12);
-    addTube(gb, knob, 16, 2, lod, BARK.palm, 2.6, (p) => lerp(0.75, 0.35, smooth(height - 1.4, height, p.y)), 0);
+    addTube(gb, knob, 16, 2, lod, BARK.cypress, 1.0, (p) => lerp(0.8, 0.4, smooth(height - 1.4, height, p.y)), 0);
     if (!lod) {
       // cut leaf boots studding the knob
       for (let i = 0; i < 90; i++) {
@@ -396,7 +433,7 @@ export function buildPalm(seed: number, tiles: TileInfo[], height: number, frond
         const o = new V3(Math.cos(an), 0, Math.sin(an));
         const b0 = a.p.clone().addScaledVector(o, a.r * 0.9);
         const d = o.clone().add(new V3(0, 0.9, 0)).normalize();
-        const stub = grow(b0, d, 0.3, 0.16, 0.1, 1, { up: 0, out: 0, droop: 0, jitter: 0 }, rng, 1, 0);
+        const stub = grow(b0, d, 0.22, 0.14, 0.09, 1, { up: 0, out: 0, droop: 0, jitter: 0 }, rng, 1, 0);
         addTube(gb, stub, 4, 0, 0, BARK.cypress, 0.6, () => 0.55, 0, () => 0);
       }
     }

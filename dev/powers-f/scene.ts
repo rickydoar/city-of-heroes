@@ -273,7 +273,7 @@ export async function createArena(container: HTMLElement, quality: Quality): Pro
     let s = pool.find((p) => !p.on);
     if (!s) { s = pool.filter((p) => Number.isFinite(p.d)).sort((a, b) => a.d - a.t - (b.d - b.t))[0] ?? pool[rr_i++ % pool.length]; }
     const slot = s; slot.on = true; slot.t = 0; slot.d = Math.max(duration, 0.01);
-    slot.l.color.set(color); slot.l.distance = range; slot.l.position.copy(point); slot.l.intensity = intensity;
+    slot.l.color.set(color); slot.l.distance = range; slot.l.position.copy(point); slot.l.intensity = intensity * 14 * Math.max(1, range / 10);
     const h = { position: slot.l.position, intensity, release() { if (slot.h === h) { slot.on = false; slot.h = null; slot.l.intensity = 0; } } };
     slot.h = h; return h;
   };
@@ -373,7 +373,7 @@ export async function createArena(container: HTMLElement, quality: Quality): Pro
       for (const s of pool) {
         if (!s.on) continue; s.t += dt;
         if (s.t >= s.d) { s.h.release(); continue; }
-        s.l.intensity = s.h.intensity * (Number.isFinite(s.d) ? 1 - (s.t / s.d) ** 2 : 1);
+        s.l.intensity = s.h.intensity * 14 * Math.max(1, s.l.distance / 10) * (Number.isFinite(s.d) ? 1 - (s.t / s.d) ** 2 : 1);
       }
       let moving = false; const st = wRate * dt;
       for (const k of ['fog', 'overcast', 'storm'] as const) if (W[k] !== WT[k]) { moving = true; W[k] += THREE.MathUtils.clamp(WT[k] - W[k], -st, st); }

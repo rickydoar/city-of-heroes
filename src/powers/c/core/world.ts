@@ -36,6 +36,8 @@ export class Hub {
   private acc = 0; private raf = 0; users = 0; drivers: object[] = [];
   maxCells: number;
   stats: Record<string, number> = {};
+  /** Long cooldowns that survive runtime reinstalls. */
+  memo: Record<string, any> = {};
 
   static baseMods(): WorldMods { return { spread: 1, burnAny: false, fireLife: 1, frostLife: 1, conduct: 1, superconductor: false, meltwater: true, carBombs: false, noQuench: false }; }
 
@@ -54,11 +56,13 @@ export class Hub {
     this.users++;
     if (this.raf || typeof requestAnimationFrame === 'undefined') return;
     let last = performance.now();
-    const loop = (now: number) => {
-      this.raf = requestAnimationFrame(loop);
-      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+    const tick = () => {
+      const now = performance.now(), dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      if (dt < 0.004) return;
+      last = now;
       if (this.drivers.length === 0 && !this.manual) this.step(dt);
     };
+    const loop = () => { this.raf = requestAnimationFrame(loop); tick(); };
     this.raf = requestAnimationFrame(loop);
   }
   manual = false;
@@ -159,9 +163,9 @@ export class Hub {
   conductive(c: Cell) { return c.wet > 0 || (c.surf === 'water' && c.frost <= 0) || (this.mods.superconductor && c.frost > 0); }
 
   props(p: Vec3, r: number, maxMass?: number): Prop[] { try { return this.ctx.props?.query(p, r, maxMass) ?? []; } catch { return []; } }
-  static flammable(pr: Prop) { return pr.surface === 'wood' || pr.surface === 'foliage' || pr.surface === 'grass' || /tree|bush|crate|bench|wood/.test(pr.kind); }
+  static flammable(pr: Prop) { return pr.surface === 'wood' || pr.surface === 'foliage' || pr.surface === 'grass' || /tree|bush|crate|bench|wood|planter|tyre/.test(pr.kind); }
   static metal(pr: Prop) { return pr.surface === 'metal' || /car|bus|truck|lamp|pole|hydrant|sign|vehicle|taxi|tram/.test(pr.kind); }
-  static vehicle(pr: Prop) { return /car|bus|truck|taxi|vehicle|van|cab|barrel|propane|fuel|gas/.test(pr.kind); }
+  static vehicle(pr: Prop) { return !/cart|handtruck|cablecar|bush/.test(pr.kind) && /car|bus|truck|taxi|vehicle|van|cab|barrel|propane|fuel|gas|jerrycan|generator/.test(pr.kind); }
 
   igniteProp(pr: Prop) {
     if (this.burning.has(pr) || pr.held || this.burning.size > 24) return false;
@@ -218,7 +222,7 @@ export class Hub {
   private sim(dt: number) {
     // per-frame visuals on a subset
     if (this.cells.size) {
-      const budget = 1 / Math.max(1, this.cells.size / 50);
+      const budget = 1 / Math.max(1, this.cells.size / 30);
       const cam = this.ctx.camera?.position;
       for (const c of this.cells.values()) {
         if (cam && c.p.distanceToSquared(cam) > 150 * 150) continue;
@@ -245,7 +249,7 @@ export class Hub {
     for (const [k, c] of this.cells) {
       if (c.fire > 0) {
         c.fire -= st; c.burnt += st;
-        const f = this.mods.burnAny ? Math.max(c.fuel, 0.5) : c.fuel;
+        const f = this.mods.burnAny ? Math.max(c.fuel, 0.35) : c.fuel;
         if (f * this.mods.spread > 0.3 && Math.random() < f * 0.35 * this.mods.spread && this.cells.size < this.maxCells) spread.push(c);
       }
       if (c.frost > 0) { c.frost -= st; if (c.frost <= 0 && c.surf !== 'water' && this.mods.meltwater && Math.random() < 0.3) c.wet = 5; }
@@ -255,7 +259,7 @@ export class Hub {
     for (const c of spread) {
       const d = [[1, 0], [-1, 0], [0, 1], [0, -1]][(Math.random() * 4) | 0];
       const n = this.cell(c.p.x + d[0] * CELL, c.p.z + d[1] * CELL, c.p.y)!;
-      const f = this.mods.burnAny ? Math.max(n.fuel, 0.5) : n.fuel;
+      const f = this.mods.burnAny ? Math.max(n.fuel, 0.35) : n.fuel;
       if (n.fire > 0 || n.burnt > 0 || n.surf === 'water' || n.wet > 0 || f * this.mods.spread < 0.3 || Math.abs(n.p.y - c.p.y) > 3) continue;
       if (n.frost > 0) { this.melt(n); continue; }
       n.fire = (3 + f * 5) * this.mods.fireLife; n.burnt = 0.01;
@@ -290,7 +294,16 @@ export class Hub {
     this.emit('propExplode', p, pr);
     this.ignite(g, 3, 5);
   }
-  reset() { this.cells.clear(); this.burning.clear(); this.frozenProps.clear(); this.fx.clear(); }
+  private wx: { prev: object; n: number } | null = null;
+  /** Override the weather; overlapping effects share one saved state. */
+  weather(w: { fog?: number; overcast?: number; storm?: number; tint?: number }) {
+    const r = this.ctx.render; if (!r?.setWeather) return () => {};
+    const st = (this.wx ??= { prev: r.weather ? { ...r.weather } : {}, n: 0 });
+    st.n++; r.setWeather(w, 1.5);
+    let done = false;
+    return () => { if (done) return; done = true; if (--st.n === 0) { this.wx = null; r.setWeather(st.prev, 3); } };
+  }
+  reset() { this.memo = {}; this.cells.clear(); this.burning.clear(); this.frozenProps.clear(); this.fx.clear(); }
 }
 
 const hubs = new WeakMap<GameContext, Hub>();

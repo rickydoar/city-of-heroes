@@ -9,6 +9,8 @@ interface Stage { fx: Fx; at: Vec3; o: object; after(t: number, f: () => void): 
 function stage(ctx: GameContext, at: Vec3, period: number, script: (s: Stage) => void) {
   const h = hub(ctx), fx = h.fx, o = {};
   const shapes: Shape[] = [], objs: THREE.Object3D[] = [];
+  // Author layouts facing +Z and turn them toward wherever the host put its camera.
+  const cp = ctx.camera?.position, yaw = cp && Math.hypot(cp.x - at.x, cp.z - at.z) > 1 ? Math.atan2(cp.x - at.x, cp.z - at.z) : 0, cy = Math.cos(yaw), sy = Math.sin(yaw);
   const quiet = <T>(f: () => T): T => { const q = fx.quiet; fx.quiet = true; try { return f(); } finally { fx.quiet = q; } };
   const clear = () => { fx.clearOwner(o); shapes.splice(0).forEach((s) => s.kill()); objs.splice(0).forEach((m) => fx.root.remove(m)); };
   const s: Stage = {
@@ -17,7 +19,7 @@ function stage(ctx: GameContext, at: Vec3, period: number, script: (s: Stage) =>
     run: (f) => { fx.run((dt, t) => quiet(() => f(dt, t)), o); },
     keep: (sh) => { shapes.push(sh); return sh; },
     add: (m) => { fx.root.add(m); objs.push(m); return m; },
-    p: (x, y, z) => V(at.x + x, at.y + y, at.z + z),
+    p: (x, y, z) => V(at.x + x * cy + z * sy, at.y + y, at.z - x * sy + z * cy),
     shoot(a, b, el, dur, size, arc, end, obj) {
       const sh = obj ? null : s.keep(orb(fx, a, el, size * 0.6)); if (obj) s.add(obj);
       const tr = fx.trail(el === 'fire' ? WHITE : PAL[el].a, size * 0.6, 0.3, el === 'fire' ? R.fire : R.soft, 1);
@@ -41,7 +43,7 @@ function stage(ctx: GameContext, at: Vec3, period: number, script: (s: Stage) =>
 export function firePreview(ctx: GameContext, at: Vec3) {
   return stage(ctx, at, 9, (s) => {
     const { fx } = s, src = s.p(-6, 1.5, 3);
-    for (let i = 0; i < 3; i++) s.after(0.2 + i * 0.4, () => { const g = s.p(rnd(-2, 2), 0, rnd(-2, 2)), b = g.clone().setY(g.y + 0.6); flash(fx, src, PAL.fire.a, 1); s.shoot(src, b, 'fire', 0.4, 0.7, 0.4, () => explosion(fx, b, 'fire', 2.6, g, 0.5)); });
+    for (let i = 0; i < 3; i++) s.after(0.2 + i * 0.4, () => { const g = s.p(rnd(-2, 2), 0, rnd(-2, 2)), b = g.clone().setY(g.y + 0.6); flash(fx, src, PAL.fire.a, 1); s.shoot(src, b, 'fire', 0.4, 1.0, 0.4, () => explosion(fx, b, 'fire', 3.5, g, 0.6)); });
     s.after(1.8, () => {
       fx.decal(D.scorch, s.at, 6, 7, WHITE, 1.4); shockRing(fx, s.at, 'fire', 5);
       fx.light(s.p(0, 3, 0), PAL.fire.hex, 5, 25, 6);

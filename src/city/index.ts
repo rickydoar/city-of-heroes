@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CitySystem, Entity, GameContext, GameEvents, GameModule, ImpactInfo, PropSystem, SurfaceKind, Vec3 } from '@/contracts';
 import { Ambient } from './ambient';
 import { loadPacks } from './assets';
+import { BodyCollider, plow, plowing, solid } from './collide';
 import { Crowd, type Ped } from './crowd';
 import { CrowdRenderer } from './crowdRender';
 import { Fx, type Emitter } from './fx';
@@ -14,13 +15,14 @@ import { buildVehicles } from './models/vehicles';
 import { PropSys, Thing, propModel, vehicleModel } from './props';
 import { RoadNet, mkSample, sample } from './roads';
 import { Street } from './street';
+import { Survey, findDecks } from './survey';
 import { Traffic } from './traffic';
 import { BUDGETS, R, U, clamp, smooth, tickSound } from './util';
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _m = new THREE.Matrix4();
 const vec = (p: any): THREE.Vector3 | null => (p && Number.isFinite(p.x) && Number.isFinite(p.z) ? new THREE.Vector3(p.x, p.y ?? 0, p.z) : null);
 
-export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; props: PropSystem } & GameModule> {
+export async function createCity(ctx: GameContext): Promise<{ city: CitySystem & { collide(pos: Vec3, radius: number): boolean }; props: PropSystem } & GameModule> {
   const q = BUDGETS[ctx.quality] ? ctx.quality : 'high';
   const B = { ...BUDGETS[q] };
   const root = new THREE.Group();
@@ -28,10 +30,10 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
   ctx.scene.add(root);
   setMaterialQuality(q === 'high' || q === 'ultra');
 
-  const [packs, crowdR] = await Promise.all([
+  const [packs, crowdR, survey] = await Promise.all([
     loadPacks(['vehicles', 'props'], q === 'low').catch((e) => { console.warn('[city] assets failed', e); return {} as Awaited<ReturnType<typeof loadPacks>>; }),
     CrowdRenderer.load(root, Math.ceil(B.peds / 4) + 24, B.shadows).catch((e) => { console.warn('[city] crowd unavailable', e); return null; }),
-    loadFxAtlas(), loadReflections(),
+    Survey.load(), loadFxAtlas(), loadReflections(),
   ]);
 
   const fx = new Fx(ctx, root, B);
@@ -41,6 +43,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
   for (const v of [...list, ...Object.values(boats)]) props.addModel(vehicleModel(v));
 
   const net = new RoadNet(ctx.world, B.trafficR + 40);
+  net.survey = survey; fx.lift = net.facts.roadLift * 1.5;
   const street = new Street(ctx, net, props, list, B);
   for (const p of Object.values(buildProps(packs))) { props.addModel(propModel(p)); if (p.colors) street.colors[p.id] = p.colors; }
   const traffic = new Traffic(ctx, net, props, vehicles, list, B);
@@ -93,8 +96,10 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
     return best;
   };
 
+  let quiet: { p: THREE.Vector3; r: number } | null = null, stage: { p: THREE.Vector3; r: number } | null = null;
   const alarm = (p: Vec3, r: number, level = 1) => {
     if (!p || !(r > 0)) return;
+    r = Math.min(r, 300);
     crowd?.alarm(p, r, level);
     if (r >= 15) traffic.alarm(p, r);
     ambient.startle(p, r);
@@ -214,6 +219,18 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
     for (const [x, z] of b.footprint) { c.x += x / b.footprint.length; c.z += z / b.footprint.length; }
     alarm(c, clamp(60 + (b.topY - b.baseY), 60, 200));
   });
+  any('preview:start', (e) => { const p = vec(e.at); if (p) quiet = { p, r: 30 }; });
+  any('preview:end', () => { quiet = null; });
+  any('stage:quiet', (e) => { const p = vec(e.point); stage = p ? { p, r: e.radius ?? 50 } : null; });
+  any('stage:clear', (e) => street.setClearing(String(e.id), Array.isArray(e.areas) ? e.areas : []));
+  any('bridge:collapse', (e) => {
+    const p = vec(e.point); if (!p) return;
+    const r = clamp((e.length ?? 40) / 2, 8, 150);
+    traffic.gaps.push({ x: p.x, y: p.y, z: p.z, r, until: U.uTime.value + 20 });
+    for (const c of [...traffic.cars]) if (Math.abs(c.y - p.y) < 15 && Math.hypot(c.x - p.x, c.z - p.z) < r) { props.detach(c.t); c.t.spin.set(R.sym(1), 0, R.sym(1)); }
+    alarm(p, r + 100);
+  });
+  any('bridge:repair', () => { traffic.gaps.length = 0; });
   any('city:cheer', (e) => { cheerT = -10; cheer(vec(e.point) ?? undefined, e.radius ?? 50); });
   any('city:alarm', (e) => { const p = vec(e.point); if (p) alarm(p, e.radius ?? 40); });
   any('city:fx', (e) => {
@@ -236,8 +253,8 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
     const sc = u?.sunColor?.value, fill = (u as any)?.skyFill?.value as THREE.Color | undefined;
     if (sc && fill) {
       // engine units: sun irradiance ~5, hemisphere fill ~1.5
-      U.uSunCol.value.copy(sc).multiplyScalar(0.26);
-      U.uAmb.value.copy(fill).multiplyScalar(0.75);
+      U.uSunCol.value.copy(sc).multiplyScalar(0.22);
+      U.uAmb.value.copy(fill).multiplyScalar(0.6);
       return;
     }
     if (sc) { const mx = Math.max(sc.r, sc.g, sc.b); U.uSunCol.value.copy(sc); if (mx > 1.5) U.uSunCol.value.multiplyScalar(1.5 / mx); }
@@ -259,14 +276,18 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
   };
 
   /** Bodies in motion: fast players and big monsters plow through props; flying props bowl people over. */
+  const body = new BodyCollider(ctx, props);
   const contacts = () => {
     const pl = ctx.player;
     if (pl?.position && pl.velocity) {
-      const sp = pl.velocity.length();
-      if (sp > 24) {
+      const sp = pl.velocity.length(), smashing = plowing(ctx, pl);
+      if (sp > 24 || smashing) {
         _v.copy(pl.position); _v.y += 1;
         for (const t of props.near(_v, 0.6 + sp * 0.03, [])) {
           if (t.held || t.armed > 0) continue;
+          // powers that move the player themselves never call city.collide
+          if (smashing && solid(t)) { plow(ctx, props, pl, t); continue; }
+          if (sp <= 24) continue;
           const heavy = t.mass > 400;
           if (heavy && sp < 45 && pl.mass < 400) continue;
           t.lastHitByPlayer = true; t.by = pl;
@@ -313,14 +334,14 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
           ground.pool(_v.x, _v.y, _v.z, 2.6, 1, 0.05, 0.02, (t.look.state > 1.5 ? 0.3 : 0.12) * night);
         }
       } else if (t.mode === 'held' || !t.grounded) {
-        const f = ctx.world.floorHeight(t.position.x, t.position.z, t.position.y), h = t.position.y - f;
+        const f = ctx.world.floorHeight(t.position.x, t.position.z, t.position.y) + net.facts.roadLift, h = t.position.y - f;
         if (h < 15) ground.blob(t.position.x, f, t.position.z, t.radius * 1.1 + h * 0.1, 0.5 * (1 - h / 15));
       }
       return;
     }
     if (m.light && night > 0.15 && t.mode === 'static' && t.look.state > -0.5 && d < 200) {
       _v.set(m.light[0], 0, m.light[2]).applyMatrix4(t.look.m);
-      ground.pool(_v.x, _v.y, _v.z, m.light[1] * 1.5 + 2, 1, 0.72, 0.45, 0.28 * night);
+      ground.pool(_v.x, _v.y, _v.z, m.light[1] * 1.5 + 2, 1, 0.72, 0.45, (net.facts.litGround ? 0.12 : 0.28) * night);
     }
     if (d < 60 && !m.light && m.id !== 'signal') {
       const hw = Math.min(t.half.x, t.half.z);
@@ -331,7 +352,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
         ground.box(_m, m.half.x * 0.9, m.half.z * 0.9, 0.5, clamp(hw * 0.6, 0.12, 0.4));
       } else if (t.radius > 0.3) {
         const h = t.position.y - t.groundY;
-        if (h < 8 && h > -1) ground.blob(t.position.x, t.groundY, t.position.z, t.radius * 1.2, 0.45 * (1 - Math.max(0, h) / 8));
+        if (h < 8 && h > -1) ground.blob(t.position.x, t.groundY + net.facts.roadLift, t.position.z, t.radius * 1.2, 0.45 * (1 - Math.max(0, h) / 8));
       }
     }
   };
@@ -352,6 +373,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
       for (const t of [...props.active]) if (!t.held && t.position.distanceTo(p) < r) props.destroy(t);
     },
     // extras beyond the contract
+    collide: (p: Vec3, r: number) => body.collide(p, r),
     cheer: (p: Vec3, r = 50) => { cheerT = -10; cheer(p, r); },
     fx,
     debug: { net, street, traffic, crowd, ambient, props, fx, root },
@@ -372,6 +394,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
         const ex = w.exclusions ?? c.landmarks?.exclusions;
         if (Array.isArray(ex)) street.exclusions = ex;
         else street.exclusions = (ctx.world.landmarks ?? []).filter((l) => l.position && l.radius > 0).map((l) => ({ x: l.position.x, z: l.position.z, radius: Math.min(l.radius * 0.5, 40) }));
+        net.extra = findDecks(ctx);
         net.update(focus, true);
         populate();
         started = true; last.copy(focus);
@@ -381,7 +404,8 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
         net.update(focus, true); populate();
       }
       last.copy(focus);
-      if ((netT -= dt) <= 0) { netT = net.edges.length ? 8 : 2; net.update(focus, true); } else net.update(focus);
+      if (!net.extra.length && U.uTime.value < 3) { net.extra = findDecks(ctx); if (net.extra.length) net.update(focus, true); }
+      if ((netT -= dt) <= 0 && !net.facts.known) { netT = net.edges.length ? 8 : 2; net.update(focus, true); } else net.update(focus);
       if ((scanT -= dt) <= 0) {
         scanT = 0.5;
         try { monsters = ctx.entities?.hostiles('player', focus, 200) ?? []; } catch { monsters = []; }
@@ -392,6 +416,8 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
       }
       props.checkWatched();
       street.update(dt, focus);
+      if (quiet && ctx.game?.state?.phase !== 'playing') { traffic.clear(quiet.p, quiet.r); crowd?.clear(quiet.p, quiet.r); }
+      if (stage) { traffic.clear(stage.p, stage.r); crowd?.clear(stage.p, stage.r); }
       traffic.update(dt, focus);
       crowd?.update(dt, focus);
       contacts();

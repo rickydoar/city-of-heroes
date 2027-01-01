@@ -277,13 +277,13 @@ function lob(k: K, from: Vec3, to: Vec3, s: number) {
 // ---------- Nova ----------
 function novaFx(f: Vfx, c: Vec3, r: number, m: number, pl = E) {
   const g = v3(c.x, F.floorAt(f, c), c.z);
-  F.explosion(f, g.clone().setY(g.y + r * 0.2), r * 0.45, pl, 1, { ground: true });
+  F.explosion(f, g.clone().setY(g.y + r * 0.2), r * 0.6, pl, 1, { ground: true });
   F.light(f, g.clone().setY(g.y + 6), pl, 5, 2.5);
   F.flare(f, c, r, pl, 0.6, 1.2);
   F.decal(f, D.scorch, g, r * 0.8, pl, 14);
   // rolling secondary fireballs racing outward along the ground
-  for (let i = 0; i < 10; i++) { const an = i * 2.4, d = r * (0.35 + 0.05 * i); f.after(0.08 + i * 0.05, () => { const q = g.clone().add(v3(Math.cos(an) * d, 1.5, Math.sin(an) * d)); f.emit({ p: q.setY(q.y + 2), v: v3(0, 3, 0), kind: P.blast, c: pl.mid, c2: pl.deep, size: 4, size1: 7, life: rnd(1.8, 2.6), drag: 1 }); }); }
-  for (let i = 0; i < 5; i++) f.emit({ p: g.clone().add(v3(rnd(-3, 3), 6 + i * r * 0.16, rnd(-3, 3))), v: v3(0, 5, 0), kind: P.blast, c: pl.mid, c2: pl.deep, size: r * (0.3 + i * 0.03), size1: r * (0.45 + i * 0.05), life: 3 + i * 0.3, drag: 1, delay: 0.1 + i * 0.12 });
+  for (let i = 0; i < 6; i++) { const an = i * 2.4, d = r * (0.3 + 0.05 * i); f.after(0.08 + i * 0.05, () => { const q = g.clone().add(v3(Math.cos(an) * d, 1.5, Math.sin(an) * d)); f.emit({ p: q.setY(q.y + 2), v: v3(0, 3, 0), kind: P.blast, c: pl.mid, c2: pl.deep, size: 4, size1: 7, life: rnd(1.8, 2.6), drag: 1 }); }); }
+  for (let i = 0; i < 3; i++) f.emit({ p: g.clone().add(v3(rnd(-3, 3), r * (0.35 + i * 0.2), rnd(-3, 3))), v: v3(0, 5, 0), kind: P.blast, c: pl.mid, c2: pl.deep, size: r * 0.35, size1: r * (0.55 + i * 0.08), life: 3.2 + i * 0.4, drag: 1, delay: 0.15 + i * 0.2 });
   const n = f.n(36);
   for (let i = 0; i < n; i++) {
     const an = (i / n) * 6.283, d = v3(Math.cos(an), 0, Math.sin(an));
@@ -328,7 +328,7 @@ const novaAb = ability({
         for (let i = 1; i <= 3; i++) k.after(i * 0.45, () => {
           const rr = r * (1 + i * 0.35);
           F.distort(k.fx, c, rr * 0.7, 0, 1.2, 0.8); F.dust(k.fx, g, 20, rr * 0.7);
-          for (let j = 0; j < 5; j++) { const an = j * 1.2566 + i; F.explosion(k.fx, g.clone().add(v3(Math.cos(an) * rr * 0.6, 1, Math.sin(an) * rr * 0.6)), 5, SOLAR, 0.3, { quiet: true, minor: true }); }
+          for (let j = 0; j < 3; j++) { const an = j * 2.094 + i * 1.3; F.explosion(k.fx, g.clone().add(v3(Math.cos(an) * rr * 0.6, 1, Math.sin(an) * rr * 0.6)), 5, SOLAR, 0.3, { quiet: true, minor: true }); }
           F.feel(k.fx, g, 0.7, SOLAR); F.sfx(k.fx, 'explosion.large', g, 0.8, 0.8);
           k.aoe(g, rr, 50, { kb: 25, up: 12, dest: 90, id: 'energy.nova', tags: ['aoe', 'ultimate'] });
         });

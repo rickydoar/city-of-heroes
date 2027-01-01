@@ -1,5 +1,5 @@
-"""Bake a leaf-cluster card (RGBA) and a dense tile from the ambientCG LeafSet024 atlas.
-usage: python3 make_leaves.py LeafSet024/albedo.webp out_card.webp out_dense.png"""
+"""Bake a leaf-cluster card (RGBA) from the ambientCG LeafSet024 atlas.
+usage: python3 make_leaves.py LeafSet024/albedo.webp out_card.webp"""
 import sys, math, random
 import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
@@ -27,10 +27,3 @@ a = np.asarray(card).astype(np.float32)
 m = a[..., 3] > 128; mean = a[m][:, :3].mean(0)
 a[~m, :3] = mean * 0.8
 Image.fromarray(a.astype(np.uint8)).save(sys.argv[2], quality=88)
-dense = Image.new('RGBA', (S, S), (18, 26, 12, 255))
-for n in range(900):
-    l = leaf(R.randint(30, 50), 0.4 + 0.8 * n / 900); x, y = R.randrange(S), R.randrange(S)
-    for ox in (-S, 0):
-        for oy in (-S, 0):
-            dense.paste(l, (x + ox, y + oy), l)
-dense.convert('RGB').save(sys.argv[3])

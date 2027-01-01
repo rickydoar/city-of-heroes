@@ -18,7 +18,7 @@ export function crescent(k: K, dir: Vec3, o: { el?: El; r?: number; speed?: numb
   const s = slash(k.fx, from, d, el, r, o.roll ?? 0, life); k.keep(s);
   s.tick = (sh, t) => { sh.u.uT.value = 0.5; sh.u.uA.value = Math.min(1, (1 - t) * 4); sh.mesh.scale.setScalar(r * (0.7 + t * 0.6)); };
   k.proj({ from, dir: d, speed: o.speed ?? 40, life, el, size: r * 0.5, radius: r * 0.6, pierce: 99, noShape: true, trail: false,
-    onTick: (pr, dt) => { s.mesh.position.copy(pr.p).addScaledVector(d, -r * 0.7); for (let i = k.fx.n(90 * dt); i > 0; i--) { const a = rnd(-1.2, 1.2); const q = V(Math.sin(a) * r, 0, -Math.cos(a) * r).applyQuaternion(s.mesh.quaternion).add(s.mesh.position); trailFx(k.fx, q, el, 0.9, 0.03); } },
+    onTick: (pr, dt) => { s.mesh.position.copy(pr.p).addScaledVector(d, -r * 0.7); for (let i = k.fx.n(60 * dt); i > 0; i--) { const a = rnd(-1.2, 1.2); const q = V(Math.sin(a) * r, 0, -Math.cos(a) * r).applyQuaternion(s.mesh.quaternion).add(s.mesh.position); trailFx(k.fx, q, el, 0.7, 0.025, pr.v); } },
     onHit: (p, e) => { if (e) { k.dmg(e, o.dmg, { type: PAL[el].type, kb: 5, dir: d }); hitFx(k.fx, p, el, 1.2); o.each?.(e); } else { hitFx(k.fx, p, el, 2); k.impact(p, r, 8, PAL[el].type); } } });
   k.after(life, () => s.kill());
 }
@@ -51,16 +51,18 @@ export function shield(k: K, frac: number, dur: number) { k.pl.addStatus({ id: '
 
 /** Cheat death once per cooldown. */
 export function cheatDeath(k: K, cd: number, fn: () => void) {
-  let inv = 0;
+  // Kept on the hub: learning a talent reinstalls runtimes and must not refresh this.
+  const key = k.cur || k.prefix, mem = k.hub.memo, clock = () => k.ctx.time ?? k.fx.time;
   k.guardIn((info) => {
-    if (k.now < inv) return null;
-    if (info.amount >= k.pl.health && k.cd('death', cd)) { inv = k.now + 2; k.after(0, fn); return null; }
+    const now = clock(), m = (mem[key] ??= { inv: -1, next: -1 });
+    if (now < m.inv) return null;
+    if (info.amount >= k.pl.health && now >= m.next) { m.next = now + cd; m.inv = now + 2; k.proc(); k.after(0, fn); return null; }
   });
 }
 /** Sustained thrust while holding jump in the air. */
 export function glide(k: K, id: string, fall: number, speed: number, fx: (dt: number) => void, lift?: () => number) {
   k.override(id, 5, (dt, pl) => {
-    if (pl.onGround || pl.flying || !k.ctx.input.down('jump') || k.air < 2.5) return false;
+    if (pl.onGround || pl.flying || !k.ctx.input.down('jump') || k.air < 2.5 || (pl as { drive?: unknown }).drive) return false;
     const up = lift?.() ?? 0;
     if (pl.velocity.y > 0 && up <= 0) return false;
     k.proc();
@@ -80,7 +82,7 @@ export function glide(k: K, id: string, fall: number, speed: number, fx: (dt: nu
 export function dive(k: K, el: El, land: (g: Vec3, h: number) => void) {
   k.on('airAttack', (e) => {
     // The engine's own ground slam (step 1) resolves on touchdown.
-    if (e.step === 1 && k.air < 1) { k.proc(); land(k.ground(k.pos), Math.max(3, k.peak)); k.peak = 0; return; }
+    if (e.step === 1 && k.air < 2) { k.proc(); land(k.ground(k.pos), Math.max(3, k.peak)); k.peak = 0; return; }
     const h = k.air; if (h < 2 || k.st.diving) return;
     k.st.diving = true; k.proc();
     const d = flat(k.aimDir()).multiplyScalar(12).setY(-45);

@@ -320,7 +320,7 @@ const ROSTER: Spec[] = [
   ['ambulance', 'ambulance', 0.4, 4500, { kind: 'truck', colors: [0xffffff], hp: 180, park: false }],
   ['firetruck', 'firetruck', 0.3, 16000, { kind: 'truck', colors: [0xffffff], hp: 350, speed: 0.85, park: false }],
   ['truck', 'truck', 1.6, 7000, { kind: 'truck', colors: [0xd0d0cc, 0xd0d0cc, 0x8a8d90, 0x6a2a22], hp: 220, speed: 0.85 }],
-  ['bus', 'bus', 2.4, 12000, { kind: 'bus', colors: [0xffffff], hp: 320, speed: 0.8, park: false }],
+  ['bus', 'bus', 3.5, 12000, { kind: 'bus', colors: [0xffffff], hp: 320, speed: 0.8, park: false }],
 ];
 
 export function buildVehicles(packs: Record<string, PackModel>): Record<string, VehicleModel> {

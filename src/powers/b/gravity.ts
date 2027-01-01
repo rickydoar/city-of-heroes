@@ -108,7 +108,7 @@ function crushAt(k: Kit, g: THREE.Vector3, R: number, dmg: number) {
   k.later(0.2, () => {
     const foes = k.aoe(g, R, dmg, { status: ['root', 2.5], destr: 15 + k.m * 35, falloff: 0.2 });
     for (const e of k.foes(g.clone().add(V(0, 20, 0)), 25)) if (e.tags.has('flying') && Math.hypot(e.position.x - g.x, e.position.z - g.z) < R * 1.5 && !foes.includes(e)) { k.hit(e, dmg, { kb: V(0, -40, 0), tags: ['antiAir'], status: ['stun', 2] }); press(k, k.ground(e.position), 2, e.position.y - g.y + 2); }
-    for (const q of k.props(g, R, 20000)) { q.damage(k.info(dmg * 3)); fx.debris(q.position, 5, 6, 0.2); fx.dust(k.ground(q.position), q.radius + 1, 4); }
+    for (const q of k.props(g, R, 20000).slice(0, 8)) { q.damage(k.info(dmg)); fx.debris(q.position, 5, 6, 0.2); fx.dust(k.ground(q.position), q.radius + 1, 4); }
     fx.scorch(g, WARP, R, 7); fx.shockwall(g, WARP, R * 1.3, 2.5); fx.billow(g.clone().add(V(0, 1, 0)), R * 0.45, 4);
     fx.shake(0.3 + k.m * 0.4, 0.4); fx.screen?.shockwave(g, 0.6, 0.5, R * 2); fx.sound('gravity.crush', g);
     if (k.m > 0.5) fx.screen?.hitStop(0.06);
@@ -117,7 +117,7 @@ function crushAt(k: Kit, g: THREE.Vector3, R: number, dmg: number) {
       if (k.has('pancake') && e.alive && e.health < e.maxHealth * 0.25 && !e.tags.has('boss') && k.use('pancake')) { thud(k, e.position, 3); k.hit(e, 500, { tags: ['execute'] }); }
     }
     if (k.use('hypergravity')) {
-      fx.decal('grid', g, GRAV, R * 1.3, 6, 2.5);
+      fx.decal('grid', g, GRAV, R * 1.3, 6, 1);
       const caught = k.gather(g, R * 1.3, 10, { foes: true, props: false, fill: false, foeMass: 6000 });
       caught.forEach((x) => { x.stiff = 10; x.target.y = k.floorY(x.pos); });
       k.zone(6, 0.5, () => { k.dot(g, R * 1.3, 3, { status: ['slow', 0.7, 0.8] }); for (const e of k.foes(g, R * 1.3)) e.applyImpulse(V(0, -20, 0)); k.smash(g, R, 12); fx.ring(g, WARP, R * 1.3, 0.5); },
@@ -151,7 +151,7 @@ const inversion: Act = {
       if (k.disposed) return;
       if (k.use('skyfall')) {
         const tgt = k.aimGround(70, 8);
-        fx.decal('grid', tgt, GRAV, 10, 1.5);
+        fx.decal('grid', tgt, GRAV, 10, 1.5, 1);
         gs.forEach((x, i) => k.later(i * 0.05 + 0.01, () => x.hurl(tgt.clone().add(V(rand(-5, 5), 0, rand(-5, 5))), 60, 35, { radius: 5, destr: 30, trail: false, onHit: (p) => fx.explode(p, WARP, 2.5, { quiet: true }) })));
         k.later(0.7, () => { press(k, tgt, 10, 16); k.blast(tgt, 12, 30, { destr: 55, c: WARP }); });
         return;
@@ -170,26 +170,26 @@ const singularity: Act = {
     const fx = k.fx, g = k.aimGround(80, 22), R = k.lv(26, 45), dur = 7, size = k.lv(2.4, 3.6);
     const c = g.clone().add(V(0, 9 + size * 2, 0));
     k.play('powerUp', 1.2);
-    implode(k, c, 14); fx.sound('gravity.well', c, 1, 0.6, dur);
+    implode(k, c, 14); fx.sound('gravity.singularity', c, 1, 1, dur);
     fx.screen?.slowMo(0.4, 0.5); k.dim(dur + 1);
     k.later(0.5, () => {
       let mass = 0;
       const grow = k.has('accretion'), super_ = k.use('supermassive');
       const reach = super_ ? R * 1.5 : R;
-      const bh = own(k, blackHole(fx, c, GRAV, size * (super_ ? 1.4 : 1), dur, { inflow: R * 0.7 }));
+      const bh = own(k, blackHole(fx, c, GRAV, size * (super_ ? 1.4 : 1), dur, { inflow: R * 0.5 }));
       fx.screen?.shockwave(c, 1, 1, R); fx.shake(0.6, 1); fx.warp(c, R, 1);
-      fx.decal('grid', g, GRAV, R, dur, 2).param = 1.5;
+      fx.decal('grid', g, GRAV, R, dur, 0.8).param = 1.5;
       own(k, vortex(fx, g, WARP, R * 0.2, (c.y - g.y) * 0.5, dur));
       const storm = maelstrom(k, bh.pos, { r: reach, dur, max: super_ ? 45 : 30, maxMass: 1e6, foeMass: super_ ? 1e5 : 8000, swallow: true, dps: 14, speed: super_ ? 11 : 9, fill: 6, keep: size * 1.6,
-        onSwallow: (x) => { mass += x.body.mass; fx.burst(bh.pos, GRAV, { n: 16, speed: 16, size: 0.15 }); if (grow && k.use('accretion')) bh.r = Math.min(size * 2.2, bh.r + 0.15); } });
+        onSwallow: (x) => { mass += x.body.mass; fx.burst(bh.pos, GRAV, { n: 8, speed: 14, size: 0.1, radius: bh.r * 2 }); if (grow && k.use('accretion')) bh.r = Math.min(size * 2.2, bh.r + 0.15); } });
       k.zone(dur, 0.4, (t) => {
-        fx.debris(g, 8, 6, 0.3, { pull: bh.pos, radius: R * 0.4, life: 3 });
+        fx.debris(g, 10, 6, 0.3, { pull: bh.pos, radius: R * 0.4, life: 3.5 });
         fx.shake(0.2, 0.4); fx.dust(g, R * 0.4, 3);
         if (t > 1.5) k.smash(g, R * 0.4, 15 + t * 5);
         for (let i = 0; i < (super_ ? 8 : 4); i++) {
           const d = ringDir(rand(0, 6.28), rand(-0.4, 0.3)).normalize(), w = k.ctx.world.raycast(bh.pos, d, reach * 1.3);
           if (!w || w.normal.y > 0.7) continue;
-          k.smash(w.point, 8, (30 + t * 8) * (super_ ? 1.5 : 1)); fx.debris(w.point, 8, 5, 0.7, { pull: bh.pos, life: 3, radius: 3 }); if (i === 0) fx.smokePuff(w.point, 2.5, 1, 0x857c72, { speed: 3, life: 1.6, alpha: 0.3 });
+          k.smash(w.point, 8, Math.min(90, (30 + t * 8) * (super_ ? 1.5 : 1))); fx.debris(w.point, 8, 5, 0.7, { pull: bh.pos, life: 3, radius: 3 }); if (i === 0) fx.smokePuff(w.point, 2.5, 1, 0x857c72, { speed: 3, life: 1.6, alpha: 0.3 });
           if (super_ && i < 2) { const q = k.spawnProp('rubble', w.point.clone().addScaledVector(w.normal, 2), 2); if (q) storm.add(k.grip(q)); }
         }
       }, (_t, dt) => tremor(fx, g, R * 0.8, dt, 50), () => {

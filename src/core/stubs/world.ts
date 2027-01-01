@@ -500,7 +500,7 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
   const bounds = { minX: -200, maxX: 200, minZ: -400, maxZ: 300 };
   let map: HTMLCanvasElement | null = null;
   const r = ctx.render as any;
-  if (r.fogLayout) Object.assign(r.fogLayout, { frontX: -3500, coverX: 2500, top: 220, tongueZ: -4200, tongueWidth: 900, tongueReach: 3000 });
+  if (r.fogLayout) Object.assign(r.fogLayout, { frontX: -3500, coverX: 2500, top: 220, topFull: 290, tongueZ: -4200, tongueWidth: 900, tongueReach: 3000 });
 
   let lights: { release(): void }[] = [];
   let lightT = 0;

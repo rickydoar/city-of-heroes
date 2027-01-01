@@ -52,7 +52,7 @@ export function createSim(pack: PowerPack, quality: Quality, w: number, h: numbe
   };
   const cellPos = (b: Building, i: number, o = V()) => { const ix = i % b.nx, iz = ((i / b.nx) | 0) % b.nz, iy = (i / (b.nx * b.nz)) | 0; return o.set(b.box.min.x + (ix + 0.5) * b.cs, (iy + 0.5) * b.cs, b.box.min.z + (iz + 0.5) * b.cs); };
   function layout(b: Building) { for (let i = 0; i < b.total; i++) { const s = b.alive[i] ? b.cs : 0; M.makeScale(s, s, s).setPosition(cellPos(b, i)); b.mesh.setMatrixAt(i, M); } b.mesh.instanceMatrix.needsUpdate = true; b.mesh.computeBoundingSphere(); }
-  addB(-40, 50, 5, 3, 3, 0); addB(0, 60, 4, 4, 4, 1); addB(-72, -30, 3, 3, 5, 1);
+  addB(-40, 160, 5, 3, 3, 0); addB(0, 170, 4, 4, 4, 1); addB(-180, 120, 3, 3, 5, 1);
   const solidAt = (p: Vec3) => { for (const b of buildings) if (b.left && b.box.containsPoint(p)) { const ix = Math.min(b.nx - 1, ((p.x - b.box.min.x) / b.cs) | 0), iy = Math.min(b.ny - 1, (p.y / b.cs) | 0), iz = Math.min(b.nz - 1, ((p.z - b.box.min.z) / b.cs) | 0); if (b.alive[ix + iz * b.nx + iy * b.nx * b.nz]) return b; } return null; };
 
   // rubble

@@ -6,7 +6,7 @@ const side = (d: V3) => v3(-d.z, 0, d.x);
  * Tear a fissure from `a` along `dir`. At low mastery a cracked seam with a few shards;
  * at high mastery an open chasm flanked by heaved road slabs and towering crags.
  */
-export function fissure(fx: Fx, a: V3, dir: V3, len: number, m: number, o: { speed?: number; heat?: Palette; onStep?: (p: V3, i: number, w: number) => void; onEnd?: (p: V3) => void; scale?: number; finale?: boolean } = {}) {
+export function fissure(fx: Fx, a: V3, dir: V3, len: number, m: number, o: { speed?: number; heat?: Palette; onStep?: (p: V3, i: number, w: number) => void; onEnd?: (p: V3) => void; scale?: number; finale?: boolean; life?: number } = {}) {
   const sc = o.scale ?? 1; const speed = o.speed ?? lerp(28, 70, m);
   const w = lerp(0.35, 3.4, m * m * 0.6 + m * 0.4) * sc; // half width of the opening
   const start = fx.ground(a); const s = side(dir);
@@ -15,7 +15,7 @@ export function fissure(fx: Fx, a: V3, dir: V3, len: number, m: number, o: { spe
   const world = fx.ctx.world;
   if (tail > 0 && world?.raycast) { const hit = world.raycast(v3(start.x, start.y + 2, start.z), dir, len + tail); if (hit && hit.surface !== 'water' && Math.abs(hit.normal.y) < 0.6) tail = Math.max(0, hit.dist - len); }
   const total = len + tail; const end = start.clone().addScaledVector(dir, total);
-  const life = 6 + m * 8;
+  const life = o.life ?? 6 + m * 8;
   const ch = fx.chasm(start, end, w, { manual: true, life, heat: o.heat?.mid, depth: w * 3 + 1 });
   const stepLen = lerp(1.4, 4.6, m) * Math.max(0.7, sc);
   let next = 0, i = 0, done = false;
@@ -92,16 +92,16 @@ export function eruption(fx: Fx, at: V3, m: number, o: { heat?: Palette; scale?:
 export interface Wall { rocks: Rock[]; a: V3; b: V3; mid: V3; n: V3; h: number; len: number; drop(): void; alive: boolean }
 /** Raise a rampart of interlocked bedrock across `n`. */
 export function raiseWall(fx: Fx, mid: V3, n: V3, len: number, h: number, life: number, o: { arc?: number; heat?: Palette; spiky?: boolean } = {}): Wall {
-  const s = side(n); const rocks: Rock[] = []; const count = Math.max(3, Math.round(len / (h * 0.55)));
+  const s = side(n); const rocks: Rock[] = []; const count = Math.max(3, Math.round(len / (h * 0.45)));
   const at = (f: number) => { const x = (f - 0.5) * len; return fx.ground(mid.clone().addScaledVector(s, x).addScaledVector(n, -(o.arc ?? 0) * (x * x) / len)); };
   for (let i = 0; i < count; i++) {
     const f = (i + 0.5) / count; const p = at(f); const edge = 1 - Math.abs(f - 0.5) * 0.7;
     const delay = Math.abs(f - 0.5) * 0.25;
     const hh = h * edge * rnd(0.9, 1.15);
     const sp = o.spiky ? i % 2 === 0 : i % 3 === 1;
-    rocks.push(fx.rocks.erupt(p, { shape: sp ? 'spike' : 'pillar', height: hh * (sp ? 1.4 : 1.1), width: h * rnd(1.15, 1.5), tilt: 0.14, hold: life, rise: 0.3, delay, glow: o.heat?.mid, sink: 0.9 }));
+    rocks.push(fx.rocks.erupt(p, { shape: 'crag', height: hh * (sp ? 1.9 : 1.5), width: h * (sp ? rnd(1.3, 1.6) : rnd(1.8, 2.2)), tilt: 0.16, hold: life, rise: 0.3, delay, glow: o.heat?.mid, sink: 0.9 }));
     rocks.push(fx.rocks.erupt(p.clone().addScaledVector(n, h * 0.22), { shape: 'boulder', height: h * rnd(0.3, 0.42), hold: life, rise: 0.3, delay: delay + 0.05, tilt: 0.5 }));
-    fx.after(delay, () => { fx.dust(p, 3, 4, h * 0.35); fx.ejecta(p, 3, 8, h * 0.3); fx.rocks.debris(p, 4, 8, h * 0.05); });
+    fx.after(delay, () => { fx.dust(p, 1.5, 4, h * 0.25, { alpha: 0.3 }); fx.ejecta(p, 3, 8, h * 0.3); fx.rocks.debris(p, 4, 8, h * 0.05); });
   }
   fx.decal(mid, { kind: 'fissure', size: h * 0.8, len: len * 0.55, yaw: yawOf(s), life: life + 4 });
   const w: Wall = { rocks, a: at(0), b: at(1), mid: mid.clone(), n: n.clone(), h, len, alive: true, drop() {
@@ -121,19 +121,19 @@ export function sinkhole(fx: Fx, c: V3, r: number, dur: number, heat?: Palette) 
   const rocks: Rock[] = []; const n = Math.round(10 + r * 2.2);
   for (let i = 0; i < fx.n(n) + 4; i++) {
     const a0 = rnd(0, TAU), ph = Math.random(), sz = r * rnd(0.04, 0.11);
-    rocks.push(fx.rocks.add(i % 3 ? 'chunk' : 'plate', g, sz, (k, dt) => {
+    rocks.push(fx.rocks.add(i % 3 ? 'chunk' : 'roadslab', g, sz, (k, dt) => {
       const f = (ph + k.t * 0.22) % 1; const rad = r * (1 - f) * 0.95 + 0.2; const a = a0 + k.t * (0.8 + f * 2.5);
       k.pos.set(g.x + Math.cos(a) * rad, g.y + sz * 0.2 - f * f * sz, g.z + Math.sin(a) * rad);
       k.quat.x += dt * (1 + f * 3); k.quat.z += dt; k.quat.normalize();
       k.scale.setScalar(sz * Math.min(1, k.t * 3, (1 - f) * 5) + 0.001);
     }, sz < 0.7));
   }
-  for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; fx.rocks.erupt(fx.ground(v3(g.x + Math.cos(a) * r, g.y, g.z + Math.sin(a) * r)), { shape: 'plate', width: r * 0.16, height: r * 0.2, dir: v3(-Math.cos(a) * 0.7, 1, -Math.sin(a) * 0.7), hold: dur, delay: i * 0.02 }); }
-  fx.dustRing(g, r, 20, r * 0.25);
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; fx.rocks.erupt(fx.ground(v3(g.x + Math.cos(a) * r, g.y, g.z + Math.sin(a) * r)), { shape: 'roadslab', width: r * 0.16, height: r * 0.16, dir: v3(-Math.cos(a) * 0.7, 1, -Math.sin(a) * 0.7), hold: dur, delay: i * 0.02 }); }
+  fx.dustRing(g, r, 14, r * 0.16, { alpha: 0.3 });
   const stop = fx.during(dur, (dt) => {
     for (let i = fx.n(dt * 30); i > 0; i--) {
       const a = rnd(0, TAU), rad = r * rnd(0.5, 1.05);
-      fx.s({ x: g.x + Math.cos(a) * rad, y: g.y + 0.4, z: g.z + Math.sin(a) * rad, vx: -Math.cos(a) * rad * 0.7, vy: rnd(0.3, 1.5), vz: -Math.sin(a) * rad * 0.7, life: rnd(1, 1.6), size: r * 0.12, size1: r * 0.3, color: 0x8a7860, alpha: 0.4, spr: 'wisp', spin: 1, floor: g.y }, { x: g.x, z: g.z, w: 1.8 });
+      fx.s({ x: g.x + Math.cos(a) * rad, y: g.y + 0.4, z: g.z + Math.sin(a) * rad, vx: -Math.cos(a) * rad * 0.7, vy: rnd(0.3, 1.5), vz: -Math.sin(a) * rad * 0.7, life: rnd(1, 1.6), size: r * 0.08, size1: r * 0.2, color: 0x7a6c5c, alpha: 0.25, spr: 'wisp', spin: 1, floor: g.y }, { x: g.x, z: g.z, w: 1.8 });
     }
     if (heat) fx.embers(g, heat, dt * 30, 4, { radius: r * 0.6, up: 1 });
   });

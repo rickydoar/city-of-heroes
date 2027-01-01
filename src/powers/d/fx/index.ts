@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { GameContext } from '@/contracts';
+import type { GameContext, ScreenFx } from '@/contracts';
 import { Particles, type P, type Spr, type Shared } from './particles';
 import { RibbonBatch, Trail, Bolt, STYLE, type TrailOpts, type BoltOpts, type RibbonStyle } from './ribbons';
 import { Rocks, loadScans, type EruptOpts } from './rocks';
@@ -9,7 +9,7 @@ import { Distortion, type DistortKind, type DistortOpts } from './distort';
 import { Ghosts } from './ghosts';
 import { Chasms, type AddPostHook } from './chasm';
 export type { Chasm } from './chasm';
-import { QUALITY, v3, rnd, TAU, col, clamp, lerp, textures, type Col, type V3 } from './util';
+import { QUALITY, v3, rnd, TAU, col, clamp, lerp, textures, uEmit, type Col, type V3 } from './util';
 export * from './util';
 export { rockGeometry, rockMaterial, stoneMaterial, rockMesh, loadScans } from './rocks';
 export type { Rock, EruptOpts, RockShape, DebrisOpts } from './rocks';
@@ -25,7 +25,7 @@ export const PAL = {
   speed: { core: 0xfff4e0, mid: 0xffb45a, edge: 0xd8481e } as Palette,
   earth: { core: 0xf2e2c8, mid: 0xc8a478, edge: 0x6e5640 } as Palette,
   wind: { core: 0xf4f6f8, mid: 0xc4ccd4, edge: 0x80888f } as Palette,
-  volt: { core: 0xf4f8ff, mid: 0x9cc4ff, edge: 0x4a6ad8 } as Palette,
+  volt: { core: 0xe0ecff, mid: 0x6aa4ff, edge: 0x3a58d8 } as Palette,
   fire: { core: 0xffd9a0, mid: 0xff7a24, edge: 0xa82a08 } as Palette,
   shadow: { core: 0xcfc4e0, mid: 0x7a68a8, edge: 0x2a2040 } as Palette,
   gravity: { core: 0xe4e0f4, mid: 0x8c84c8, edge: 0x3a3470 } as Palette,
@@ -80,7 +80,7 @@ export class Fx {
     this.distortion = new Distortion(this.u.uTime); this.distortion.enabled = this.q >= 0.5;
     this.ghosts = new Ghosts(this.u.uTime, this.q < 0.5 ? 6 : 14);
     const hookR = ctx.render as (GameContext['render'] & { addPostHook?: AddPostHook }) | undefined;
-    this.chasms = new Chasms(this.u, (p) => this.ground(p), hookR?.addPostHook ? (st, fn) => hookR.addPostHook!(st, fn) : undefined);
+    this.chasms = new Chasms(this.u, (p) => this.ground(p), hookR?.addPostHook ? (st, fn) => hookR.addPostHook!(st, fn) : undefined, (c) => { if (!this.quiet || c.r === 0) this.ctx.events?.emitAny('ground:cut', c); });
     this.root.add(this.chasms.group, this.distortion.group, this.decals.mesh, this.rocks.group, this.mix.mesh, this.shells.group, this.ghosts.group, this.add.mesh, this.ribbons.mesh);
     // Fallback driver for when no runtime ticks us (e.g. previews).
     const hook = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
@@ -108,7 +108,16 @@ export class Fx {
   update(dt: number) {
     this.time += dt; this.u.uTime.value = this.time;
     const un = this.ctx.render?.uniforms;
-    if (un) {
+    const fill = (un as { skyFill?: { value: THREE.Color } } | undefined)?.skyFill?.value;
+    if (un && fill && un.sunColor) {
+      // Engine units are physical (sun ~5, Lambert / PI). Match them so effects sit in the scene.
+      const ex = (this.ctx.render as { lighting?: { exposure?: number } }).lighting?.exposure;
+      uEmit.value = ex ? clamp(0.9 / ex, 0.55, 1.6) : 1;
+      if (un.sunDir.value.lengthSq() > 0.01) this.u.uSun.value.copy(un.sunDir.value).normalize();
+      const sc = un.sunColor.value; const l = sc.r * 0.3 + sc.g * 0.59 + sc.b * 0.11;
+      this.u.uSunCol.value.copy(sc).lerp(tmpC.setRGB(l, l, l), 0.35).multiplyScalar(0.24);
+      this.u.uAmb.value.copy(fill).multiplyScalar(0.45).add(tmpC.copy(un.fogColor.value).multiplyScalar(0.1));
+    } else if (un) {
       const night = clamp(un.night?.value ?? 0);
       if (un.sunDir?.value && un.sunDir.value.lengthSq() > 0.01) { this.u.uSun.value.copy(un.sunDir.value).normalize(); if (this.u.uSun.value.y < 0 && night < 0.5) this.u.uSun.value.negate(); }
       const sc = un.sunColor?.value; const m = sc ? Math.max(sc.r, sc.g, sc.b, 1e-3) : 1;
@@ -203,7 +212,7 @@ export class Fx {
     this.embers(at, pal, 20 + radius * 5, radius * 3, { grav: 3 });
     this.distort('wave', at, { size: radius * 0.5, size1: radius * 3.5, life: 0.6 });
     this.distort('haze', at, { size: radius * 1.6, life: 1.6, strength: 0.6 });
-    this.light(at, pal.mid, 20 + radius * 8, radius * 8, 0.9);
+    this.light(v3(at.x, at.y + radius * 0.5, at.z), pal.mid, 20 + radius * 6, radius * 5, 0.9);
   }
 
   trail(o: TrailOpts) { const t = new Trail(o); this.trails.push(t); return t; }
@@ -228,7 +237,7 @@ export class Fx {
   /** Pressure front: refraction plus a puff of condensation. */
   wave(at: V3, radius: number, life = 0.5, strength = 1) {
     this.distort('wave', at, { size: radius * 0.2, size1: radius * 1.25, life, strength });
-    this.burst(at, { n: 10 + radius, speed: [radius * 2.5, radius * 4], size: [radius * 0.08, radius * 0.16], grow: 2.5, smoke: true, spr: 'wisp', color: VAPOR, alpha: 0.22 * strength, life: [life * 0.8, life * 1.6], drag: 4, flat: true });
+    this.burst(at, { n: Math.min(30, 10 + radius), speed: [radius * 2.5, radius * 4], size: [Math.min(radius, 15) * 0.08, Math.min(radius, 15) * 0.14], grow: 2.2, smoke: true, spr: 'wisp', color: VAPOR, alpha: 0.12 * Math.min(strength, 1.2), life: [life * 0.8, life * 1.6], drag: 4, flat: true });
   }
   dome(at: V3, radius: number, pal: Palette, life = 0.5, o: ShellOpts = {}) { return this.shell('dome', at, { color: pal.core, color2: pal.mid, size: radius * 0.2, size1: radius, life, hdr: 1.8, erode: true, ...o }); }
   glowPool(at: V3, radius: number, color: Col, life = 0.6, hdr = 0.8) { return this.shell('disc', v3(at.x, at.y + 0.08, at.z), { color, size: radius, life, hdr, fadeOut: life }); }
@@ -253,11 +262,21 @@ export class Fx {
   light(at: V3, color: Col, intensity = 40, range = 14, dur = 0.35) {
     // the strongest recent light also scatters inside smoke
     if (isFinite(dur) && intensity >= 20) { this.u.uGlowP.value.set(at.x, at.y, at.z, range); this.glowC.copy(col(color)).multiplyScalar(Math.min(4, intensity / 15)); this.glowT = this.glowD = Math.max(dur, 0.15); }
-    // Authored in the pack's own units; the engine expects roughly 1-4.
-    return this.ctx.render?.light?.(at.clone(), color, clamp(0.6 + Math.log2(1 + intensity / 8) * 0.9, 0, 5), range, dur); }
+    // Authored in the pack's own units; the engine expects 0.5-4 and normalizes by range.
+    const p = at.clone(); const fl = this.floor(p.x, p.z, p.y + 1); if (p.y < fl + 1.5) p.y = fl + 1.5;
+    return this.ctx.render?.light?.(p, color, clamp(0.5 + Math.log2(1 + intensity / 8) * 0.75, 0.5, 4), Math.min(range, 45), dur); }
   shake(i: number, d = 0.3) { if (!this.quiet) this.ctx.cam?.shake(clamp(i), d); }
   fov(deg: number, d = 0.4) { if (!this.quiet) this.ctx.cam?.fovKick(deg, d); }
-  get screen() { return this.quiet ? null : this.ctx.render?.fx ?? null; }
+  private screenFx: ScreenFx | null = null;
+  get screen(): ScreenFx | null {
+    const f = this.quiet ? null : this.ctx.render?.fx; if (!f) return null;
+    return (this.screenFx ??= {
+      flash: (c, s, d) => f.flash(c, Math.min(s, 0.3), Math.min(d, 0.5)),
+      shockwave: (p, s, d, r) => f.shockwave(p, Math.min(s * 0.6, 0.55), d, r),
+      chromatic: (s, d) => f.chromatic(s, d), speedLines: (s) => f.speedLines(s), desaturate: (a, d) => f.desaturate(a, d),
+      tint: (c, a, d) => f.tint(c, a, d), hitStop: (d, s) => f.hitStop(d, s), slowMo: (s, d) => f.slowMo(s, d),
+    });
+  }
   sound(name: string, at?: V3, volume = 1, pitch = 1) { if (!this.quiet) this.ctx.audio?.play(name, { at, volume, pitch }); }
 
   // ----- composites -----
@@ -289,7 +308,7 @@ export class Fx {
     const surf = this.ctx.world?.surfaceAt?.(g.x, g.z);
     const paved = !surf || surf === 'asphalt' || surf === 'concrete' || surf === 'brick';
     this.decal(g, { kind: 'cracks', size: radius * 1.15, life: 10 + k * 2, glow: o.heat?.mid, glowLife: 4 });
-    this.rocks.debris(g, o.debris ?? 12 + 10 * k, 7 + 4 * k, 0.14 + 0.1 * k, { radius: radius * 0.4, glow: o.heat?.mid, trail: 0.12 + 0.05 * Math.min(k, 3) });
+    this.rocks.debris(g, o.debris ?? 12 + 10 * k, 7 + 4 * k, 0.14 + 0.1 * k, { radius: radius * 0.4, glow: o.heat?.mid, glowAmt: 1.2, trail: 0.12 + 0.05 * Math.min(k, 3) });
     if (paved) this.rocks.debris(g, 5 + 5 * k, 6 + 3 * k, 0.15 + 0.1 * k, { radius: radius * 0.5, shape: 'plate' });
     this.ejecta(g, 8 + 6 * k, 8 + 5 * k, 0.8 + 0.6 * k, { radius: radius * 0.3 });
     this.dustRing(g, radius * 1.1, (10 + 9 * k) * dk, 0.8 + 0.7 * k);
@@ -312,7 +331,7 @@ export class Fx {
     if (!o.quiet) {
       this.shake(0.15 + 0.15 * k, 0.3 + 0.15 * k);
       if (k > 1.5) this.screen?.shockwave(g, clamp(k / 5, 0.2, 1), 0.6, radius * 1.5);
-      this.sound(k > 2 ? 'explosion.large' : 'impact.heavy', g, 0.6 + 0.1 * k, 0.75);
+      this.sound(k > 2 ? 'earth.quake' : 'earth.spike', g, Math.min(1, 0.6 + 0.1 * k));
     }
   }
 
@@ -375,12 +394,12 @@ export class Fx {
     const layers: Shell[] = [];
     const dustC = col(o.dust ?? 0x7a6c5e), dark = dustC.clone().multiplyScalar(0.4);
     const L = (rs: number, hs: number, sp: number, extra: ShellOpts) => layers.push(this.shell('vortex', pos, { size: [radius * rs, height * hs], life, follow, fadeIn: 0.5, fadeOut: 0.8, scroll: [sp, -0.5], wobble: 0.18, ...extra }));
-    L(0.55, 1, -1.5, { smoke: true, color: fire ? 0x3a302a : dustC, color2: fire ? 0x151210 : dark, alpha: 1.3 });
+    L(0.6, 1, -1.5, { smoke: true, color: fire ? 0x3a302a : dustC, color2: fire ? 0x151210 : dark, alpha: fire ? 0.8 : 1.6 });
     L(0.72, 1, -1.2, { smoke: true, color: fire ? 0x3a302a : dustC, color2: fire ? 0x151210 : dark, alpha: fire ? 0.6 : 1.0, rep: 0.8 });
     L(0.9, 1.05, -1.0, { smoke: true, color: fire ? 0x4a403a : dustC, color2: fire ? 0x1c1816 : dark, alpha: fire ? 0.5 : 0.8, rep: 1.3 });
     if (this.q > 0.5) L(1.25, 0.6, -0.8, { smoke: true, color: dustC, color2: dark, alpha: 0.35 });
-    if (glow) { L(0.7, 0.95, -1.3, { color: glow.core, color2: glow.mid, hdr: fire ? 2 : 1.2, alpha: 0.9 }); L(1.0, 0.8, -1.7, { color: glow.mid, color2: glow.edge, hdr: 1.4, alpha: 0.6 }); }
-    const prof = (h: number) => radius * (0.2 + 0.8 * Math.pow(h, 1.7));
+    if (glow) { L(0.7, 0.95, -1.3, { color: fire ? glow.mid : glow.core, color2: fire ? glow.edge : glow.mid, hdr: fire ? 1.3 : 1.0, alpha: 0.7 }); L(1.0, 0.8, -1.7, { color: glow.mid, color2: glow.edge, hdr: 0.9, alpha: 0.5 }); }
+    const prof = (h: number) => radius * (0.28 + 0.72 * Math.pow(h, 1.5));
     const rocks = Array.from({ length: this.n(o.debris ?? 24) }, (_, i) => {
       const a0 = rnd(0, TAU), sp = rnd(3, 6), h0 = Math.random(), s = rnd(0.06, 0.3) * Math.sqrt(radius / 4), rr_ = rnd(0.9, 1.5);
       const r = this.rocks.add(i % 4 ? 'chunk' : 'plate', pos, s, (r, dt) => {
@@ -395,16 +414,16 @@ export class Fx {
     const stop = this.run((dt) => {
       t += dt; if (t > life) { end(); return false; }
       const sc = radius / 5;
-      for (let i = this.n(dt * 40); i > 0; i--) {
-        const h = Math.random() ** 1.6 * 0.9, a = rnd(0, TAU), rad = prof(h) * rnd(0.7, 1.2);
+      for (let i = this.n(dt * 70); i > 0; i--) {
+        const h = Math.random() ** 1.3 * 0.9, a = rnd(0, TAU), rad = prof(h) * rnd(0.7, 1.2);
         const x = pos.x + Math.cos(a) * rad, y = pos.y + h * height, z = pos.z + Math.sin(a) * rad;
-        this.s({ x, y, z, vy: rnd(3, 8) * sc, vx: Math.cos(a) * 1.5, vz: Math.sin(a) * 1.5, life: rnd(0.8, 1.5), size: (0.6 + h * 1.8) * sc, size1: (1.4 + h * 3) * sc, color: fire ? SMOKE : dustC, alpha: 0.3 * (1 - h * 0.6), spr: 'wisp', spin: 1.5, floor: pos.y }, { x: pos.x, z: pos.z, w: 4.5 - h * 2.5 });
-        if (fire && i % 2) this.p({ x, y, z, vy: rnd(5, 11) * sc, life: rnd(0.5, 1), size: rnd(0.6, 1.2) * sc * (0.7 + h), size1: 2 * sc * (0.7 + h), spr: 'flame', color: fire.mid, color1: fire.edge, hdr: 2.2, spin: 2 }, { x: pos.x, z: pos.z, w: 5 - h * 2.5 });
+        this.s({ x, y, z, vy: rnd(3, 8) * sc, vx: Math.cos(a) * 1.5, vz: Math.sin(a) * 1.5, life: rnd(0.8, 1.5), size: (1.0 + h * 2.2) * sc, size1: (2 + h * 3.5) * sc, color: fire ? SMOKE : i % 3 ? dustC : dark, alpha: (fire ? 0.25 : 0.5) * (1 - h * 0.5), spr: i % 2 ? 'wisp' : 'smoke', spin: 1.5, floor: pos.y }, { x: pos.x, z: pos.z, w: 4.5 - h * 2.5 });
+        if (fire && i % 2) this.p({ x, y, z, vy: rnd(5, 11) * sc, life: rnd(0.5, 1), size: rnd(0.6, 1.2) * sc * (0.7 + h), size1: 2 * sc * (0.7 + h), spr: 'flame', color: fire.mid, color1: fire.edge, hdr: 1.3, spin: 2 }, { x: pos.x, z: pos.z, w: 5 - h * 2.5 });
         else if (glow && i % 2) this.p({ x, y, z, vy: 6, life: 0.6, size: 0.03, size1: 0.02, stretch: 0.08, spr: 'streak', color: glow.core, color1: glow.mid, hdr: 6 }, { x: pos.x, z: pos.z, w: 5 });
       }
       for (let i = this.n(dt * 18); i > 0; i--) {
         const a = rnd(0, TAU), rad = radius * rnd(0.3, 0.9);
-        this.s({ x: pos.x + Math.cos(a) * rad, y: pos.y + rnd(0.3, 1.5) * sc, z: pos.z + Math.sin(a) * rad, vy: rnd(0.5, 3), vx: Math.cos(a) * 4 * sc, vz: Math.sin(a) * 4 * sc, life: rnd(1.2, 2.2), size: radius * 0.2, size1: radius * 0.55, color: dustC, alpha: 0.45, spin: 0.8, drag: 1, spr: 'billow', floor: pos.y }, { x: pos.x, z: pos.z, w: 2.5 });
+        this.s({ x: pos.x + Math.cos(a) * rad, y: pos.y + rnd(0.3, 1.5) * sc, z: pos.z + Math.sin(a) * rad, vy: rnd(0.5, 3), vx: Math.cos(a) * 4 * sc, vz: Math.sin(a) * 4 * sc, life: rnd(1.2, 2.2), size: radius * 0.2, size1: radius * 0.55, color: fire ? 0x4a403a : dustC, alpha: 0.45, spin: 0.8, drag: 1, spr: 'billow', floor: pos.y }, { x: pos.x, z: pos.z, w: 2.5 });
       }
       if (fire) for (let i = this.n(dt * 30); i > 0; i--) { const a = rnd(0, TAU); this.p({ x: pos.x + Math.cos(a) * radius * 0.4, y: pos.y + rnd(0, height * 0.6), z: pos.z + Math.sin(a) * radius * 0.4, vy: rnd(6, 14), vx: Math.cos(a) * 5, vz: Math.sin(a) * 5, life: rnd(1, 2), size: 0.04, size1: 0.02, stretch: 0.05, spr: 'streak', color: fire.core, color1: fire.edge, hdr: 8 }, { x: pos.x, z: pos.z, w: 3 }); }
     });
@@ -423,6 +442,8 @@ export class Fx {
 const tmpC = new THREE.Color();
 const UP_ = v3(0, 1, 0);
 const registry = new WeakMap<GameContext, Fx>();
+/** Per-frame clock exported to the engine, so lingering effects finish after runtimes are disposed. */
+export function updateFx(ctx: GameContext, _dt: number) { registry.get(ctx)?.sync(); }
 export function getFx(ctx: GameContext): Fx {
   let f = registry.get(ctx);
   if (!f) { f = new Fx(ctx); registry.set(ctx, f); }

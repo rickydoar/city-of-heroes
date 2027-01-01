@@ -5,6 +5,7 @@ import { Input } from '@/core/input';
 import { Registry } from '@/core/entities';
 import { Combat } from '@/core/combat';
 import { Destruction } from '@/core/destruction';
+import { DILATED, TimeDilation } from '@/core/dilation';
 import { Sparks } from '@/core/sparks';
 import { mergeBosses, mergeCollision, mergeLandmarks, mergePacks } from '@/core/compose';
 import { errorCounts, makeRng, reportError, smoothstep } from '@/core/util';
@@ -13,6 +14,8 @@ import { createStubHero } from '@/core/stubs/hero';
 import { createStubAudio, createStubCity, createStubGame, createStubMonsters, createStubPowers, createStubUI } from '@/core/stubs/systems';
 import { Renderer } from '@/render';
 import { detectQuality, isQuality } from '@/render/quality';
+import { gridSunBearing } from '@/render/aim';
+import { bearingOf } from '@/render/lighting';
 import { Rig } from '@/player/camera';
 import { PlayerController } from '@/player/player';
 import { Kit } from '@/player/kit';
@@ -53,7 +56,7 @@ async function load<T>(name: string, fn: string, args: unknown[], fallback?: () 
 
 async function start() {
   const { quality, gpu, software } = detectQuality(params);
-  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.3, 20000);
+  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.3, 45000);
   progress(0.05, 'Lighting the sky');
   await frame();
   const render = new Renderer(document.getElementById('app')!, camera, quality);
@@ -63,7 +66,7 @@ async function start() {
   if (params.has('nolock')) input.capturePointer = false;
   const entities = new Registry(events);
   const rig = new Rig(camera);
-  const sparks = new Sparks(render.scene, quality === 'low' ? 0.5 : 1);
+  const sparks = new Sparks(render.scene, quality === 'low' ? 0.5 : 1, { tDepth: render.pipeline.common.tDepth, uNearFar: render.pipeline.common.uNearFar });
   const destruction = new Destruction(events, sparks.debris);
 
   const ctx = {
@@ -129,7 +132,8 @@ async function start() {
   const avatar = (await load('hero', 'createHero', [ctx], createStubHero))!;
   const player = new PlayerController(ctx, avatar, rig);
   ctx.player = player;
-  if (typeof nature?.collide === 'function') player.extraCollide = (p, r) => nature.collide(p, r);
+  const blockers = [nature, city.city].filter((m) => typeof m?.collide === 'function');
+  if (blockers.length) player.extraCollide = (p, r) => { let hit = false; for (const m of blockers) if (m.collide(p, r)) hit = true; return hit; };
   render.tracked = player;
   const sp = ctx.world.startPoint.clone();
   const fy = ctx.world.floorHeight(sp.x, sp.z, sp.y + 2);
@@ -167,7 +171,8 @@ async function start() {
   if (params.has('nohud')) ctx.uiRoot.style.display = 'none';
 
   // ---- Engine-level wiring ----
-  if (w.sunBearing !== undefined) render.aimSun(w.sunBearing);
+  const bearing = w.sunBearing ?? gridSunBearing(ctx.world, bearingOf(render.sunDirection));
+  if (bearing !== null) render.aimSun(bearing);
   if (params.has('sunbearing')) render.aimSun(Number(params.get('sunbearing')));
   const tp = params.get('time');
   if (tp) { if (Number.isFinite(Number(tp))) render.setTimeOfDay(Number(tp)); else render.setPreset(tp); }
@@ -177,13 +182,15 @@ async function start() {
   for (const k of ['fog', 'overcast', 'storm']) if (params.has(k)) wx[k] = Number(params.get(k));
   const audioWeather = (t: { storm: number }) => events.emitAny('audio:weather', { rain: smoothstep(0.2, 0.9, t.storm), storm: t.storm });
   render.onWeather = audioWeather;
-  if (Object.keys(wx).length) render.setWeather(wx, 0);
+  if (Object.keys(wx).length) render.setBaseWeather(wx);
 
   render.onThunder = (s) => setTimeout(() => ctx.audio.play('thunder', { volume: 0.5 + s * 0.5 }), 400 + Math.random() * 1500);
   if (!managed) events.on('level:up', ({ level }) => {
     // The game module normally owns player stats; cover for it if it doesn't.
     queueMicrotask(() => { if (player.level !== level) player.setLevel(level); });
   });
+  // Removals (r = 0) still pass so nothing is left behind.
+  events.blocked = (k, e) => destruction.muted && k === 'ground:cut' && Number(e?.r ?? e?.radius) > 0;
   events.onAny('preview:start', () => { destruction.muted = true; });
   events.onAny('preview:end', () => { destruction.muted = false; });
   events.onAny('player:respawn', (e) => player.respawn(e?.point));
@@ -202,9 +209,10 @@ async function start() {
   events.onAny('render:daySpeed', (e) => { render.daySpeed = Number(e?.speed ?? e) || 0; });
   addEventListener('keydown', (e) => { if (e.code === 'KeyU' && input.enabled && !e.repeat) player.unstuck = true; });
 
-  const run = (list: [string, GameModule][], dt: number) => {
+  const dilation = new TimeDilation(events);
+  const run = (list: [string, GameModule][], dt: number, slow = 1) => {
     for (const [name, m] of list) {
-      try { m.update!(dt); } catch (err) { reportError(name, err); }
+      try { m.update!(slow < 1 && DILATED.has(name) ? dt * slow : dt); } catch (err) { reportError(name, err); }
     }
   };
   const guard = (name: string, fn: () => void) => { try { fn(); } catch (err) { reportError(name, err); } };
@@ -222,7 +230,8 @@ async function start() {
     if (!paused) {
       guard('kit', () => kit.update(dt));
       guard('player', () => player.update(dt));
-      run(sim, dt);
+      const slow = dilation.step(dt, player.position);
+      run(sim, dt, slow);
       guard('combat', () => combat.update(dt));
       render.fx.autoSpeed = smoothstep(22, 80, player.velocity.length()) * 0.8;
       render.update(dt);
@@ -231,12 +240,13 @@ async function start() {
     }
     run(always, paused ? realDt : dt);
     if (!paused) guard('camera', () => rig.update(dt, realDt));
+    render.groundLevel = Math.max(ctx.world.seaLevel, ctx.world.groundHeight(camera.position.x, camera.position.z));
     render.underwater = camera.position.y < ctx.world.seaLevel - 0.05 && ctx.world.isWater(camera.position.x, camera.position.z);
   };
 
   let undrawn = 0;
   const handle = {
-    ctx, render, player, kit, rig, input, loaded, gpu, landmarks, citylight, nature, destruction: wreck, detail,
+    ctx, render, player, kit, rig, input, loaded, gpu, landmarks, citylight, nature, destruction: wreck, detail, dilation,
     manual: params.has('manual'),
     fps: 0,
     errors: errorCounts,

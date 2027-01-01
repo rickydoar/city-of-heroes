@@ -46,20 +46,34 @@ export function boxUv(g: THREE.BufferGeometry, s = 0.7) {
   return g;
 }
 
-/** Fractured concrete chunk: a box sheared by random planes. */
-export function chunk(seed: number, detail = 6): THREE.BufferGeometry {
-  let g: THREE.BufferGeometry = new THREE.BoxGeometry(2, 2, 2, detail, detail, detail);
+/** Broken chunk of masonry: an irregular, plane-sheared lump with chipped edges. */
+export function chunk(seed: number, detail = 5, flat = 0.62): THREE.BufferGeometry {
+  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1.25, detail);
   g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g);
   const p = g.attributes.position, v = new THREE.Vector3();
-  const cuts = Array.from({ length: 9 }, (_, i) => ({ n: new THREE.Vector3(h3(i, seed, 1) - 0.5, h3(i, seed, 2) - 0.5, h3(i, seed, 3) - 0.5).normalize(), d: 0.55 + h3(i, seed, 4) * 0.35 }));
+  const cuts = Array.from({ length: 9 }, (_, i) => {
+    const y = 0.8 - (1.6 * (i + 0.5)) / 9, a = i * 2.4 + h3(i, seed, 1) * 1.8, r = Math.sqrt(1 - y * y);
+    return { n: new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r), d: 0.5 + h3(i, seed, 4) * 0.55 };
+  });
+  const bite = new THREE.Vector3(h3(seed, 1, 5) - 0.5, 0.3, h3(seed, 2, 5) - 0.5).normalize();
+  cuts.push({ n: new THREE.Vector3(0.1, 1, 0.05).normalize(), d: flat }, { n: new THREE.Vector3(-0.2, -1, 0.15).normalize(), d: flat * 0.9 });
+  const col = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i).multiply(new THREE.Vector3(1, 0.6, 0.8));
-    for (const c of cuts) { const d = v.dot(c.n) - c.d * 0.8; if (d > 0) v.addScaledVector(c.n, -d); }
-    v.multiplyScalar(0.94 + noise3(v.x * 4 + seed, v.y * 4, v.z * 4) * 0.12);
+    v.fromBufferAttribute(p, i);
+    for (const c of cuts) { const d = v.dot(c.n) - c.d; if (d > 0) v.addScaledVector(c.n, -d); }
+    const n1 = noise3(v.x * 2.2 + seed * 3, v.y * 2.2, v.z * 2.2), n2 = noise3(v.x * 6 + seed, v.y * 6, v.z * 6), n3 = noise3(v.x * 13, v.y * 13 + seed, v.z * 13);
+    const ridge = Math.abs(noise3(v.x * 3.5 + seed, v.y * 3.5, v.z * 3.5) - 0.5);
+    const notch = Math.max(0, v.clone().normalize().dot(bite) - 0.75) * 1.6;
+    const disp = (n1 - 0.5) * 0.45 + (n2 - 0.5) * 0.22 + (n3 - 0.5) * 0.1 + (ridge - 0.1) * 0.5 - notch;
+    v.multiplyScalar(1 + disp); v.x = v.x * 1.2 + v.y * 0.25; v.z *= 0.85;
     p.setXYZ(i, v.x, v.y, v.z);
+    const ao = 0.9 + Math.max(-0.4, Math.min(0.25, disp * 2.2));
+    col[i * 3] = ao; col[i * 3 + 1] = ao * 0.98; col[i * 3 + 2] = ao * 0.95;
   }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(p.count * 2), 2));
   const o = g.toNonIndexed(); o.computeVertexNormals();
-  return boxUv(clean(o), 0.9);
+  return boxUv(o, 0.75);
 }
 
 /** Icicle-like spike from y=0 to y=1: rippled, slightly bent, with lengthwise flutes. */
@@ -99,18 +113,18 @@ export function cluster(seed = 3, n = 9): THREE.BufferGeometry {
 /** Bent reinforcing bars sticking out of a broken slab. */
 export function rebar(seed: number): THREE.BufferGeometry {
   const gs: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * 6.283 + h3(i, seed, 1) * 0.8, L = 0.3 + h3(i, seed, 2) * 0.45, bend = (h3(i, seed, 3) - 0.5) * 0.7;
+  for (let i = 0; i < 6; i++) {
+    const a = (i % 2) * 3.1 + (h3(i, seed, 1) - 0.5) * 1.3 + seed, L = 0.12 + h3(i, seed, 2) * 0.3, bend = (h3(i, seed, 3) - 0.5) * 0.4;
     const d = new THREE.Vector3(Math.cos(a), 0, Math.sin(a) * 0.8);
     const c = new THREE.QuadraticBezierCurve3(d.clone().multiplyScalar(0.5), d.clone().multiplyScalar(0.75 + L * 0.6), d.clone().multiplyScalar(0.75 + L).setY(bend));
-    gs.push(new THREE.TubeGeometry(c, 6, 0.014, 5));
+    gs.push(new THREE.TubeGeometry(c, 6, 0.011, 5));
   }
   return merge(gs);
 }
 
 const cache = new Map<string, THREE.BufferGeometry>();
 const builders = {
-  rock: () => rock(1, 4), chunk: () => chunk(1, 10), chunk2: () => chunk(4, 10), chip: () => chunk(8, 2), pebble: () => rock(3, 1, 0.6),
+  rock: () => rock(1, 4), chunk: () => chunk(1, 7), chunk2: () => chunk(4, 7, 0.4), chunk3: () => chunk(11, 7, 0.8), chunk4: () => chunk(17, 7, 0.5), chip: () => chunk(8, 2), chip2: () => chunk(5, 2, 0.35), pebble: () => rock(3, 1, 0.6),
   spike: () => spike(4, 0.14), shard, cluster: () => cluster(), rebar: () => rebar(1), rebar2: () => rebar(6),
   sphere: () => new THREE.SphereGeometry(1, 40, 24),
   plane: () => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),

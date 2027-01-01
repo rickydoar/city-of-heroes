@@ -6,6 +6,8 @@ type Handler = (e: any) => void;
 export class Bus implements EventBus {
   private handlers = new Map<string, Handler[]>();
   private killed = new WeakSet<Entity>();
+  /** Return true to drop an event. Listeners stay registered, so hasListeners() is unaffected. */
+  blocked: ((k: string, e: any) => boolean) | null = null;
 
   on<K extends keyof GameEvents>(k: K, fn: (e: GameEvents[K]) => void) {
     return this.onAny(k, fn);
@@ -29,6 +31,7 @@ export class Bus implements EventBus {
     };
   }
   emitAny(k: string, e?: any) {
+    if (this.blocked?.(k, e)) return;
     if (k === 'entity:killed' && e?.target) {
       // Both combat and an entity's own takeDamage may report the same death.
       if (this.killed.has(e.target)) return;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { col, textures, rnd, type Col } from './util';
+import { col, textures, rnd, uEmit, type Col } from './util';
 
 /** 0-3: flipbook clips. 4+: analytic shapes. */
 const SMOKE_SPR = { smoke: 0, wisp: 1, burst: 2, billow: 3, chip: 6, grit: 7 } as const;
@@ -87,6 +87,7 @@ vec4 cellAt(float i) { vec2 c = vec2(mod(i, 16.0), floor(i / 16.0)); return text
 vec4 flip() { float i = floor(vInfo.y); float b = floor(vInfo.x + 0.5) * 64.0; return mix(cellAt(b + i), cellAt(b + min(i + 1.0, 63.0)), fract(vInfo.y)); }
 `;
 const FRAG_ADD = COMMON + /* glsl */ `
+uniform float uEmit;
 void main() {
   float spr = floor(vInfo.x + 0.5); vec2 q = vUv * 2.0 - 1.0; float r2 = dot(q, q);
   vec3 o;
@@ -108,7 +109,7 @@ void main() {
     float g = (exp(-abs(q.y) * 30.0) * exp(-abs(q.x) * 3.0) + exp(-r2 * 20.0)) * max(1.0 - r2, 0.0);
     o = vCol.rgb * g;
   }
-  gl_FragColor = vec4(o * vCol.a * clamp(vH + 0.3, 0.0, 1.0), 1.0);
+  gl_FragColor = vec4(o * vCol.a * clamp(vH + 0.3, 0.0, 1.0) * uEmit, 1.0);
 }`;
 const FRAG_ALPHA = COMMON + /* glsl */ `
 uniform vec3 uSunCol; uniform vec3 uAmb; uniform sampler2D uVolA; uniform sampler2D uVolB; uniform vec4 uGlowP; uniform vec3 uGlowC;
@@ -187,7 +188,7 @@ export class Particles {
     const T = textures();
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: additive ? FRAG_ADD : FRAG_ALPHA, defines: additive ? { ADDITIVE: 1 } : {},
-      uniforms: { ...shared, uTex: { value: additive ? T.fire : T.smoke }, uNoise: { value: T.noise }, uVolA: { value: T.volA }, uVolB: { value: T.volB } },
+      uniforms: { ...shared, uEmit, uTex: { value: additive ? T.fire : T.smoke }, uNoise: { value: T.noise }, uVolA: { value: T.volA }, uVolB: { value: T.volB } },
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide,
     });
     this.mesh = new THREE.Mesh(g, this.mat);

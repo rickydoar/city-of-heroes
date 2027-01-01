@@ -96,6 +96,12 @@ export class PlayerController extends BaseEntity implements Player {
   }
 
   get scale() { return this.baseScale; }
+  private extraAnims: Set<string> | null = null;
+  /** Use a more specific animation when the avatar lists it. */
+  animOr(name: HeroAnim, fallback: HeroAnim): HeroAnim {
+    this.extraAnims ??= new Set((this.avatar as { animations?: () => string[] }).animations?.() ?? []);
+    return this.extraAnims.has(name) ? name : fallback;
+  }
   get canAct() { return this.alive && this.controlEnabled && !this.held && !isDisabled(this); }
   get mantling() { return !!this.mantle; }
 
@@ -153,7 +159,6 @@ export class PlayerController extends BaseEntity implements Player {
     this.deadT = 0;
     this.drive = null;
     this.mantle = null;
-    this.flying = false;
     this.statuses.clear();
     this.avatar.stop();
     this.avatar.play('dead', { hold: true });
@@ -297,8 +302,12 @@ export class PlayerController extends BaseEntity implements Player {
     this.touchingWall = false;
     for (let i = 0; i < steps; i++) {
       const wasGround = this.onGround;
-      const prevY = p.y;
+      const prevY = p.y, prevX = p.x, prevZ = p.z;
       p.addScaledVector(v, h);
+      // Piers and quays have no side collision; keep swimmers out from under them.
+      if (this.swimming && this.deckAbove(p.x + Math.sign(v.x) * 0.3, p.z + Math.sign(v.z) * 0.3) && !this.deckAbove(prevX, prevZ)) {
+        p.x = prevX; p.z = prevZ; v.x = v.z = 0;
+      }
 
       // Probe slightly above the feet so curbs and stairs don't read as walls.
       _c.set(p.x, p.y + stepUp, p.z);
@@ -308,7 +317,7 @@ export class PlayerController extends BaseEntity implements Player {
         if (_n.lengthSq() < 1e-6) _n.set(_c.x - p.x, 0, _c.z - p.z).normalize();
         p.x = _c.x; p.z = _c.z;
         if (_n.y < -0.5) { p.y = _c.y - stepUp; if (v.y > 0) v.y = 0; }
-        else {
+        else if (_n.y < 0.7) {
           this.touchingWall = true;
           this.wallNormal.set(_n.x, 0, _n.z).normalize();
           const into = v.x * this.wallNormal.x + v.z * this.wallNormal.z;
@@ -519,6 +528,9 @@ export class PlayerController extends BaseEntity implements Player {
     this.moveAndCollide(dt);
     this.separate();
 
+    if (this.swimming) this.sinceSwim = 0; else this.sinceSwim += dt;
+    if (this.sinceSwim < 0.8 && !this.onGround && !drive && act && wishLen > 0.3) this.tryClimbOut(wish);
+    if (this.mantle) return;
     if (!this.onGround && !drive && act && wishLen > 0.3 && (this.touchingWall || this.swimming) && v.y < 8) this.tryMantle(wish);
     else if (this.onGround && this.sprinting && this.touchingWall && wishLen > 0.5) this.tryMantle(wish, 1.6);
 
@@ -606,6 +618,39 @@ export class PlayerController extends BaseEntity implements Player {
     this.hooks.after(e);
   }
 
+  private sinceSwim = 9;
+  private deckAbove(x: number, z: number) {
+    const sea = this.ctx.world.seaLevel;
+    return this.floorAt(x, z, sea + 8) > sea + 0.6 && this.ctx.world.groundHeight(x, z) < sea;
+  }
+  /** Haul out of the water onto a quay, pier or bank ahead. */
+  private tryClimbOut(wish: Vec3) {
+    const s = this.baseScale, p = this.position, world = this.ctx.world, sea = world.seaLevel;
+    _a.set(wish.x, 0, wish.z).normalize();
+    for (let d = 0.4; d <= 1.8 * s; d += 0.35) {
+      const ex = p.x + _a.x * d, ez = p.z + _a.z * d;
+      const edge = this.floorAt(ex, ez, sea + 8);
+      if (edge < sea + 0.1) continue;
+      if (edge - p.y < 0.5) return; // a gentle bank: walk out
+      const tx = ex + _a.x * (this.radius + 0.4), tz = ez + _a.z * (this.radius + 0.4);
+      const fy = this.floorAt(tx, tz, edge + 1);
+      if (fy < sea) return;
+      _c.set(tx, fy + 0.3, tz);
+      if (world.collide(_c, this.radius * 0.8, this.height - 0.3)) return;
+      this.startMantle(tx, fy, tz);
+      return;
+    }
+  }
+  private startMantle(tx: number, fy: number, tz: number) {
+    const p = this.position;
+    this.mantle = { from: p.clone(), to: new THREE.Vector3(tx, fy, tz), t: 0, dur: clamp(0.22 + (fy - p.y) * 0.08, 0.25, 0.6) };
+    this.yaw = yawOf(_a.x, _a.z);
+    this.swimming = false;
+    this.sinceSwim = 9;
+    this.avatar.play(this.animOr('mantle', 'jump'), { duration: this.mantle.dur });
+    this.ctx.events.emitAny('player:mantled', { point: this.mantle.to.clone() });
+  }
+
   private tryMantle(wish: Vec3, maxUp = 2.4) {
     const s = this.baseScale, p = this.position, world = this.ctx.world;
     _a.set(wish.x, 0, wish.z).normalize();
@@ -622,11 +667,7 @@ export class PlayerController extends BaseEntity implements Player {
     if (world.collide(_c, this.radius * 0.8, this.height - 0.3)) return;
     _c.set(p.x, p.y + this.height, p.z);
     if (world.raycast(_c, UP, fy - p.y + 0.2)) return;
-    this.mantle = { from: p.clone(), to: new THREE.Vector3(tx, fy, tz), t: 0, dur: clamp(0.22 + (fy - p.y) * 0.08, 0.25, 0.5) };
-    this.yaw = yawOf(_a.x, _a.z);
-    this.swimming = false;
-    this.avatar.play('jump', { duration: this.mantle.dur });
-    this.ctx.events.emitAny('player:mantled', { point: this.mantle.to.clone() });
+    this.startMantle(tx, fy, tz);
   }
   private stepMantle(dt: number) {
     const m = this.mantle!;

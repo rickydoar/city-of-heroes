@@ -10,6 +10,9 @@ export function createSharedUniforms() {
     uView: { value: new THREE.Vector3() },
     uLodScale: { value: 1 },
     uWind: { value: 1 },
+    /** Sunlight scattered through the canopy, added where the crown shadows itself. */
+    uScatter: { value: new THREE.Color(0, 0, 0) },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uCutoff: { value: new THREE.Vector2(1500, 120) },
     /** xyz centre, w radius; uBlastK: strength per blast. */
     uBlast: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, -1e4, 0, 1)) },
@@ -56,11 +59,13 @@ float nNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
   return mix(mix(nHash(i), nHash(i + vec2(1, 0)), f.x), mix(nHash(i + vec2(0, 1)), nHash(i + vec2(1, 1)), f.x), f.y); }
 `;
 
-/** Adds backlit translucency and a soft wrap to three's direct lighting, so shadows dim it too. */
 /** MSAA can extrapolate varyings far outside thin triangles; keep the result finite. */
 export const CLAMP_GLSL = 'gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 64.0); if (any(isnan(gl_FragColor))) gl_FragColor = vec4(0.0);';
 
+/** Adds backlit translucency and a soft wrap to three's direct lighting, so shadows dim it too. */
 export const FOLIAGE_LIGHT = /* glsl */`
+vec3 nGrade(vec3 c) { float l = dot(c, vec3(0.3, 0.6, 0.1)); return mix(vec3(l), c, 0.85) * 1.25; }
+uniform vec3 uScatter; uniform vec3 uSunDir;
 vec3 nTrans = vec3(0.0); float nWrap = 0.0; float nSelf = 1.0; float nLeafy = 0.0;
 void RE_Direct_Foliage(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
   IncidentLight l = directLight;
@@ -71,7 +76,7 @@ void RE_Direct_Foliage(const in IncidentLight directLight, const in vec3 geometr
   vec3 scatter = normalize(l.direction + geometryNormal * 0.3);
   float through = pow(saturate(dot(geometryViewDir, -scatter)), 3.0);
   float back = saturate(dot(-geometryNormal, l.direction));
-  reflectedLight.directDiffuse += l.color * nTrans * (through * 0.9 + back * 0.12);
+  reflectedLight.directDiffuse += l.color * nTrans * (through * 0.7 + back * 0.06);
   float nl = dot(geometryNormal, l.direction);
   reflectedLight.directDiffuse += l.color * material.diffuseColor * RECIPROCAL_PI * max(0.0, saturate((nl + nWrap) / (1.0 + nWrap)) - saturate(nl));
   RE_Direct_Physical(l, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
@@ -81,11 +86,20 @@ void RE_Direct_Foliage(const in IncidentLight directLight, const in vec3 geometr
 `;
 
 export const AO_GLSL = /* glsl */`
+if (nLeafy > 0.0) {
+  vec3 sd = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+  float facing = dot(geometryNormal, sd) * 0.5 + 0.5;
+  float thru = pow(saturate(dot(geometryViewDir, -sd)), 4.0);
+  reflectedLight.indirectDiffuse += uScatter * material.diffuseColor * nLeafy * (0.6 + 0.4 * facing) * nAO;
+  reflectedLight.indirectDiffuse += uScatter * nTrans * thru * 0.5;
+}
 {
   float ambientOcclusion = clamp(nAO, 0.0, 1.0);
   reflectedLight.indirectDiffuse *= computeMultiBounceOcclusion(ambientOcclusion, material.diffuseContribution);
   float dotNV = saturate(dot(geometryNormal, geometryViewDir));
-  reflectedLight.indirectSpecular *= computeSpecularOcclusion(dotNV, ambientOcclusion, material.roughness) * mix(1.0, 0.6, nLeafy);
+  reflectedLight.indirectSpecular *= computeSpecularOcclusion(dotNV, ambientOcclusion, material.roughness) * mix(1.0, 0.5, nLeafy);
+  reflectedLight.directSpecular *= mix(1.0, 0.6, nLeafy);
+  reflectedLight.indirectDiffuse *= 1.0 + 0.9 * nLeafy;
 }
 `;
 
@@ -172,7 +186,7 @@ export function createTreeMaterials(tex: NatureTextures, shared: SharedUniforms,
   mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
-    sh.vertexShader = patchVertex(sh.vertexShader, TREE_VERT_PARS, 'nTreeVertex();', 'nShadowPos.xyz += nNrm * 0.35 * step(9.5, aTree.x);');
+    sh.vertexShader = patchVertex(sh.vertexShader, TREE_VERT_PARS, 'nTreeVertex();', 'nShadowPos.xyz += nNrm * 0.6 * step(9.5, aTree.x);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>\n${TREE_FRAG_PARS}`)
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${FOLIAGE_LIGHT}`)
@@ -185,12 +199,12 @@ export function createTreeMaterials(tex: NatureTextures, shared: SharedUniforms,
           vec4 tx = textureGrad(tLeaves, vNUv, dx, dy);
           nTexN = textureGrad(tLeafN, vNUv, dx, dy).rgb;
           float j = clamp(vTree.w, 0.0, 1.0);
-          vec3 jit = mix(vec3(0.9, 0.97, 1.06), vec3(1.12, 1.04, 0.86), j) * (0.88 + 0.24 * fract(j * 7.31));
+          vec3 jit = mix(vec3(0.92, 0.98, 1.06), vec3(1.08, 1.03, 0.92), j) * (0.88 + 0.24 * fract(j * 7.31));
           vec3 alb = tx.rgb * max(vTint.rgb, 0.0) * jit;
-          diffuseColor = vec4(alb * (ao * 0.5 + 0.5), tx.a);
+          diffuseColor = vec4(nGrade(alb) * (ao * 0.3 + 0.7), tx.a);
           nRough = clamp(mix(nTexN.b, vTint.w, 0.5), 0.6, 1.0);
-          nTrans = alb * vec3(1.15, 1.3, 0.4) * (ao * 0.8 + 0.2) * clamp(vTree.z, 0.0, 2.0) * 0.55;
-          nWrap = 0.35; nLeafy = 1.0;
+          nTrans = nGrade(alb) * vec3(1.05, 1.15, 0.6) * (ao * 0.6 + 0.4) * clamp(vTree.z, 0.0, 2.0) * 0.55;
+          nWrap = 0.7; nLeafy = 1.0;
         } else {
           if (!gl_FrontFacing) discard;
           vec3 buv = vec3(vNUv, floor(vTree.x + 0.5));
@@ -209,16 +223,17 @@ export function createTreeMaterials(tex: NatureTextures, shared: SharedUniforms,
           diffuseColor.rgb = mix(diffuseColor.rgb, scorch, smoothstep(0.0, 0.4, vFx.y));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.018, 0.016, 0.015) * (0.6 + nz), ch);
           nTrans *= 1.0 - ch; nRough = mix(nRough, 0.95, ch);
-          float edge = isLeaf ? (1.0 - smoothstep(0.5, 0.9, diffuseColor.a)) : smoothstep(0.55, 0.8, nNoise(vNUv * vec2(9.0, 4.0)));
-          float flick = 0.65 + 0.35 * sin(uTime * 13.0 + nz * 30.0);
-          float front = 1.0 - smoothstep(0.0, 0.25, abs(nz - (vFx.y * 1.3 - 0.15)));
-          totalEmissiveRadiance += vec3(1.0, 0.32, 0.05) * vFx.z * flick * (edge * 5.0 * ch + front * 6.0 + (isLeaf ? 0.6 * ch : 0.0));
+          float fine = nNoise(vLocal.xy * 14.0 + vLocal.z * 9.0 + vec2(0.0, -uTime * 1.5));
+          float edge = isLeaf ? smoothstep(0.62, 0.85, fine) : smoothstep(0.68, 0.85, nNoise(vNUv * vec2(14.0, 5.0)) * 0.6 + fine * 0.4);
+          float flick = 0.6 + 0.4 * sin(uTime * 11.0 + nz * 30.0);
+          float front = (1.0 - smoothstep(0.0, 0.08, abs(nz - (vFx.y * 1.3 - 0.15)))) * fine;
+          totalEmissiveRadiance += vec3(1.0, 0.28, 0.04) * vFx.z * flick * (edge * 1.2 * ch * smoothstep(0.4, 0.7, nz) + front * 2.5);
           float fr = vFx.w > 0.0 ? smoothstep(0.2, 0.8, vFx.w + (nz - 0.5) * 0.6) : 0.0;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.72, 0.82), fr * 0.85);
           nRough = mix(nRough, 0.25, fr); nTrans = mix(nTrans, vec3(0.1, 0.16, 0.22), fr);
         }
         #endif
-        float nAO = ao * 0.75 + 0.25;`)
+        float nAO = isLeaf ? ao * 0.4 + 0.6 : ao * 0.55 + 0.45;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = nRough;')
       .replace('#include <normal_fragment_begin>', /* glsl */`
         float faceDirection = 1.0;

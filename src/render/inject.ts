@@ -81,7 +81,7 @@ if (cohParams.x > 0.5) {
   C.lights_physical_pars_fragment = C.lights_physical_pars_fragment.replace(
     'reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;',
     `vec3 cohSpec = irradiance * specularBRDF * material.multiScatteringCompensation;
-	cohSpec *= mix(1.0, 0.35, smoothstep(0.45, 0.8, material.roughness) * (1.0 - material.metalness));
+	cohSpec *= mix(1.0, 0.45, smoothstep(0.45, 0.8, material.roughness) * (1.0 - material.metalness));
 	reflectedLight.directSpecular += cohSpec;`);
 
   // Rain wetness on upward faces.

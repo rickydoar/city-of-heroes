@@ -2,7 +2,6 @@
 import numpy as np
 from scipy.spatial import cKDTree
 from scipy import ndimage
-from hull import grid_mesh, radial_profile, wrap_filter
 from body import *
 from meshtool import *
 from suit import *
@@ -111,46 +110,38 @@ def subdiv_uv(attrs, q, quv, uvs):
     return a2, q2, qu2, b2['pos'][:, :2]
 
 
-def build_suit():
-    v, W, arm, hand, q, used = base_body()
-    keep = (neck_cut(v)[q] < 0.01).all(1)
-    q, quv = q[keep], BU[keep]
-    # drop the toes region; boots cover it
-    attrs = {'pos': v, 'W': W, 'ah': np.c_[arm, hand]}
-    (attrs['pos'], attrs['W'], attrs['ah']), q, _ = compact([attrs['pos'], attrs['W'], attrs['ah']], q)
-    uu, inv = np.unique(quv, return_inverse=True)
-    a2, q2, qu2, uv2 = subdiv_uv(attrs, q, inv.reshape(quv.shape), VT[uu])
-    return a2, q2, qu2, uv2
-
-
-def build_boot(nt=48, nh=40):
-    """Left boot foot (below the ankle), lofted along z."""
-    fv = sample_surface(P, tri(BQ), 200000)
-    fv = fv[(fv[:, 0] > 0.05) & (fv[:, 1] < 0.16)]
-    z0, z1 = fv[:, 2].min() - 0.008, fv[:, 2].max() + 0.012
+def build_boot(nt=48, nh=56):
+    """Left boot foot, lofted along z; its ankle rises inside the shaft so the boot reads as one piece."""
+    fv = sample_surface(P, tri(BQ), 300000)
+    fv = fv[(fv[:, 0] > 0.05) & (fv[:, 0] < 0.35) & (fv[:, 1] < 0.2)]
+    lo = fv[fv[:, 1] < 0.1]
+    z0, z1 = lo[:, 2].min() - 0.004, lo[:, 2].max() + 0.008
     zs = np.linspace(z0, z1, nh)
     cx = np.zeros(nh); hw = np.zeros(nh); top = np.zeros(nh)
     for i, z in enumerate(zs):
-        s = fv[np.abs(fv[:, 2] - np.clip(z, z0 + 0.015, z1 - 0.02)) < 0.012]
-        s2 = s[s[:, 1] < 0.11] if (s[:, 1] < 0.11).sum() > 10 else s
-        cx[i] = 0.5 * (s2[:, 0].min() + s2[:, 0].max()); hw[i] = 0.5 * np.ptp(s2[:, 0]) + 0.008
-        top[i] = min(s[:, 1].max(), 0.13) + 0.01
-    cx = ndimage.gaussian_filter1d(cx, 4, mode='nearest'); hw = ndimage.gaussian_filter1d(ndimage.maximum_filter1d(hw, 5), 3, mode='nearest')
-    top = ndimage.gaussian_filter1d(top, 3, mode='nearest')
+        s = fv[np.abs(fv[:, 2] - np.clip(z, z0 + 0.012, z1 - 0.02)) < 0.01]
+        s2 = s[s[:, 1] < 0.12]
+        cx[i] = 0.5 * (s2[:, 0].min() + s2[:, 0].max()); hw[i] = 0.5 * np.ptp(s2[:, 0]) + 0.006
+        top[i] = s[:, 1].max() + 0.006
     t = np.linspace(0, 1, nh)
-    cap = np.sqrt(np.clip(1 - (1 - np.minimum(t / 0.10, 1)) ** 2, 0, 1)) * np.sqrt(np.clip(1 - (1 - np.minimum((1 - t) / 0.16, 1)) ** 2, 0, 1))
+    cx = ndimage.gaussian_filter1d(cx, 5, mode='nearest'); hw = ndimage.gaussian_filter1d(ndimage.maximum_filter1d(hw, 5), 4, mode='nearest')
+    hw = np.interp(t, [0, 0.15, 0.35, 0.5, 0.7, 0.85, 1], [0.033, 0.036, 0.036, 0.040, 0.048, 0.047, 0.04])
+    top = ndimage.gaussian_filter1d(np.minimum(top, 0.2), 2.5, mode='nearest')
+    # a clean instep slope
+    top = np.interp(t, [0, 0.06, 0.14, 0.28, 0.38, 0.48, 0.62, 0.8, 1.0], [0.09, 0.15, 0.2, 0.2, 0.14, 0.105, 0.08, 0.062, 0.05])
+    top = ndimage.gaussian_filter1d(top, 3, mode='nearest')
+    cap = np.sqrt(np.clip(1 - (1 - np.minimum(t / 0.12, 1)) ** 2, 0, 1)) * np.sqrt(np.clip(1 - (1 - np.minimum((1 - t) / 0.2, 1)) ** 2, 0, 1))
     cap = np.maximum(cap, 0.02)
     a = np.linspace(0, 2 * np.pi, nt, endpoint=False) - np.pi  # seam underneath
     ca, sa = np.cos(a), np.sin(a)
     G = np.zeros((nh, nt, 3))
     for i in range(nh):
-        H = top[i] * (0.35 + 0.65 * cap[i]) if t[i] > 0.5 else top[i] * (0.6 + 0.4 * cap[i])
-        if i in (0, nh - 1): H = 0.03
-        ex = np.sign(sa) * np.abs(sa) ** 0.8
-        ey = np.sign(ca) * np.abs(ca) ** 0.7
-        yy = np.where(ey > 0, 0.03 + ey * (H - 0.03), 0.03 + ey * 0.03)
-        wid = hw[i] * cap[i] * (1 - 0.25 * np.clip(ey, 0, 1) * (t[i] < 0.5))
-        G[i] = np.stack([cx[i] + ex * wid, yy - 0.004, np.full(nt, zs[i])], 1)
+        H = 0.02 + (top[i] - 0.02) * (cap[i] ** (0.7 if t[i] > 0.5 else 0.5))
+        ex = np.sign(sa) * np.abs(sa) ** 0.85
+        ey = np.sign(ca) * np.abs(ca) ** np.where(ca > 0, 0.9, 0.6)
+        yy = np.where(ey > 0, 0.02 + ey * (H - 0.02), 0.02 + ey * 0.02)
+        wid = hw[i] * cap[i] * (1 - 0.25 * np.clip(ey, 0, 1) ** 1.5)
+        G[i] = np.stack([cx[i] + ex * wid, np.maximum(yy, 0.0), np.full(nt, zs[i])], 1)
     return G
 
 

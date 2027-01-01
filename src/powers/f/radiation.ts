@@ -129,12 +129,12 @@ function cone(k: Kit, from: Vec3, dir: Vec3, len: number, dmg: number, st?: [Sta
   k.impact(from.clone().addScaledVector(dir, len * 0.6), len * 0.4, 5, dir);
   return hits;
 }
-const sprinting = (k: Kit) => k.ctx.input.down('sprint') && (k.p.wishDir().lengthSq() > 0.01 || Math.hypot(k.p.velocity.x, k.p.velocity.z) > 6);
+const sprinting = (k: Kit) => k.sprinting;
 
 // ---------- actives
 function boltHit(k: Kit, p: Vec3, e: Entity | null, n: number, dir: Vec3) {
   const g = k.ground(p), id = 'radiation.neutrinoBolt';
-  radHit(k.fx, p, k.L(0.7, 1.8), GAMMA, g.y);
+  radHit(k.fx, p, k.L(0.9, 1.8), GAMMA, g.y); k.fx.flash(p, GAMMA.main, k.L(1.5, 3), 0.25, 3);
   k.fx.sound('impact.light', p, 0.5, 1.4);
   if (e) k.hit(e, 11, { id, tags: ['projectile'], status: ['irradiated', 4, 2.5], kb: 1.5 });
   if (k.m > 0.4) k.aoe(p, k.L(1.5, 3.5), 4, { destr: 0, tags: ['proc'] });
@@ -164,9 +164,9 @@ function stopBeam(k: Kit) {
 }
 
 function detonate(k: Kit, g: Vec3, r: number, dmg: number) {
-  mushroom(k.fx, g, r * 0.5, GAMMA, k.L(7, 12));
+  mushroom(k.fx, g, r * 0.6, GAMMA, k.L(8, 12));
   const s = k.fx.sfx;
-  s?.flash(0xf4f8ec, 0.8, 0.8); s?.hitStop(0.12); s?.slowMo(0.4, 0.6); s?.chromatic(0.6, 1.2); s?.shockwave(g, 1, 1.2, r * 2); s?.tint(0x8a9a70, 0.25, 3);
+  s?.flash(0xf4f8ec, 0.8, 0.5); s?.hitStop(0.1); s?.slowMo(0.5, 0.4); s?.chromatic(0.6, 1.2); s?.shockwave(g, 1, 1.2, r * 2); s?.tint(0x8a9a70, 0.25, 3);
   k.fx.shake(1, 2); k.ctx.cam.fovKick(8, 1);
   k.ctx.city?.alarm(g, r * 4);
   k.fire('preNuke', g, r);
@@ -191,7 +191,8 @@ const abilities = [
       const dir = a.point.clone().sub(from).normalize();
       k.fx.flash(from, GAMMA.hot, k.L(0.5, 1.2), 0.12, 2);
       k.fx.sound('whoosh', from, 0.4, 1.6);
-      k.projectile(from, a.point, 75, orb(k.fx, from, k.L(0.18, 0.45)), (p, e) => boltHit(k, p, e, n, dir), { homing: a.entity });
+      stream(k.fx, from, a.point, GAMMA, 0.2, 0.2);
+      k.projectile(from, a.point, 60, orb(k.fx, from, k.L(0.28, 0.55)), (p, e) => boltHit(k, p, e, n, dir), { homing: a.entity });
     } }),
   ab({ id: 'irradiate', name: 'Irradiate', icon: TREFOIL, cd: 8, cost: 15, range: 50, slot: 'slot1', anim: 'castForward',
     desc: 'Flood the target area with radiation. Enemies there are damaged, and the ground stays contaminated for several seconds. Contaminated water spreads further, and metal in the area becomes radioactive.',
@@ -299,7 +300,8 @@ const fallout: Tal[] = [
         dropHot(k, h);
         blast(k, p.clone(), 5 + h.prop.radius * 1.5, 20 + Math.min(25, h.prop.mass / 80), { destr: 10, status: ['burn', 4, 4] });
         k.ctx.destruction.debris(p, 'metal', 12, 12);
-        h.prop.damage(k.info(200));
+        // Fixed fixtures vent their heat and stay standing; loose metal is destroyed.
+        if (!h.prop.anchored) h.prop.damage(k.info(200));
       }
     });
   }),
@@ -421,7 +423,7 @@ const emission: Tal[] = [
         const R2 = r * 1.6;
         mushroom(k.fx, g, R2 * 0.42, GAMMA, 12);
         distort(k.fx, up(g, 5), R2 * 2.5, 1, 1.6);
-        k.fx.sfx?.flash(0xffffff, 0.9, 1); k.fx.sfx?.hitStop(0.1); k.fx.shake(1, 2.5);
+        k.fx.sfx?.flash(0xffffff, 0.9, 0.6); k.fx.sfx?.hitStop(0.1); k.fx.shake(1, 2.5);
         k.aoe(up(g, 2), R2, 120, { kb: 30, up: 15, destr: 100, falloff: 0.5, tags: ['proc', 'ultimate'], status: ['irradiated', 12, 8] });
         for (let i = 0; i < 5; i++) { const a = i * 1.2566; zone(k, V(g.x + Math.cos(a) * r, g.y, g.z + Math.sin(a) * r), 10, 15); }
       });
@@ -516,7 +518,7 @@ const reactor: Tal[] = [
   T(1, 'leap', 'Thermal Thrust', 'Press jump again in midair to vent a blast of heat downward. It propels you into a second jump and burns enemies below.', 'fists', (k) => {
     k.p.locomotion.airJumps += 1;
     let air = false;
-    k.move('leap', 'jump', () => { air = !k.p.onGround; }, 'before');
+    k.move('leap', 'jump', (e) => { air = e.step > 0 || !k.p.onGround; }, 'before');
     k.move('leap', 'jump', () => {
       if (!air) return; k.log('leap');
       const g = k.ground(k.pos);
@@ -552,7 +554,7 @@ const reactor: Tal[] = [
     k.move('hotHands', 'throw', (e) => {
       const boom = (p: Vec3) => { blast(k, p, 6, 22, { destr: 10 }); zone(k, p, 4, 6); };
       if (e.prop) { k.log('hotHands'); k.trackProp(e.prop, boom); }
-      else if (e.targets[0]) { const t = e.targets[0]; k.log('hotHands'); k.after(0.7, () => boom(k.chest(t))); }
+      else if (e.targets[0]) { k.log('hotHands'); k.trackThrown(e.targets[0], boom); }
     });
   }),
   T(3, 'drop', 'Downpour', 'Attacking in midair fires a burst of radiation at the ground below and ahead of you. It explodes there and leaves contaminated ground.', 'discharge', (k) =>
@@ -580,7 +582,7 @@ const reactor: Tal[] = [
     let venting = false;
     k.run((dt) => {
       const v = k.p.velocity;
-      if (k.p.onGround || k.p.flying) { venting = false; return; }
+      if (k.p.onGround || k.p.flying || k.driven) { venting = false; return; }
       if (!venting && v.y < -14) { venting = true; k.log('crater'); }
       if (!venting) return;
       if (v.y < -8) v.y = Math.min(-8, v.y + 90 * dt);

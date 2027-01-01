@@ -12,6 +12,8 @@ import { Streamer } from './stream';
 import { Geo } from './mesh';
 import { GLASS_TINTS, setShops } from './buildings';
 
+const SPANS = new Set(['bay-bridge', 'golden-gate-bridge']);
+const STARTER = 'rincon-waterfront';
 const WHITE = new THREE.Color(1, 1, 1);
 const KINDS: RoadPath['kind'][] = ['highway', 'major', 'street', 'path', 'cablecar', 'rail', 'street', 'path', 'path'];
 
@@ -24,9 +26,11 @@ export class World implements WorldSystem, GameModule {
   buildings!: BuildingAccess;
   /** Extra: opening view direction (yaw 0 faces north). */
   startYaw: number;
+  /** Extra: opening sun bearing. Runs along the SoMa grid and side-lights the skyline seen from the start. */
+  sunBearing = 216;
   /** Extra: landmark footprints kept clear; the engine appends more. */
   exclusions: { id: string; x: number; z: number; radius: number }[];
-  /** Extra: suggested site of the origin accident, on the waterfront north of the Ferry Building. */
+  /** Extra: suggested site of the origin accident, in open water off the promenade. */
   originSite: Vec3;
   /** Extra: attribution for every data source. */
   credits: { name: string; license: string; url: string }[];
@@ -47,9 +51,12 @@ export class World implements WorldSystem, GameModule {
     this.districts = m.districts.map((d) => ({ id: d.id, name: d.name, center: at(d.x, d.z), radius: d.r, minLevel: d.min, maxLevel: d.max }));
     this.landmarks = m.places.map((p) => ({ id: p.id, name: p.name, position: at(p.x, p.z), radius: p.r }));
     this.startPoint = at(m.start[0], m.start[2]);
-    this.startYaw = Math.atan2(-(700 - m.start[0]), -(-450 - m.start[2]));
+    this.startYaw = Math.atan2(-(1000 - m.start[0]), -(-560 - m.start[2]));
     this.exclusions = m.exclusions.map((e) => ({ id: e.id, x: e.x, z: e.z, radius: e.r }));
     this.originSite = at(m.origin_site[0], m.origin_site[2]);
+    // The baked districts put the start on Rincon Hill (level 4+), so carve out level 1 shoreline around it.
+    const home = this.districtAt(this.startPoint.x, this.startPoint.z);
+    if (home && home.minLevel > 1) this.districts.push({ id: STARTER, name: 'Rincon Waterfront', center: at((this.startPoint.x + this.originSite.x) / 2, (this.startPoint.z + this.originSite.z) / 2), radius: 380, minLevel: 1, maxLevel: 8 });
     this.credits = Object.values(m.sources).filter((s) => s.license).map((s) => ({ name: s.name, license: s.license, url: s.url }));
     this.terrain = new TerrainView(data, this.gfx);
     this.root.name = 'world';
@@ -58,7 +65,7 @@ export class World implements WorldSystem, GameModule {
 
   async init(progress: (f: number, l: string) => void) {
     progress(0.65, 'Loading materials');
-    await Promise.all([this.gfx.load(), this.terrain.init(), createWater(this.data, this.gfx).then((w) => (this.water = w))]);
+    await Promise.all([this.gfx.load(), this.terrain.init(), createWater(this.data, this.gfx, this.terrain.craters, this.terrain.craterN).then((w) => (this.water = w))]);
     setShops(await (await fetch(assetUrl('tex/shops.json'))).json());
     this.cityMat = cityMaterial(this.gfx, GLASS_TINTS);
     this.roadMat = roadMaterial(this.gfx, this.terrain.craters, this.terrain.craterN);
@@ -70,7 +77,8 @@ export class World implements WorldSystem, GameModule {
     this.ctx.scene.add(this.root);
     progress(0.85, 'Building the Embarcadero');
     await new Promise((r) => setTimeout(r, 0));
-    this.settle(this.startPoint);
+    // build the start area now; the rest streams in
+    this.terrain.update(this.startPoint, 0); this.stream.update(this.startPoint, Infinity, 700); this.water.update(this.startPoint);
     progress(1, 'San Francisco ready');
   }
 
@@ -92,11 +100,22 @@ export class World implements WorldSystem, GameModule {
     if (!this.ctx.render?.uniforms?.time) u.uTime.value += dt;
     const night = u.uNight.value as number;
     const fog = u.uFogCol.value as THREE.Color;
-    const sc = this.ctx.render?.uniforms?.sunColor?.value;
-    const sun = u.uSunCol.value as THREE.Color;
+    const ru = this.ctx.render?.uniforms as any;
+    const sc: THREE.Color | undefined = ru?.sunColor?.value;
+    const sun = u.uSunCol.value as THREE.Color, amb = u.uAmb.value as THREE.Color;
     if (sc) { const m = Math.max(sc.r, sc.g, sc.b, 1e-3); sun.setRGB(sc.r / m, sc.g / m, sc.b / m); }
-    const fl = Math.max(0.02, fog.r * 0.3 + fog.g * 0.6 + fog.b * 0.1);
-    (u.uAmb.value as THREE.Color).setRGB(fog.r / fl, fog.g / fl, fog.b / fl).lerp(WHITE, 0.5).multiplyScalar(0.9 * (1 - night) + 0.05 * night);
+    if (ru?.skyFill && ru.interiorGlow) {
+      const s: THREE.Color = ru.skyFill.value, gr: THREE.Color = ru.groundFill.value;
+      amb.setRGB(s.r * 0.55 + gr.r * 0.35, s.g * 0.55 + gr.g * 0.35, s.b * 0.55 + gr.b * 0.35).multiplyScalar(1 - night * 0.9);
+      u.uGlow.value = ru.interiorGlow.value;
+      sun.multiplyScalar(Math.min(1, (sc ? Math.max(sc.r, sc.g, sc.b) : 5) / 4));
+      (this.ctx.render as any).groundLevel = Math.max(0, this.col.ground(this.camPos.x, this.camPos.z));
+    } else {
+      const fl = Math.max(0.02, fog.r * 0.3 + fog.g * 0.6 + fog.b * 0.1);
+      amb.setRGB(fog.r / fl, fog.g / fl, fog.b / fl).lerp(WHITE, 0.5).multiplyScalar(0.8 * (1 - night) + 0.05 * night);
+      u.uGlow.value = 0.4 + night * 1.1;
+    }
+    u.uExt.value = this.cityMat.customProgramCacheKey() !== 'sfw-city' ? 1 : 0;
     const cam = this.ctx.camera; cam.getWorldPosition(this.camPos);
     this.terrain.update(this.camPos, 2);
     this.stream.update(this.camPos);
@@ -122,7 +141,14 @@ export class World implements WorldSystem, GameModule {
     const b = this.bounds;
     if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return null;
     let best: District | null = null, bd = Infinity;
-    for (const d of this.districts) { const q = Math.hypot(d.center.x - x, d.center.z - z) / d.radius; if (q < bd) { bd = q; best = d; } }
+    for (const d of this.districts) {
+      let q = Math.hypot(d.center.x - x, d.center.z - z) / d.radius;
+      if (d.id === STARTER && q < 1) return d;
+      if (q >= bd) continue;
+      // bridge spans claim only the water beneath them
+      if (SPANS.has(d.id) && !this.isWater(x, z)) q += 2;
+      if (q < bd) { bd = q; best = d; }
+    }
     return bd > 3 && this.isWater(x, z) ? null : best;
   }
 

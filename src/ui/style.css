@@ -530,3 +530,25 @@ position:fixed;inset:0;overflow:hidden;color:var(--fg);font-family:'GT Sans','Ba
 .journal .j-o+h4{margin-top:2.5em}.j-log{padding:.8em 0;border-bottom:1px solid var(--line)}.j-log.done b{color:var(--mut)}.j-log p{color:var(--dim);font-size:.9em}
 .node.match .n-name{color:#fff}
 .edges path.far:not(.on):not(.trace){stroke-opacity:.7}
+
+/* credits */
+.credits{color-scheme:dark;scrollbar-color:rgba(255,255,255,.2) transparent;display:flex;gap:3em;padding:2em 3em 0}
+.credits .c-nav{width:16em;flex:none;display:flex;flex-direction:column;overflow:auto;padding-bottom:2em;scrollbar-width:thin}
+.gt .credits .c-nav button{padding:.5em 1em;font:500 1.15em var(--disp);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);border-left:2px solid transparent}
+.gt .credits .c-nav button:hover{color:var(--fg)}
+.gt .credits .c-nav button.on{color:#fff;border-left-color:#fff;background:linear-gradient(90deg,rgba(255,255,255,.07),transparent)}
+.credits article{flex:1;max-width:62em;overflow:auto;padding:0 2em 4em 0;color:var(--mut);line-height:1.55;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;scrollbar-width:thin}
+.credits h2{font:400 2.6em/1.1 var(--disp);letter-spacing:.06em;text-transform:uppercase;color:var(--fg);margin-bottom:.6em}
+.gt .credits h4{color:var(--acc);margin:2.4em 0 1em}
+.credits p,.credits ul,.credits table,.credits details{margin-bottom:1em}
+.gt .credits ul{list-style:disc;padding-left:1.3em}.credits li{margin-bottom:.45em}
+.credits b{color:var(--fg);font-weight:600}
+.credits a{color:var(--acc);text-decoration:none;border-bottom:1px solid rgba(226,181,107,.35)}.credits a:hover{color:#fff}
+.credits code{font-size:.88em;color:var(--fg);background:rgba(255,255,255,.07);padding:.05em .35em}
+.credits table{border-collapse:collapse;width:100%;font-size:.92em}
+.credits th,.credits td{text-align:left;vertical-align:top;padding:.5em .8em .5em 0;border-bottom:1px solid var(--line)}
+.credits th{color:var(--fg);font-weight:600}
+.credits summary{cursor:pointer;color:var(--fg)}
+.credits pre{white-space:pre-wrap;font-size:.8em;margin:.8em 0 0;padding:1em;background:rgba(255,255,255,.04)}
+.gt[data-phase=intro] .skip{bottom:9em}
+.gt[data-phase=intro] .loc{display:none}

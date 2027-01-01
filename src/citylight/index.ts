@@ -40,7 +40,7 @@ export interface CityLightModule extends GameModule {
 }
 
 // Warmer than slop-newyork's 0.36/0.32/0.28 so that bounce reads against the cool sky fill.
-const ALBEDO = new THREE.Color(0.46, 0.32, 0.2);
+const ALBEDO = new THREE.Color(0.44, 0.33, 0.23);
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 function inert(reason: string): CityLightModule {
@@ -74,6 +74,7 @@ class CityLight implements CityLightModule {
   private far: HeightLevel;
   private atlas: Uint16Array;
   private tex: THREE.DataTexture;
+  private map = { value: null as THREE.Texture | null };
   private runner: PassRunner;
   private volume: LightVolume;
   private patcher: MaterialPatcher;
@@ -103,6 +104,8 @@ class CityLight implements CityLightModule {
   private sun = new THREE.Vector3(0, 1, 0);
   private sweptSun = new THREE.Vector3();
   private light = new THREE.Color();
+  private bounceCol = new THREE.Color();
+  private grey = new THREE.Color();
   private eye = new THREE.Vector3();
   private tmp = new THREE.Vector3();
   private tmp2 = new THREE.Vector3();
@@ -131,21 +134,28 @@ class CityLight implements CityLightModule {
     this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter;
     this.tex.generateMipmaps = false;
     this.tex.needsUpdate = true;
-    this.uniforms.clMap.value = this.tex;
+    this.map.value = this.tex;
     this.runner = new PassRunner(this.renderer);
-    this.volume = new LightVolume(this.renderer, this.runner, this.uniforms, this.s);
+    this.volume = new LightVolume(this.renderer, this.runner, this.uniforms, this.s, this.map);
     this.patcher = new MaterialPatcher(this.renderer, this.scene, this.uniforms, this.s);
     this.patcher.onLight = (l: any) => { if (l.isDirectionalLight || l.isSunLight) this.lights.add(l); };
     try {
       this.selfTest();
+      if (ctx.params?.get?.('citylightVertex') === '1') this.patcher.forceVertex = true;
       if (this.s.shaftSteps > 0) {
-        this.shafts = new SunShafts(this.renderer, this.runner, this.uniforms, this.s, ctx.camera, this.scene, ctx.render);
+        this.shafts = new SunShafts(this.renderer, this.runner, this.uniforms, this.s, ctx.camera, this.scene, this.map, ctx.render);
         this.shafts.onError = (e) => console.warn('[citylight] sun shafts disabled:', e);
       }
       const preset = (ctx.render as any).cityLight;
       if (preset && typeof preset === 'object') this.configure(preset);
       this.listen();
       this.renderer.domElement?.addEventListener?.('webglcontextrestored', this.onRestored);
+      // Do the coarse first pass behind the loading screen.
+      this.readEye();
+      this.readSun(this.findLight());
+      this.schedule();
+      const end = performance.now() + 400;
+      while (!this.hasNear && this.job && performance.now() < end) this.work(20);
     } catch (e) {
       this.dispose();
       throw e;
@@ -154,9 +164,10 @@ class CityLight implements CityLightModule {
 
   private onRestored = () => {
     this.volume.dispose();
-    this.volume = new LightVolume(this.renderer, this.runner, this.uniforms, this.s);
+    this.volume = new LightVolume(this.renderer, this.runner, this.uniforms, this.s, this.map);
     this.volFade = 0;
     this.tex.needsUpdate = true;
+    if (this.hasNear) this.volume.uploadMap();
   };
 
   /** Compiles one patched material up front so an incompatible three build disables the module cleanly. */
@@ -209,7 +220,7 @@ class CityLight implements CityLightModule {
     sub('world:impact', (e) => {
       if (!(e.power >= 10)) return;
       const r = Math.max(20, (e.radius || 10) * 1.5);
-      if (!this.lastImpact || this.clock - this.lastImpact.at > 0.5) this.learn(e.point, Math.min(150, r + 20));
+      if (!this.direct(0) && (!this.lastImpact || this.clock - this.lastImpact.at > 0.5)) this.learn(e.point, Math.min(150, r + 20));
       this.lastImpact = { x: e.point.x, z: e.point.z, r, at: this.clock };
       if (e.power >= 30) this.invalidate(e.point, r);
     });
@@ -234,6 +245,15 @@ class CityLight implements CityLightModule {
     return f;
   }
 
+  /** The world's ids index its building table; read the box directly when that layout is present. */
+  private direct(id: number) {
+    const b = (this.ctx.world as any).data?.b;
+    if (!b?.box || !Number.isInteger(id) || id < 0 || id >= b.count || b.box.length < b.count * 4) return null;
+    const o = id * 4, x0 = b.box[o], z0 = b.box[o + 1], x1 = b.box[o + 2], z1 = b.box[o + 3];
+    if (!(x1 >= x0 && z1 >= z0)) return null;
+    return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.max(x1 - x0, z1 - z0) / 2, h: Number(b.h?.[id]) || 0 };
+  }
+
   private learn(p: { x: number; y?: number; z: number }, r: number) {
     const acc = this.ctx.world.buildings;
     if (!acc) return;
@@ -250,9 +270,10 @@ class CityLight implements CityLightModule {
     if (!f) {
       try { f = this.remember(e.building ?? acc?.get?.(e.id) ?? acc?.byId?.(e.id)); } catch { /* optional */ }
     }
+    f ??= this.direct(e.id);
     const hint = e.point ?? e.position ?? (this.lastImpact && this.clock - this.lastImpact.at < 15 ? this.lastImpact : null);
-    if (!f && hint) { this.learn(hint, 150); f = this.footprints.get(e.id) ?? null; }
-    if (!f && this.clock - this.wideLearn > 10) { this.wideLearn = this.clock; this.learn(this.eye, 900); f = this.footprints.get(e.id) ?? null; }
+    if (!f && hint) { this.learn(hint, 100); f = this.footprints.get(e.id) ?? null; }
+    if (!f && this.clock - this.wideLearn > 10) { this.wideLearn = this.clock; this.learn(this.eye, 300); f = this.footprints.get(e.id) ?? null; }
     if (f) this.invalidate(f, (f.r + 12 + Math.min(80, f.h * 0.4)) * spread);
     else if (hint) this.invalidate(hint, Math.max(80, hint.r ?? 0));
     else this.invalidate(this.eye, 600);
@@ -311,6 +332,7 @@ class CityLight implements CityLightModule {
   private commit(level: HeightLevel, slot: number) {
     (slot ? this.uniforms.clFar : this.uniforms.clNear).value.set(level.minX, level.minZ, 1 / level.extent, level.cell);
     this.tex.needsUpdate = true;
+    this.volume.uploadMap();
     this.version++;
   }
 
@@ -552,7 +574,7 @@ class CityLight implements CityLightModule {
     if (immediate) {
       for (let i = 0; i < 6 && this.job; i++) { this.work(Infinity); this.schedule(); }
     } else {
-      this.work(this.hasNear && this.jobKind !== 'initial' ? this.s.budgetMs : this.s.budgetMs * 1.5);
+      this.work(this.jobKind === 'initial' || this.jobKind === 'move' ? this.s.budgetMs * 1.5 : this.s.budgetMs);
       this.probe(dt);
     }
     if (!this.hasNear) return;
@@ -567,12 +589,19 @@ class CityLight implements CityLightModule {
     const clear = 1 - 0.8 * Math.min(1, overcast);
     const u = this.uniforms;
     u.clSun.value.set(this.sun.x, this.sun.y, this.sun.z, up * Math.min(1, c.shadows));
-    const r = c.shadowReach >= 0 ? c.shadowReach : Number.isFinite(reach) ? reach : -1;
+    // When the world casts no shadow-map shadows (its low preset), height-map shadows cover every distance.
+    const r = c.shadowReach >= 0 ? c.shadowReach : (this.ctx.world as any).gfx?.q?.shadows === false || (this.patcher.casters === 0 && this.patcher.count > 0) ? 0 : Number.isFinite(reach) ? reach : -1;
     u.clParams.value.set(r, Math.min(1, c.nearFill), Math.min(1, c.skyVisibility) * (1 - 0.6 * night), this.fade);
     u.clVol.value.set(this.volume.center.x, this.volume.center.y, 1 / this.volume.extent, this.volFade);
-    u.clTint.value.w = 0.8 * (1 - night) * (1 - 0.5 * Math.min(1, overcast));
+    u.clTint.value.w = 0.9 * (1 - night) * (1 - 0.5 * Math.min(1, overcast));
     const b = c.bounce * up * (1 - 0.8 * night);
-    u.clBounce.value.set(this.light.r * ALBEDO.r * b, this.light.g * ALBEDO.g * b, this.light.b * ALBEDO.b * b, 0.08 + 0.25 * Math.max(0, this.sun.y));
+    // Keep the bounce in proportion to the ambient fill, and temper a very orange sun.
+    const lum = this.light.r * 0.2126 + this.light.g * 0.7152 + this.light.b * 0.0722;
+    const fill = U.skyFill?.value;
+    const amb = fill?.isColor ? fill.r * 0.2126 + fill.g * 0.7152 + fill.b * 0.0722 : 0;
+    const k = b * (amb > 0.01 && lum > 0.01 ? Math.min(1.6, Math.max(0.6, (amb * 4.5) / lum)) * smooth(0, 1.5, lum) : 1);
+    const t = this.bounceCol.copy(this.light).lerp(this.grey.setRGB(lum, lum, lum), 0.35).multiply(ALBEDO).multiplyScalar(k);
+    u.clBounce.value.set(t.r, t.g, t.b, 0.08 + 0.25 * Math.max(0, this.sun.y));
 
     if (this.shafts) {
       const low = 1 - smooth(0.1, 0.8, this.sun.y);
@@ -582,14 +611,21 @@ class CityLight implements CityLightModule {
         // The engine's atmosphere adds no sunlight of its own, so use the full original terms.
         this.shafts.density = c.haze ?? Math.min(given, 0.003);
         const fd = Number(R.lighting?.fogDensity);
-        this.shafts.fogDensity = (Number.isFinite(fd) ? fd : 0.00024) * 0.5;
-        this.shafts.shoulder = 3;
+        this.shafts.fogDensity = (Number.isFinite(fd) ? fd : 0.00024) * 0.3;
+        this.shafts.shoulder = 2.5;
       } else {
         this.shafts.density = c.haze ?? (0.0003 + 0.0009 * low) * (1 + 1.5 * heavy);
         const sf: any = this.scene.fog;
         this.shafts.fogDensity = sf?.isFogExp2 && sf.density > 0 ? Math.min(0.00008, sf.density * 0.3) : 0.00006;
       }
-      this.shafts.color.copy(this.light).multiplyScalar(0.5 * c.shafts * up * clear * (1 - night) * (1 - 0.6 * heavy) * this.fade);
+      const amt = c.shafts * up * clear * (1 - night) * (1 - 0.6 * heavy) * this.fade;
+      // Full strength through the default late-afternoon sun (22 degrees), gone by late morning.
+      this.shafts.contrast = 1 - smooth(0.4, 0.7, this.sun.y);
+      this.shafts.sweptSun.copy(this.sweptSun);
+      this.shafts.mapVersion = this.version;
+      this.shafts.shade = 0.3 * Math.min(1, amt);
+      // Temper a very orange sun so that beams read as light and not as a tint over the facades.
+      this.shafts.color.copy(this.light).lerp(this.grey.setRGB(lum, lum, lum), 0.25 * this.shafts.contrast).multiplyScalar(0.6 * amt);
       this.shafts.sync();
     }
   }
@@ -606,7 +642,7 @@ class CityLight implements CityLightModule {
       this.begin();
       this.readEye();
       if ((this.entityClock -= real) <= 0) { this.entityClock = 2; this.collectEntities(); }
-      if ((this.rememberClock -= real) <= 0) { this.rememberClock = 5; this.learn(this.eye, 250); }
+      if ((this.rememberClock -= real) <= 0) { this.rememberClock = 10; if (!(this.ctx.world as any).data?.b?.box) this.learn(this.eye, 120); }
       this.patcher.update(real);
       this.apply(real);
     } catch (e) {
@@ -634,7 +670,7 @@ class CityLight implements CityLightModule {
 
   stats() {
     return {
-      active: !this.dead, reason: this.reason, job: this.jobKind, materials: this.patcher.count, failedMaterials: this.patcher.failures,
+      active: !this.dead, reason: this.reason, job: this.jobKind, materials: this.patcher.count, failedMaterials: this.patcher.failures, perVertex: this.patcher.perVertex,
       samples: this.sampler.samples, nearReady: this.hasNear, farReady: this.hasFar, volumeReady: this.volume.ready,
       shafts: this.shafts?.mode ?? 'off', mapSize: this.s.mapSize, nearCell: this.near.cell, farCell: this.far.cell,
       sun: this.sun.toArray(),

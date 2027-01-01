@@ -25,3 +25,5 @@ No extra dependencies. No required contract changes.
 ## Known gaps
 - Balance was only checked against stub monsters.
 - Performance was only observed under software GL.
+- Verified on `cursor/engine-826b` + `cursor/game-systems-ui-c440`: both trees learn fully and every active, basic melee, dodge, grab and both previews run without errors. Synergies were only run in the harness.
+- `PowerDef.perk` is left unset because both powers have a `baseAbility`; the free melee perk is described in each power's description.

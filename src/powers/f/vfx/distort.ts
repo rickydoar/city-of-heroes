@@ -23,17 +23,18 @@ export class Distortion {
     this.u = { ...uniforms, uFrame: { value: null }, uRes: { value: this.size } };
     const m = new THREE.ShaderMaterial({
       uniforms: this.u, transparent: true, depthWrite: false, depthTest: false,
-      vertexShader: /* glsl */`attribute vec4 aA; attribute vec4 aB; varying vec2 vUv; varying vec4 vB; varying float vS;
-      void main(){ vUv=position.xy; vB=aB; vec4 mv=viewMatrix*vec4(aA.xyz,1.0); vS = aA.w/max(-mv.z,0.5); mv.xy+=position.xy*aA.w; gl_Position=projectionMatrix*mv; }`,
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+      vertexShader: /* glsl */`attribute vec4 aA; attribute vec4 aB; varying vec2 vUv; varying vec4 vB; varying float vS; varying float vZ; varying float vR;
+      void main(){ vUv=position.xy; vB=aB; vec4 mv=viewMatrix*vec4(aA.xyz,1.0); vS = aA.w/max(-mv.z,0.5); vZ=-mv.z; vR=aA.w; mv.xy+=position.xy*aA.w; gl_Position=projectionMatrix*mv; }`,
       fragmentShader: /* glsl */`${NOISE}
-      uniform sampler2D uFrame; uniform vec2 uRes; varying vec2 vUv; varying vec4 vB; varying float vS;
+      uniform sampler2D uFrame; uniform vec2 uRes; varying vec2 vUv; varying vec4 vB; varying float vS; varying float vZ; varying float vR;
       void main(){
         float r=length(vUv); if(r>1.0) discard;
         vec2 dir = vUv/max(r,1e-3); float t=vB.x, s=vB.y; vec2 off; float mask;
         vec4 n = nz(vUv*0.5+vB.w+vec2(0.0,-uTime*0.6));
         if (vB.z < 0.5) {
           float R = 0.1+0.85*(1.0-pow(1.0-t,2.5));
-          float d = (r-R+(n.r-0.5)*0.12)/0.09;
+          float d = (r-R+(n.r-0.5)*0.12)/0.12;
           float w = exp(-d*d)*(1.0-t);
           off = dir*w*(-d*0.8+0.6) + (n.ga-0.5)*w;
           mask = w;
@@ -42,10 +43,13 @@ export class Distortion {
           mask = (1.0-r*r)*sin(t*3.14159);
           off = ((n.ra+n2.ar)-1.0)*mask*1.5;
         }
-        float k = s*0.018*clamp(vS,0.2,1.0);
+        float k = s*0.04*clamp(vS,0.3,1.0);
         vec2 uv = gl_FragCoord.xy/uRes; vec2 o = off*k*vec2(uRes.y/uRes.x,1.0);
         vec3 c = vec3(texture2D(uFrame,uv-o).r, texture2D(uFrame,uv-o*1.08).g, texture2D(uFrame,uv-o*1.16).b);
-        gl_FragColor = vec4(c, smoothstep(0.0,0.15,mask));
+        if (vB.z < 0.5) c *= 1.0 + 0.25*mask*clamp(s,0.0,2.0);
+        // Don't smear geometry that stands in front of the wave.
+        float behind = 1.0; if (uDepthP.w>0.0) behind = clamp((linZ(texture2D(uDepth, uv).r) - (vZ - vR*1.2))/max(vR*0.5,0.5), 0.0, 1.0);
+        gl_FragColor = vec4(c, smoothstep(0.0,0.15,mask)*behind);
       }`,
     });
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; this.mesh.visible = false;

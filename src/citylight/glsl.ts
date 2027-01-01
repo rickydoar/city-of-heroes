@@ -6,8 +6,8 @@ export const VOLUME_TOP = 400;
 /** Uniforms shared by every patched material and by the module's own passes. */
 export function createUniforms() {
   return {
-    clMap: { value: null as THREE.Texture | null },
-    clVolume: { value: null as THREE.Texture | null },
+    /** Single atlas: near and far height maps side by side, light volume above them. One sampler in materials. */
+    clAtlas: { value: null as THREE.Texture | null },
     /** xy = min corner, z = 1 / extent, w = metres per texel */
     clNear: { value: new THREE.Vector4(0, 0, 1, 4) },
     clFar: { value: new THREE.Vector4(0, 0, 1, 16) },
@@ -20,44 +20,54 @@ export function createUniforms() {
     /** rgb = bounced sunlight (light colour * intensity * city albedo), a = far bounce amount */
     clBounce: { value: new THREE.Vector4(0, 0, 0, 0) },
     /** rgb = cool sky-fill tint (luminance ~1), a = strength */
-    clTint: { value: new THREE.Vector4(0.7, 1.0, 1.6, 0) },
+    clTint: { value: new THREE.Vector4(0.72, 1.01, 1.5, 0) },
   };
 }
 export type CityLightUniforms = ReturnType<typeof createUniforms>;
 
-export const MAP_GLSL = /* glsl */ `
-uniform highp sampler2D clMap;
+/** Height-map lookup. `yScale` maps the map's rows into the bound texture. */
+export function mapGlsl(sampler: string, yScale = 1) {
+  return /* glsl */ `
+uniform highp sampler2D ${sampler};
 uniform vec4 clNear;
 uniform vec4 clFar;
 uniform vec4 clSun;
 vec2 clMapUv(vec2 xz, out float cell) {
   vec2 n = (xz - clNear.xy) * clNear.z;
   vec2 e = min(n, 1.0 - n);
-  if (min(e.x, e.y) > 0.01) { cell = clNear.w; return vec2(n.x * 0.5, n.y); }
+  if (min(e.x, e.y) > 0.01) { cell = clNear.w; return vec2(n.x * 0.5, n.y * ${yScale.toFixed(8)}); }
   vec2 f = clamp((xz - clFar.xy) * clFar.z, 0.002, 0.998);
   cell = clFar.w;
-  return vec2(0.5 + f.x * 0.5, f.y);
+  return vec2(0.5 + f.x * 0.5, f.y * ${yScale.toFixed(8)});
 }
-vec4 clMapAt(vec2 xz) { float c; vec2 uv = clMapUv(xz, c); return textureLod(clMap, uv, 0.0); }
+vec4 clMapAt(vec2 xz) { float c; vec2 uv = clMapUv(xz, c); return textureLod(${sampler}, uv, 0.0); }
 float clCellAt(vec2 xz) { float c; clMapUv(xz, c); return c; }
 `;
+}
+/** For the module's own passes, which read the staging map. */
+export const MAP_GLSL = mapGlsl('clMap');
 
 export function volumeLayout(s: CityLightSettings) {
   const tiles = s.volLevels * 2;
-  const cols = 8;
+  const cols = Math.max(1, Math.min(tiles, Math.floor((s.mapSize * 2) / s.volSize)));
   const rows = Math.ceil(tiles / cols);
   return { cols, rows, width: cols * s.volSize, height: rows * s.volSize };
 }
+export function atlasLayout(s: CityLightSettings) {
+  const v = volumeLayout(s);
+  return { ...v, W: s.mapSize * 2, H: s.mapSize + v.height, mapScale: s.mapSize / (s.mapSize + v.height) };
+}
 
-export function volumeGlsl(s: CityLightSettings) {
-  const { cols, rows } = volumeLayout(s);
+export function atlasGlsl(s: CityLightSettings) {
+  const { cols, W, H, mapScale } = atlasLayout(s);
   const L = s.volLevels.toFixed(1), N = s.volSize.toFixed(1);
   return /* glsl */ `
-uniform highp sampler2D clVolume;
+${mapGlsl('clAtlas', mapScale)}
 uniform vec4 clVol;
 vec4 clTile(vec2 uv, float t) {
   vec2 tile = vec2(mod(t, ${cols}.0), floor(t / ${cols}.0));
-  return textureLod(clVolume, (tile + uv) / vec2(${cols}.0, ${rows}.0), 0.0);
+  vec2 px = (tile + clamp(uv, 0.5 / ${N}, 1.0 - 0.5 / ${N})) * ${N} + vec2(0.0, ${s.mapSize}.0);
+  return textureLod(clAtlas, px / vec2(${W}.0, ${H}.0), 0.0);
 }
 vec4 clVolumeAt(vec2 uv, float level, float half_) {
   float l0 = floor(level);

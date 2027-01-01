@@ -1,7 +1,6 @@
 """Small numpy mesh toolkit: subdivision, smoothing, rasterizing into UV space."""
 import numpy as np
 import scipy.sparse as sp
-import scipy.sparse.csgraph
 from numba import njit
 from scipy import ndimage
 from scipy.spatial import cKDTree
@@ -191,34 +190,6 @@ def preview(meshes, path, views=(0, 40, 90, 180), H=900, center=(0, 0.93, 0), sp
             _zbuf(sv, t.astype(np.int64), c * sh[:, None], img, zb)
         sheet[:, i * W:(i + 1) * W] = img
     Image.fromarray((np.clip(sheet, 0, 1) * 255).astype(np.uint8)).save(path)
-
-
-def repack(quv, uvs, margin=0.006):
-    """Shelf-pack UV islands into [0,1]^2 to reclaim unused space. Returns new uvs."""
-    n = len(uvs)
-    e = edges(quv)
-    g = sp.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (n, n))
-    _, lab = sp.csgraph.connected_components(g, directed=False)
-    isl = []
-    for l in np.unique(lab[quv.ravel()]):
-        i = np.where(lab == l)[0]; lo, hi = uvs[i].min(0), uvs[i].max(0)
-        isl.append((i, lo, hi - lo))
-    isl.sort(key=lambda t: -t[2][1])
-    def pack(sc):
-        x = y = rowh = 0; out = np.zeros_like(uvs)
-        for i, lo, sz in isl:
-            w, h = sz * sc + margin
-            if x + w > 1: x = 0; y += rowh; rowh = 0
-            if y + h > 1 or w > 1: return None
-            out[i] = (uvs[i] - lo) * sc + [x + margin / 2, y + margin / 2]
-            x += w; rowh = max(rowh, h)
-        return out
-    lo, hi = 0.5, 3.0
-    for _ in range(20):
-        mid = (lo + hi) / 2
-        if pack(mid) is None: hi = mid
-        else: lo = mid
-    return pack(lo), lo
 
 
 def normal_from_height(h, pos, mask, strength=1.0):

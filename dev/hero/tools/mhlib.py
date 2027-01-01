@@ -4,7 +4,6 @@ import numpy as np
 
 W = os.environ.get('HERO_SRC', '/tmp/src')
 MH = W + '/mh/makehuman/data'
-A = W + '/mha'
 MP = W + '/mpfb2/src/mpfb/data'
 
 
@@ -39,20 +38,6 @@ def gidx(name):
 
 def joint(v, name):
     return v[gidx(name)].mean(0)
-
-
-def load_proxy(path, v):
-    p = np.load(f'{A}/{path}.mhpxy'); m = np.load(f'{A}/{path}.npz')
-    ref = p['ref_vIdxs'].astype(int).reshape(-1, int(p['num_refverts'])); w = p['weights'].astype(float).reshape(ref.shape)
-    sc = np.ones(3)
-    if 'tmat_scale' in p.files:
-        s, si = p['tmat_scale'], p['tmat_scale_idx']
-        for i in range(3):
-            if not np.isnan(s[i]): sc[i] = abs(v[si[2 * i], i] - v[si[2 * i + 1], i]) / s[i]
-    off = p['offsets'] * sc if 'offsets' in p.files else 0
-    fit = lambda vv: (vv[ref] * w[..., None]).sum(1)
-    dele = p['deleteVerts'] if 'deleteVerts' in p.files else np.zeros(len(v), bool)
-    return dict(pos=fit(v) + off, fit=fit, ref=ref, w=w, faces=m['fvert'].astype(int), fuv=m['fuvs'].astype(int), uv=m['texco'].astype(float), dele=dele)
 
 
 def body_shape():

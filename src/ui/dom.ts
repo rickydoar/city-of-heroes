@@ -40,7 +40,7 @@ let defaults: Partial<Settings> = {};
 export const saveSettings = (s: Settings) => { const prev = store(SKEY) ?? {}; const out: any = { ...prev }; for (const k in s) if ((s as any)[k] !== (defaults as any)[k] || k in prev) out[k] = (s as any)[k]; store(SKEY, out); };
 export const isCustom = (k: keyof Settings) => k in (store(SKEY) ?? {});
 
-export type ScreenId = 'none' | 'pause' | 'talents' | 'loadout' | 'map' | 'bestiary' | 'settings' | 'journal';
+export type ScreenId = 'none' | 'pause' | 'talents' | 'loadout' | 'map' | 'bestiary' | 'settings' | 'journal' | 'credits';
 export interface UI {
   ctx: GameContext; game: Game; pw: Powers; root: HTMLElement; settings: Settings;
   open(s: ScreenId, arg?: any): void; close(): void; sfx(n: string): void; applySettings(): void;

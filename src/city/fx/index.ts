@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext, SurfaceKind, SoundHandle } from '@/contracts';
-import { Particles, P } from './particles';
+import { Particles, P, ANCHORS } from './particles';
 import { Debris, D } from './debris';
 import { getNoise } from '../atlas';
 import { R, U, clamp, sfx, loopSfx, type Budget } from '../util';
@@ -26,21 +26,23 @@ export interface Emitter {
   pos: THREE.Vector3; follow?: () => THREE.Vector3 | null;
   size: number; life: number; age: number; acc: number; acc2: number;
   light?: { position: THREE.Vector3; intensity: number; release(): void } | null;
-  sound?: SoundHandle | null; floor: number; height: number; power: number;
+  sound?: SoundHandle | null; floor: number; height: number; power: number; anchor: number;
 }
 
-const _v = new THREE.Vector3(), _c = new THREE.Color(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+const _v = new THREE.Vector3(), _c = new THREE.Color(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 
 export class Fx {
   smoke: Particles; big: Particles; glow: Particles; debris: Debris;
   emitters: Emitter[] = [];
   private decals: THREE.InstancedMesh; private decalI = 0; private decalA: THREE.InstancedBufferAttribute;
   private lights = 0;
+  private nextAnchor = 0;
   private timers: { t: number; fn: () => void }[] = [];
   /** Recent large bursts, to avoid doubling collapse effects. */
   recent: { x: number; z: number; t: number; amt: number }[] = [];
   private frameBudget = 0;
   k: number;
+  lift = 0;
 
   constructor(private ctx: GameContext, private root: THREE.Object3D, private B: Budget) {
     this.k = B.fx;
@@ -48,7 +50,7 @@ export class Fx {
     this.smoke = new Particles(root, B.particles, 6);
     this.glow = new Particles(root, Math.floor(B.particles * 0.8), 7);
     this.debris = new Debris(root, B.debris, B.shadows);
-    this.debris.onLand = (x, y, z, s) => { if (this.frameBudget < 6) { this.frameBudget++; this.puff(x, y, z, s * 1.5, SURF.concrete.dust!, 0.35); } };
+    this.debris.onLand = (x, y, z, s) => { if (this.frameBudget < 6) { this.frameBudget++; this.puff(x, y + s * 0.3, z, s * 1.5, SURF.concrete.dust!, 0.35, 0, 0.4, 0, 1.4); } };
     const g = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     this.decalA = new THREE.InstancedBufferAttribute(new Float32Array(B.decals * 3), 3);
     g.setAttribute('aD', this.decalA);
@@ -81,7 +83,10 @@ export class Fx {
 
   decal(x: number, y: number, z: number, r: number, wet = false) {
     const i = this.decalI; this.decalI = (i + 1) % this.B.decals;
-    _m.compose(_v.set(x, y + 0.04, z), _q.setFromAxisAngle(UP, R.range(0, 6.28)), _s.set(r, 1, r));
+    const W = this.ctx.world, d = r * 0.6;
+    const gx = clamp((W.floorHeight(x + d, z, y + 2) - W.floorHeight(x - d, z, y + 2)) / (2 * d) || 0, -0.4, 0.4), gz = clamp((W.floorHeight(x, z + d, y + 2) - W.floorHeight(x, z - d, y + 2)) / (2 * d) || 0, -0.4, 0.4);
+    _q.setFromUnitVectors(UP, _v.set(-gx, 1, -gz).normalize()).multiply(_q2.setFromAxisAngle(UP, R.range(0, 6.28)));
+    _m.compose(_v.set(x, y + 0.04 + this.lift, z), _q, _s.set(r, 1, r));
     this.decals.setMatrixAt(i, _m); this.decalA.setXYZ(i, R.next() * 10, U.uTime.value, wet ? 1 : 0);
     this.decals.count = Math.max(this.decals.count, i + 1);
     this.decals.instanceMatrix.needsUpdate = true; this.decalA.needsUpdate = true;
@@ -98,9 +103,9 @@ export class Fx {
 
   // ---------- primitives ----------
   dust(x: number, y: number, z: number, size: number, col: THREE.Color, a = 0.5, vx = 0, vy = 0.5, vz = 0, life = 2.5, sys = this.smoke) {
-    const o = sys.at(P.Dust, x, y, z, life * R.range(0.7, 1.3), size * 0.4, size * R.range(1, 1.5));
-    const v = R.range(0.85, 1.1);
-    o.r = col.r * v * 0.8; o.g = col.g * v * 0.8; o.b = col.b * v * 0.8; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 1.8; o.grav = -0.3;
+    const o = sys.at(P.Dust, x, y, z, life * R.range(0.75, 1.2), size * 0.5, size * R.range(1.1, 1.6));
+    const v = R.range(0.92, 1.08) * 0.7;
+    o.r = col.r * v; o.g = col.g * v; o.b = col.b * v; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 2.2; o.grav = 0.3;
     return o;
   }
   puff(...a: Parameters<Fx['dust']>) { const o = this.dust(...a); (a[10] ?? this.smoke).emit(); return o; }
@@ -157,7 +162,8 @@ export class Fx {
     if (amount >= 60) this.recent.push({ x: p.x, z: p.z, t: U.uTime.value, amt: amount });
     if (kind === 'water') { this.splash(p.x, p.y, p.z, clamp(mag * 1.5, 0.5, 12)); return; }
     const floor = this.floorAt(p.x, p.y, p.z);
-    const dx = dir?.x ?? 0, dy = dir?.y ?? 0, dz = dir?.z ?? 0;
+    const dl = dir ? Math.hypot(dir.x, dir.y, dir.z) : 0, dk = dl > 1 ? 1 / dl : dl > 0 ? 1 : 0;
+    const dx = dk ? dir!.x * dk : 0, dy = dk ? dir!.y * dk : 0, dz = dk ? dir!.z * dk : 0;
     const cnt = Math.min(this.n(Math.min(amount, 40) + Math.max(0, amount - 40) * 0.35) + 1, 260);
     const base = clamp(0.12 + mag * 0.16, 0.1, 2.2) * S.size;
     for (let i = 0; i < cnt; i++) {
@@ -171,42 +177,48 @@ export class Fx {
       this.debris.add(sh, p.x + R.sym(spread), p.y + R.sym(spread * 0.7), p.z + R.sym(spread), vx * sp, vy * sp + 1.5, vz * sp, sz, R.pick(S.col), floor, R.range(5, 10) + mag * 2);
     }
     if (S.dust) {
-      const nd = Math.min(this.n((2 + amount * 0.22) * S.dustAmt), 70);
+      // Dust stays near its source and clears quickly, sooner when released in midair.
+      const air = clamp((p.y - floor - 2) / 10, 0, 1);
+      // Small hits (a broken crate) get a brief wisp; from amount 40 up the full scale applies.
+      const full = clamp((amount - 8) / 32, 0, 1), ease = full * full * (3 - 2 * full);
+      const nd = Math.min(this.n((2 + ease + amount * 0.2) * S.dustAmt), 60);
       const sys = amount > 120 ? this.big : this.smoke;
-      const size = clamp(0.8 + mag * 1.5, 0.8, 22);
+      const size = clamp(0.8 + mag * 1.4, 0.8, 18) * (0.4 + 0.6 * ease);
+      const ds = Math.min(speed, 6 + mag * 5) * (0.6 + 0.4 * ease), life = Math.min(1.8 + mag * 0.9, 7) * (0.45 + 0.55 * ease) * (1 - 0.3 * air);
+      const sink = 0.3 + air * 2.2, alpha = 0.7 * (0.75 + 0.25 * ease) * (1 - 0.2 * air);
       for (let i = 0; i < nd; i++) {
-        const sp = speed * R.range(0.15, 0.6);
-        const o = this.dust(p.x + R.sym(spread), p.y + R.sym(spread * 0.6), p.z + R.sym(spread), size, S.dust, 0.55,
-          (R.sym() + dx * 1.2) * sp, (R.range(-0.1, 0.7) + dy) * sp, (R.sym() + dz * 1.2) * sp, 1.8 + mag * 1.6, sys);
-        o.floor = floor; o.delay = amount > 100 ? R.range(0, 0.6) : 0;
+        const sp = ds * R.range(0.1, 0.55);
+        const o = this.dust(p.x + R.sym(spread), p.y + R.sym(spread * 0.5), p.z + R.sym(spread), size, S.dust, alpha,
+          (R.sym() + dx) * sp, (R.range(-0.2, 0.5) + Math.min(dy, 0.5) * 0.6) * sp, (R.sym() + dz) * sp, life, sys);
+        o.floor = floor; o.grav = sink * R.range(0.6, 1.4); o.delay = amount > 100 ? R.range(0, 0.5) : 0;
         sys.emit();
       }
-      for (let i = Math.min(this.n((1 + amount * 0.05) * S.dustAmt), 14); i > 0; i--) {
-        const sp = speed * R.range(0.1, 0.4);
-        this.billow(sys, p.x + R.sym(spread), p.y + R.sym(spread * 0.5) - size * 0.3, p.z + R.sym(spread), size * 1.5, S.dust, (R.sym() + dx * 1.2) * sp, (R.range(0, 0.5) + dy) * sp, (R.sym() + dz * 1.2) * sp, 2 + mag * 1.2, floor);
+      for (let i = Math.min(this.n((ease + amount * 0.04) * S.dustAmt * (1 - air * 0.6)), 10); i > 0; i--) {
+        const sp = ds * R.range(0.1, 0.35);
+        this.billow(sys, p.x + R.sym(spread), p.y + R.sym(spread * 0.4) - size * 0.3, p.z + R.sym(spread), size * 1.4, S.dust, (R.sym() + dx) * sp, (R.range(0, 0.4) + Math.min(dy, 0.5) * 0.6) * sp, (R.sym() + dz) * sp, life * 1.1, floor, Math.min(1, alpha * 1.3), sink);
       }
-      // ground-hugging skirt for heavy hits
-      if (amount >= 40 && p.y - floor < 15 + spread) this.skirt(p.x, floor, p.z, spread + 2, speed, S.dust, Math.min(40, 8 + amount * 0.08));
+      // ground-hugging skirt for heavy hits near the ground
+      if (amount >= 40 && p.y - floor < 4 + spread) this.skirt(p.x, floor, p.z, spread + 2, ds, S.dust, Math.min(36, 8 + amount * 0.08));
     }
     if (S.sparks) { this.sparks(p.x, p.y, p.z, Math.min(80, 8 + amount * S.sparks), speed, dir); }
     if (S.glints) this.glints(p.x, p.y, p.z, Math.min(120, amount * 1.2), spread, speed * 0.7);
   }
 
   /** One-shot simulated billow. */
-  billow(sys: Particles, x: number, y: number, z: number, size: number, col: THREE.Color, vx: number, vy: number, vz: number, life: number, floor: number, a = 0.75) {
-    const o = sys.at(P.Burst, x, y, z, life * R.range(0.8, 1.25), size * 0.8, size * R.range(1.2, 1.6));
-    o.r = col.r * 0.85; o.g = col.g * 0.85; o.b = col.b * 0.85; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 1.6; o.grav = -0.4; o.floor = floor;
+  billow(sys: Particles, x: number, y: number, z: number, size: number, col: THREE.Color, vx: number, vy: number, vz: number, life: number, floor: number, a = 0.75, grav = -0.4) {
+    const o = sys.at(P.Burst, x, y, z, life * R.range(0.8, 1.2), size * 0.8, size * R.range(1.2, 1.6));
+    o.r = col.r * 0.7; o.g = col.g * 0.7; o.b = col.b * 0.7; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 2; o.grav = grav; o.floor = floor; o.heat = -1;
     sys.emit();
   }
 
-  skirt(x: number, y: number, z: number, r: number, speed: number, col: THREE.Color, n: number, size = 0, alpha = 0.45) {
+  skirt(x: number, y: number, z: number, r: number, speed: number, col: THREE.Color, n: number, size = 0, alpha = 0.6) {
     const sys = r > 12 ? this.big : this.smoke;
     const cnt = Math.max(4, this.n(n));
     for (let i = 0; i < cnt; i++) {
       const a = (i / cnt) * Math.PI * 2 + R.sym(0.4), ca = Math.cos(a), sa = Math.sin(a), sp = speed * R.range(0.4, 1.3);
       const s = (size || clamp(r * 0.6, 1.2, 26)) * R.range(0.7, 1.3);
-      const o = this.dust(x + ca * r * 0.6, y + s * R.range(0.1, 0.4), z + sa * r * 0.6, s, col, alpha, ca * sp, R.range(0.3, 2), sa * sp, 3 + s * 0.35, sys);
-      o.drag = 1.1; o.grav = -0.25; o.floor = y; sys.emit();
+      const o = this.dust(x + ca * r * 0.6, y + s * R.range(0.1, 0.4), z + sa * r * 0.6, s, col, alpha, ca * sp, R.range(0.3, 1.5), sa * sp, Math.min(2.4 + s * 0.3, 8), sys);
+      o.drag = 1.5; o.grav = 0.1; o.floor = y; sys.emit();
     }
   }
 
@@ -225,13 +237,13 @@ export class Fx {
     for (let i = Math.max(8, this.n(20)); i > 0; i--) {
       const k = i / 20;
       const o = this.smoke.at(P.Smoke, x + R.sym(1.2) * size, base + R.range(1, 3) * size, z + R.sym(1.2) * size, R.range(9, 15), 1.6 * size, R.range(5, 8.5) * size);
-      o.vx = R.sym(2.5) * size; o.vy = R.range(3, 7) * size * (0.6 + k * 0.6); o.vz = R.sym(2.5) * size; o.drag = 0.9; o.grav = -1.6;
-      const g = R.range(0.025, 0.05); o.r = g; o.g = g * 0.95; o.b = g * 0.9; o.a = 0.95; o.heat = k > 0.6 ? 0.5 : 0; o.delay = 0.7 + (1 - k) * 2.2; o.floor = floor;
+      o.vx = R.sym(2.5) * size; o.vy = R.range(3, 6) * size * (0.6 + k * 0.6); o.vz = R.sym(2.5) * size; o.drag = 0.9; o.grav = -1.3;
+      const g = R.range(0.012, 0.025); o.r = g; o.g = g * 0.95; o.b = g * 0.9; o.a = 0.95; o.heat = 0; o.delay = 0.7 + (1 - k) * 2.2; o.floor = floor;
       this.smoke.emit();
     }
     for (let i = this.n(4); i > 0; i--) {
       const o = this.smoke.at(P.Burst, x + R.sym(1) * size, base + 1.5 * size, z + R.sym(1) * size, R.range(5, 7), 3.5 * size, 6 * size);
-      o.vy = R.range(2, 4) * size; o.vx = R.sym(1.5); o.vz = R.sym(1.5); o.drag = 0.8; o.grav = -1.2; o.r = o.g = o.b = 0.04; o.a = 0.9; o.heat = 0.4; o.delay = R.range(0.9, 1.8); o.floor = floor;
+      o.vy = R.range(2, 4) * size; o.vx = R.sym(1.5); o.vz = R.sym(1.5); o.drag = 0.8; o.grav = -1.2; o.r = o.g = o.b = 0.02; o.a = 0.9; o.heat = 0.2; o.delay = R.range(0.9, 1.8); o.floor = floor;
       this.smoke.emit();
     }
     this.sparks(x, y + 0.5, z, 50, 16 * size);
@@ -241,10 +253,10 @@ export class Fx {
     }
     for (let i = this.n(18); i > 0; i--) this.debris.add(R.chance(0.7) ? D.Scrap : D.Rock, x, y + 0.8, z, R.sym(14) * size, R.range(6, 20) * size, R.sym(14) * size, R.range(0.15, 0.5) * size, _c.setHex(0x1e1c1a), floor, 8);
     if (y - floor < 6) {
-      this.skirt(x, floor, z, 2.5 * size, 12 * size, SURF.asphalt.dust!, 10, 2.2 * size, 0.22);
+      this.skirt(x, floor, z, 2 * size, 10 * size, SURF.metal.dust!, 8, 2 * size, 0.2);
       this.decal(x, floor, z, 4.5 * size);
     }
-    this.light(_v.set(x, y + 3, z), 0xff8a3a, Math.min(4, 3 * size), 35 * size, 0.8);
+    this.light(_v.set(x, y + 3, z), 0xff8a3a, Math.min(3, 2.2 * size), 30 * size, 0.8);
     this.shake(p, 0.7 * size, 0.8, 70 * size);
     if (p.distanceTo(this.ctx.camera.position) < 120) this.ctx.render?.fx?.shockwave?.(p.clone(), 0.6 * size, 0.6, 14 * size);
     sfx(this.ctx, size > 1.3 ? 'explosion.large' : size < 0.9 ? 'explosion.small' : 'destruction.vehicle', p, 1, R.range(0.9, 1.1));
@@ -256,7 +268,8 @@ export class Fx {
       const i = this.emitters.findIndex((e) => e.kind !== 'collapse');
       if (i >= 0) this.kill(i);
     }
-    const e: Emitter = { kind, pos: pos.clone(), follow, size, life, age: 0, acc: 0, acc2: 0, floor: this.floorAt(pos.x, pos.y, pos.z), height, power: 1 };
+    const e: Emitter = { kind, pos: pos.clone(), follow, size, life, age: 0, acc: 0, acc2: 0, floor: this.floorAt(pos.x, pos.y, pos.z), height, power: 1, anchor: -1 };
+    if (kind === 'fire' && follow) { e.anchor = this.nextAnchor; this.nextAnchor = (this.nextAnchor + 1) % ANCHORS; this.glow.anchors[e.anchor].set(pos.x, pos.y, pos.z, 1); }
     if (kind === 'fire' && this.lights < this.B.lights && !this.far(pos.x, pos.y, pos.z, 120)) {
       e.light = this.light(_v.copy(pos).setY(pos.y + 1.5), 0xff7a2a, Math.min(3, 1.5 * size), 16 * size, Infinity);
       if (e.light) this.lights++;
@@ -270,6 +283,7 @@ export class Fx {
     const e = this.emitters[i];
     if (e.light) { e.light.release(); this.lights--; }
     e.sound?.stop(1);
+    if (e.anchor >= 0) this.glow.anchors[e.anchor].w = 0;
     this.emitters.splice(i, 1);
   }
   clearEmitters(p?: THREE.Vector3, r = 0) {
@@ -291,10 +305,10 @@ export class Fx {
   }
 
   trail(x: number, y: number, z: number, size: number, fire: boolean) {
-    const o = this.smoke.at(fire ? P.Smoke : P.Dust, x, y, z, fire ? 2.2 : 1.4, size * 0.4, size * 1.6);
-    if (fire) { o.r = o.g = o.b = 0.08; o.a = 0.6; o.heat = 0.6; } else { o.r = 0.5; o.g = 0.46; o.b = 0.4; o.a = 0.3; }
+    if (!fire) { this.puff(x, y, z, size * 0.7, SURF.concrete.dust!, 0.3, 0, -0.5, 0, 0.7); return; }
+    const o = this.smoke.at(P.Smoke, x, y, z, 2.2, size * 0.4, size * 1.6);
+    o.r = o.g = o.b = 0.03; o.a = 0.6; o.heat = 0.4;
     o.vy = 1; o.drag = 1; this.smoke.emit();
-    if (fire) { const f = this.glow.at(P.Fire, x, y, z, 0.4, size * 0.8, size * 0.5); f.vy = 2; f.heat = 1; f.a = 0.7; this.glow.emit(); }
   }
 
   update(dt: number) {
@@ -305,7 +319,7 @@ export class Fx {
     for (let i = this.emitters.length - 1; i >= 0; i--) {
       const e = this.emitters[i];
       e.age += dt;
-      if (e.follow) { const f = e.follow(); if (!f) { this.kill(i); continue; } e.pos.copy(f); }
+      if (e.follow) { const f = e.follow(); if (!f) { this.kill(i); continue; } e.pos.copy(f); if (e.anchor >= 0) this.glow.anchors[e.anchor].set(f.x, f.y, f.z, 1); }
       if (e.age > e.life) { this.kill(i); continue; }
       if (e.kind !== 'collapse' && this.far(e.pos.x, e.pos.y, e.pos.z, 450)) continue;
       this.step(e, dt, now);
@@ -326,13 +340,15 @@ export class Fx {
       case 'fire': {
         for (let i = rate(7 * Math.min(2, s) * (0.4 + 0.6 * fade)); i > 0; i--) {
           const fs = R.range(0.8, 1.4) * s * (0.4 + 0.6 * fade);
-          const o = this.glow.at(P.Fire, x + R.sym(0.8 * s), y - 0.3, z + R.sym(0.8 * s), R.range(1.0, 1.8), fs, fs * 0.9);
+          const ride = e.anchor >= 0;
+          const o = this.glow.at(P.Fire, (ride ? 0 : x) + R.sym(0.8 * s), (ride ? 0 : y) - 0.3, (ride ? 0 : z) + R.sym(0.8 * s), R.range(1.0, 1.8), fs, fs * 0.9);
+          if (ride) o.floor = e.anchor;
           o.vy = R.range(0.2, 0.8) * Math.sqrt(s); o.vx = R.sym(0.3) + U.uWind.value.x * 0.4; o.vz = R.sym(0.3); o.drag = 0.5; o.heat = -1; o.a = 0.8; this.glow.emit();
         }
         for (let i = rate(6, true); i > 0; i--) {
-          const o = this.smoke.at(P.Smoke, x + R.sym(0.5 * s), y + 1.6 * s, z + R.sym(0.5 * s), R.range(5, 8), 0.9 * s, R.range(4, 6.5) * s);
-          o.vy = R.range(3.5, 5.5); o.vx = R.sym(0.6); o.vz = R.sym(0.6); o.drag = 0.35; o.grav = -1.2;
-          const g = R.range(0.04, 0.09); o.r = g; o.g = g; o.b = g; o.a = 0.85 * (0.4 + 0.6 * fade); o.heat = 0.3 * fade; this.smoke.emit();
+          const o = this.smoke.at(P.Smoke, x + R.sym(0.5 * s), y + 1.6 * s, z + R.sym(0.5 * s), R.range(6, 9), 0.9 * s, R.range(4, 6.5) * s);
+          o.vy = R.range(2.5, 4); o.vx = R.sym(0.8); o.vz = R.sym(0.8); o.drag = 0.4; o.grav = -0.9;
+          const g = R.range(0.015, 0.035); o.r = g; o.g = g; o.b = g; o.a = 0.85 * (0.4 + 0.6 * fade); o.heat = 0.15 * fade; this.smoke.emit();
           if (R.chance(0.5)) { const m = this.glow.at(P.Spark, x, y + 1, z, R.range(1, 2.5), 0.03, 0.015); m.vx = R.sym(1.5); m.vz = R.sym(1.5); m.vy = R.range(3, 7); m.drag = 0.6; m.grav = -0.5; m.g = 0.45; m.b = 0.1; this.glow.emit(); }
         }
         if (e.light) { e.light.position.set(x, y + 1.8, z); e.light.intensity = Math.min(3, 1.5 * s) * fade * (0.75 + 0.25 * Math.sin(now * 23 + x) * Math.sin(now * 7.3)); }
@@ -344,20 +360,20 @@ export class Fx {
         for (let i = rate(steam ? 8 : 5); i > 0; i--) {
           const o = this.smoke.at(P.Smoke, x, y, z, steam ? 2 : 4.5, 0.3 * s, (steam ? 1.6 : 3) * s);
           o.vy = steam ? 2.5 : 2.8; o.vx = R.sym(0.4); o.vz = R.sym(0.4); o.drag = 0.5; o.grav = -0.6;
-          o.r = o.g = o.b = steam ? 0.85 : 0.12 + (1 - e.power) * 0.4; o.a = (steam ? 0.3 : 0.55) * fade; this.smoke.emit();
+          o.r = o.g = o.b = steam ? 0.7 : 0.03 + (1 - e.power) * 0.1; o.a = (steam ? 0.3 : 0.6) * fade; this.smoke.emit();
         }
         break;
       }
       case 'geyser': {
         const h = (0.35 + 0.65 * fade) * (0.92 + 0.08 * Math.sin(now * 9));
-        for (let i = rate(70); i > 0; i--) {
-          const o = this.smoke.at(P.Water, x + R.sym(0.08), y, z + R.sym(0.08), R.range(1.6, 2.4), 0.07, 0.05);
-          o.vy = R.range(13, 19) * h; o.vx = R.sym(1.6); o.vz = R.sym(1.6); o.grav = 13; o.drag = 0.15; o.a = 0.55; o.r = 0.85; o.g = 0.93; o.b = 1; this.smoke.emit();
+        for (let i = rate(90); i > 0; i--) {
+          const o = this.smoke.at(P.Water, x + R.sym(0.08), y, z + R.sym(0.08), R.range(1.6, 2.4), 0.06, 0.04);
+          o.vy = R.range(12, 17) * h; o.vx = R.sym(1.8); o.vz = R.sym(1.8); o.grav = 13; o.drag = 0.15; o.a = 0.4; o.r = 0.7; o.g = 0.78; o.b = 0.85; this.smoke.emit();
         }
-        for (let i = rate(26, true); i > 0; i--) {
-          const o = this.smoke.at(P.Mist, x, y + 0.2, z, R.range(1.3, 2.0), 0.25, R.range(1.4, 2.4));
-          o.vy = R.range(14, 20) * h; o.vx = R.sym(1.2); o.vz = R.sym(1.2); o.grav = 9; o.drag = 0.9; o.a = 0.5; o.r = 0.92; o.g = 0.96; o.b = 1; this.smoke.emit();
-          if (R.chance(0.3)) { const m = this.smoke.at(P.Mist, x + R.sym(2.5), e.floor + 0.3, z + R.sym(2.5), 1.8, 0.6, 2.2); m.vy = 0.8; m.vx = R.sym(1.5); m.vz = R.sym(1.5); m.a = 0.25; this.smoke.emit(); }
+        for (let i = rate(22, true); i > 0; i--) {
+          const o = this.smoke.at(P.Mist, x, y + 0.2, z, R.range(1.1, 1.7), 0.15, R.range(0.9, 1.6));
+          o.vy = R.range(13, 18) * h; o.vx = R.sym(0.9); o.vz = R.sym(0.9); o.grav = 11; o.drag = 0.9; o.a = 0.32; o.r = 0.72; o.g = 0.78; o.b = 0.84; this.smoke.emit();
+          if (R.chance(0.3)) { const m = this.smoke.at(P.Mist, x + R.sym(2.5), e.floor + 0.3, z + R.sym(2.5), 1.8, 0.6, 2); m.vy = 0.8; m.vx = R.sym(1.5); m.vz = R.sym(1.5); m.a = 0.18; m.r = 0.72; m.g = 0.78; m.b = 0.84; this.smoke.emit(); }
         }
         break;
       }
@@ -371,14 +387,14 @@ export class Fx {
         // billowing column
         for (let i = rate(26); i > 0; i--) {
           const a = R.range(0, 6.283), r = s * R.range(0.3, 1.1), hy = R.range(0, 1) ** 1.5 * top;
-          const o = this.dust(x + Math.cos(a) * r, y + hy, z + Math.sin(a) * r, s * R.range(0.6, 1.1), col, 0.75, Math.cos(a) * 6, R.range(2, 10), Math.sin(a) * 6, R.range(7, 12), this.big);
-          o.drag = 0.8; o.grav = -1.0; o.floor = y; this.big.emit();
+          const o = this.dust(x + Math.cos(a) * r, y + hy, z + Math.sin(a) * r, s * R.range(0.6, 1.1), col, 0.9, Math.cos(a) * 6, R.range(2, 10), Math.sin(a) * 6, R.range(7, 12), this.big);
+          o.drag = 0.8; o.grav = -0.6; o.floor = y; this.big.emit();
           if (R.chance(0.3)) this.billow(this.big, x + Math.cos(a) * s, y + hy * 0.8, z + Math.sin(a) * s, s * R.range(0.8, 1.3), col, Math.cos(a) * 8, 4, Math.sin(a) * 8, 5, y);
         }
         // pyroclastic surge along the ground
         for (let i = rate(30, true); i > 0; i--) {
           const a = R.range(0, 6.283), ca = Math.cos(a), sa = Math.sin(a), sp = R.range(14, 34) * (0.6 + s / 40);
-          const o = this.dust(x + ca * s, y + 2, z + sa * s, s * R.range(0.45, 0.8) + 4, col, 0.7, ca * sp, R.range(0.5, 4), sa * sp, R.range(6, 11), this.big);
+          const o = this.dust(x + ca * s, y + 2, z + sa * s, s * R.range(0.45, 0.8) + 4, col, 0.9, ca * sp, R.range(0.5, 4), sa * sp, R.range(6, 11), this.big);
           o.drag = 0.55; o.grav = -0.5; o.floor = y; this.big.emit();
         }
         const nc = this.n(90 * dt * 1.5 + 0.5);

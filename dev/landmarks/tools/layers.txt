@@ -1,24 +1,24 @@
 concrete concrete_wall_008 3.0 1.0 polyhaven-textures-concrete 1.0
 weathered Concrete031 4.0 0.9 ambientcg-materials-concrete-2 0.8
 plaster white_plaster_02 3.0 1.0 polyhaven-textures-concrete-3 0.5
-ashlar sandstone_blocks_08 3.0 1.0 polyhaven-textures-brick-and-block-4 0.7
-brick red_brick_03 2.6 0.5 polyhaven-textures-brick-and-block-3 1.0
+ashlar rock_01 4.8 0.9 polyhaven-textures-stone-3 1.0
+brick - 2.6
 steel blue_metal_plate 3.0 1.0 polyhaven-textures-metal 0.6
 metal Metal032 2.0 1.0 ambientcg-materials-metal 1.0
-asphalt asphalt_02 4.0 0.8 polyhaven-textures-asphalt-and-bitumen 1.0
+asphalt - 4.0
 gravel bitumen 5.0 0.9 polyhaven-textures-asphalt-and-bitumen 0.6
-clay RoofingTiles014A 3.0 0.6 ambientcg-materials-roofing-tiles 1.0
-slate RoofingTiles013A 3.0 0.9 ambientcg-materials-roofing-tiles 1.0
-siding WoodSiding009 2.4 1.0 ambientcg-materials-wood-siding 1.0
-grass Grass004 3.0 0.5 ambientcg-materials-grass 1.0
-paving herringbone_brick 2.5 0.5 polyhaven-textures-brick-and-block-2 1.0
+clay - 3.0
+slate - 3.0
+siding - 2.4
+fabric cotton_jersey 1.5 1.0 polyhaven-textures-textiles-and-leather 1.5
+paving - 2.5
 rubble rubble 3.0 0.6 polyhaven-textures-concrete-3 1.0
 rust rust_coarse_01 2.5 0.5 polyhaven-textures-metal 0.8
 corrugated CorrugatedSteel005 2.5 1.0 ambientcg-materials-corrugated-steel 1.0
-wood weathered_planks 2.5 0.6 polyhaven-textures-wood-3 1.0
-dirt brown_mud_dry 3.0 0.6 polyhaven-textures-ground-and-terrain 1.0
-rock sandstone_cracks 4.0 1.0 polyhaven-textures-stone-4 1.0
+wood - 2.5
+dirt - 3.0
+rock - 4.0
 granite granite_tile_04 3.0 1.0 polyhaven-textures-stone-2 0.8
-block Concrete047A 3.0 1.0 ambientcg-materials-concrete-3 0.7
+block rock_01 2.0 0.9 polyhaven-textures-stone-3 1.1
 broken concrete_debris 4.0 0.7 polyhaven-textures-concrete 1.0
-plates Granite005A 1.2 1.0 ambientcg-materials-granite 0.45
+plates gravel_embedded_concrete 2.0 0.9 polyhaven-textures-concrete-2 1.5

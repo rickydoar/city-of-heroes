@@ -2,25 +2,71 @@
 // customProgramCacheKey a material already has, and backs out of anything it cannot patch safely.
 import * as THREE from 'three';
 import type { CityLightSettings } from './quality';
-import { MAP_GLSL, VOLUME_TOP, volumeGlsl, type CityLightUniforms } from './glsl';
+import { VOLUME_TOP, atlasGlsl, type CityLightUniforms } from './glsl';
 
 const MARK = '// citylight-patched';
 const BEGIN = '#include <lights_fragment_begin>';
 const END = '#include <lights_fragment_end>';
+const PROJECT = '#include <project_vertex>';
 
-function buildSource(s: CityLightSettings, ssr: boolean) {
-  const pars = /* glsl */ `
+/** Lighting terms at a world point, usable from either shader stage. */
+function evalGlsl(s: CityLightSettings) {
+  return /* glsl */ `
 ${MARK}
-${MAP_GLSL}
-${volumeGlsl(s)}
+${atlasGlsl(s)}
 uniform vec4 clParams;
 uniform vec4 clBounce;
 uniform vec4 clTint;
+float clSunAt(vec3 p, vec3 n, float cell, float w) {
+  // Beside the wall that is lit, not in the middle of it.
+  float soft = 1.5 * max(1.0, cell * 0.25);
+  float h = clMapAt(p.xz + n.xz * cell * 1.25).g;
+  float l = smoothstep(h - soft, h + soft, p.y + soft * 2.0);
+  // Inside the shadow maps' reach only clearly shaded points are filled in.
+  if (w < 1.0 && clParams.y > 0.0) l = mix(smoothstep(h - 6.0, h - 1.0, p.y + 3.0), l, w);
+  return l;
+}
+// Returns (sky seen 0..1, bounce amount, height above terrain, openness at street level).
+vec4 clAmbientAt(vec3 p, vec3 n) {
+  vec3 at = p + n * ${(s.volCell * 0.6).toFixed(2)};
+  vec4 m = clMapAt(at.xz);
+  float rel = max(at.y - m.b, 0.0);
+  // Beyond the volume: coarse openness from the height map, opening up with height.
+  float farSeen = mix(m.a, 1.0, smoothstep(0.0, 70.0, rel));
+  float seen = farSeen;
+  float b = clBounce.a * (1.0 - farSeen * 0.6);
+  vec2 away = abs(at.xz - clVol.xy) * clVol.z;
+  float inside = (1.0 - smoothstep(0.38, 0.47, max(away.x, away.y))) * clVol.w;
+  if (inside > 0.0) {
+    vec2 uv = (at.xz - clVol.xy) * clVol.z + 0.5;
+    float level = clamp(sqrt(clamp(rel / ${VOLUME_TOP}.0, 0.0, 1.0)) * ${s.volLevels}.0 - 0.5, 0.0, ${s.volLevels - 1}.0);
+    vec4 nv = vec4(n, 1.0);
+    float open = n.y * 0.5 + 0.5;
+    float sky = max(dot(clVolumeAt(uv, level, 0.0), nv), 0.0);
+    seen = mix(farSeen, clamp((sky + 0.06) / (open + 0.06), 0.0, 1.0), inside);
+    b = mix(b, max(dot(clVolumeAt(uv, level, 1.0), nv), 0.0), inside);
+  }
+  // Openness of the street below says how enclosed this column is.
+  return vec4(seen, b, rel, m.a);
+}
+`;
+}
+
+function buildSource(s: CityLightSettings, ssr: boolean, perVertex: boolean) {
+  const shared = /* glsl */ `
+uniform vec4 clParams;
+uniform vec4 clBounce;
+uniform vec4 clTint;
+uniform vec4 clSun;
+varying vec4 vClAmb;
+varying vec4 vClSun;
+`;
+  const pars = (perVertex ? `${MARK}\n${shared}` : evalGlsl(s)) + /* glsl */ `
 float clLit = 1.0;
 float clWeight = 0.0;
-vec3 clSunView = vec3(0.0, 1.0, 0.0);
 float clCross = 0.0;
 vec3 clFull = vec3(0.0);
+vec3 clSunView = vec3(0.0, 1.0, 0.0);
 IncidentLight clShade(IncidentLight l) {
   if (clWeight > 0.0 && dot(l.direction, clSunView) > 0.998) {
     // Inside a cascade's own fade band the shadow map is already fading to 1, so cross-fade exactly.
@@ -31,9 +77,8 @@ IncidentLight clShade(IncidentLight l) {
 }
 `;
   const begin = /* glsl */ `
-vec3 clPos = ((vec4(-vViewPosition, 1.0) - viewMatrix[3]) * viewMatrix).xyz;
-vec3 clN = transformNormalByInverseViewMatrix(nonPerturbedNormal, viewMatrix);
-float clCell = clCellAt(clPos.xz);
+vec3 clN = ${perVertex ? 'normalize(vClSun.xyz + 1e-5)' : 'transformNormalByInverseViewMatrix(nonPerturbedNormal, viewMatrix)'};
+${perVertex ? '' : 'vec3 clPos = ((vec4(-vViewPosition, 1.0) - viewMatrix[3]) * viewMatrix).xyz;'}
 if (clSun.w > 0.0 && clParams.w > 0.0) {
   clSunView = normalize((viewMatrix * vec4(clSun.xyz, 0.0)).xyz);
   float clW = 1.0;
@@ -69,13 +114,7 @@ if (clSun.w > 0.0 && clParams.w > 0.0) {
   }
   float clAny = max(clW, clParams.y);
   if (clAny > 0.0 && !clAnyOff) {
-    // Beside the wall that is lit, not in the middle of it.
-    vec2 clAt = clPos.xz + clN.xz * clCell * 1.25;
-    float clSoft = 1.5 * max(1.0, clCell * 0.25);
-    float clH = clMapAt(clAt).g;
-    float clL = smoothstep(clH - clSoft, clH + clSoft, clPos.y + clSoft * 2.0);
-    // Inside the shadow maps' reach only clearly shaded points are filled in.
-    if (clW < 1.0) clL = mix(smoothstep(clH - 6.0, clH - 1.0, clPos.y + 3.0), clL, clW);
+    float clL = ${perVertex ? 'vClSun.w' : 'clSunAt(clPos, clN, clCellAt(clPos.xz), clW)'};
     clLit = mix(1.0, clL, clSun.w * clParams.w * clStrength);
     clWeight = clAny;
   }
@@ -83,40 +122,26 @@ if (clSun.w > 0.0 && clParams.w > 0.0) {
 `;
   const indirect = /* glsl */ `
 if (clParams.w > 0.0) {
-  vec3 clAt3 = clPos + clN * ${(s.volCell * 0.6).toFixed(2)};
-  vec4 clM = clMapAt(clAt3.xz);
-  float clRel = max(clAt3.y - clM.b, 0.0);
-  // Beyond the volume: coarse openness from the height map, opening up with height.
-  float clFarSeen = mix(clM.a, 1.0, smoothstep(0.0, 70.0, clRel));
-  float clSeen = clFarSeen;
-  float clB = clBounce.a * (1.0 - clFarSeen * 0.6);
-  vec2 clAway = abs(clAt3.xz - clVol.xy) * clVol.z;
-  float clIn = (1.0 - smoothstep(0.38, 0.47, max(clAway.x, clAway.y))) * clVol.w;
-  if (clIn > 0.0) {
-    vec2 clUv = (clAt3.xz - clVol.xy) * clVol.z + 0.5;
-    float clLevel = clamp(sqrt(clamp(clRel / ${VOLUME_TOP}.0, 0.0, 1.0)) * ${s.volLevels}.0 - 0.5, 0.0, ${s.volLevels - 1}.0);
-    vec4 clNv = vec4(clN, 1.0);
-    float clOpen = clN.y * 0.5 + 0.5;
-    float clSky = max(dot(clVolumeAt(clUv, clLevel, 0.0), clNv), 0.0);
-    clSeen = mix(clFarSeen, clamp((clSky + 0.06) / (clOpen + 0.06), 0.0, 1.0), clIn);
-    clB = mix(clB, max(dot(clVolumeAt(clUv, clLevel, 1.0), clNv), 0.0), clIn);
-  }
+  vec4 clA = ${perVertex ? 'vClAmb' : 'clAmbientAt(clPos, clN)'};
+  float clSeen = clA.x, clB = clA.y, clRel = clA.z;
+  float clCanyon = smoothstep(0.95, 0.45, min(clA.w, clSeen));
   float clAmt = clParams.z * clParams.w;
-  float clOcc = (1.0 - clSeen) * clAmt;
   // Gentle occlusion keeps streets readable.
-  float clVis = mix(1.0, 0.42 + 0.58 * clSeen, clAmt);
-  float clHigh = smoothstep(3.0, 35.0, clRel);
-  float clLow = 1.0 - smoothstep(4.0, 45.0, clRel);
+  float clVis = mix(1.0, 0.5 + 0.5 * clSeen, clAmt);
+  float clHigh = smoothstep(4.0, 40.0, clRel);
+  float clLow = 1.0 - smoothstep(2.0, 34.0, clRel);
   // Sky fill turns cooler with height and on upward faces.
-  float clCool = clAmt * clamp(0.15 + 0.85 * clHigh + 0.25 * clN.y, 0.0, 1.0) * clTint.a;
+  float clCool = clAmt * clamp(0.1 + 0.9 * clHigh, 0.0, 1.0) * clTint.a * clCanyon;
   vec3 clSkyTint = mix(vec3(1.0), clTint.rgb, clCool);
   // Warm bounce gathers low in the canyon and on faces turned toward the street.
-  float clGather = mix(0.5, 2.6, clLow) * mix(1.4, 0.8, clN.y * 0.5 + 0.5);
-  vec3 clIrr = clBounce.rgb * (clB * clGather + 0.45 * clOcc * clLow) * clParams.w;
+  float clGather = mix(0.4, 2.4, clLow) * mix(1.4, 0.85, clN.y * 0.5 + 0.5);
+  // Light that has bounced several times between facades pools near the street.
+  float clPool = smoothstep(0.1, 0.7, 1.0 - clSeen) * clLow * mix(1.15, 0.8, clN.y * 0.5 + 0.5);
+  vec3 clIrr = clBounce.rgb * (clB * clGather + 0.55 * clPool) * clParams.w;
   #if defined(RE_IndirectDiffuse)
     float clLum = dot(irradiance, vec3(0.2126, 0.7152, 0.0722));
     // Pull some of the engine's warm ground fill out of the sky term; the bounce supplies warmth.
-    vec3 clAmb = mix(irradiance, vec3(clLum), 0.6 * clCool) * clSkyTint;
+    vec3 clAmb = mix(irradiance, vec3(clLum), 0.55 * clCool) * clSkyTint;
     irradiance = clAmb * computeMultiBounceOcclusion(clVis, material.diffuseContribution) + clIrr;
   #endif
   #if defined(RE_IndirectSpecular)
@@ -133,10 +158,46 @@ if (clParams.w > 0.0) {
   #endif
 }
 `;
-  return { pars, begin, indirect };
+  const vPars = perVertex ? `${evalGlsl(s)}\nvarying vec4 vClAmb;\nvarying vec4 vClSun;\n` : '';
+  const vMain = perVertex ? /* glsl */ `
+{
+  vec3 clP = ((vec4(mvPosition.xyz, 1.0) - viewMatrix[3]) * viewMatrix).xyz;
+  vec3 clWn = normalize((vec4(transformedNormal, 0.0) * viewMatrix).xyz);
+  vClAmb = clAmbientAt(clP, clWn);
+  vClSun = vec4(clWn, clSunAt(clP, clWn, clCellAt(clP.xz), 1.0));
+}
+` : '';
+  return { pars, begin, indirect, vPars, vMain };
 }
 
-const SKIP_NAME = /(^|[^a-z])(v?fx|sfx|effects?|particles?|decals?|sky|skydome|clouds?|impostors?|billboards?|hologram|shield|aura|beam|trail|glow|marker|hud|gizmo|water|ocean)([^a-z]|$)/i;
+/**
+ * The world module bakes its own static canyon occlusion and a stand-in bounce. Where those exact
+ * terms are present they fade out as this module fades in, so canyons are not darkened twice.
+ */
+function takeOver(frag: string): string {
+  // Newer worlds hand over through `uExt`, which they switch on as soon as the material is patched.
+  // Follow this module's own fade so the world's terms return while it loads or is switched off.
+  if (/\buExt\b/.test(frag)) return frag.replace(/\buExt\b/g, '(clParams.w * clParams.z)');
+  const keep = '(1.0 - clParams.w * clParams.z)';
+  const keepB = '(1.0 - clParams.w)';
+  return frag
+    .replace(/sAO\s*\*=\s*mix\(\s*\.6\s*,\s*1\.\s*,\s*cv\s*\)\s*;/, `sAO*=mix(1.,mix(.6,1.,cv),${keep});`)
+    .replace(/sAO\s*=\s*mix\(\s*\.65\s*,\s*1\.\s*,\s*rv\s*\)/, `sAO=mix(1.,mix(.65,1.,rv),${keep})`)
+    .replace(/sAO\s*=\s*mix\(\s*\.6\s*,\s*1\.\s*,\s*vis\.r\s*\)\s*;/, `sAO=mix(1.,mix(.6,1.,vis.r),${keep});`)
+    .replace(/sEmis\s*\+=\s*(sAlb\*vec3\(\.4,\.34,\.28\)\*uSunCol[^;]*);/, `sEmis+=($1)*${keepB};`);
+}
+
+/** Counts samplers a custom hook declares and actually uses. */
+function usedSamplers(frag: string) {
+  const names: string[] = [];
+  const body = frag.replace(/uniform\s+(?:highp\s+|mediump\s+|lowp\s+)?[iu]?sampler\w*\s+([^;]+);/g, (_, list: string) => {
+    for (const n of list.split(',')) names.push(n.replace(/\[.*\]/, '').trim());
+    return '';
+  });
+  return names.filter((n) => n && new RegExp(`\\b${n}\\b`).test(body)).length;
+}
+
+const SKIP_NAME = /(^|[^a-z])(v?fx|sfx|effects?|particles?|decals?|sky|skydome|clouds?|impostors?|billboards?|hologram|shield|aura|beam|trail|glow|marker|hud|gizmo|water|ocean|horizon)([^a-z]|$)/i;
 
 type Compile = THREE.Material['onBeforeCompile'];
 interface Patch { prev: Compile; prevKey: () => string; ownPrev: boolean; ownKey: boolean; mine: Compile; mineKey: () => string; rewraps: number }
@@ -151,6 +212,12 @@ export class MaterialPatcher {
   private patches = new Map<THREE.Material, Patch>();
   private rejected = new WeakSet<THREE.Material>();
   private src: ReturnType<typeof buildSource>;
+  private vsrc: ReturnType<typeof buildSource>;
+  private engineSamplers: number;
+  perVertex = 0;
+  forceVertex = false;
+  /** Whether any large static mesh casts shadow-map shadows. */
+  casters = 0;
   private key: string;
   private maxTextures: number;
   private stack: THREE.Object3D[] = [];
@@ -164,8 +231,12 @@ export class MaterialPatcher {
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private u: CityLightUniforms, private s: CityLightSettings) {
     const C = THREE.ShaderChunk as Record<string, string>;
-    this.src = buildSource(s, /vec4 cohRefl/.test(C.lights_fragment_begin));
-    this.key = `|citylight1:${s.volSize}:${s.volLevels}:${s.volCell}`;
+    const ssr = /vec4 cohRefl/.test(C.lights_fragment_begin);
+    this.src = buildSource(s, ssr, false);
+    this.vsrc = buildSource(s, ssr, true);
+    // dfg LUT, environment, sun shadow, plus whatever the engine injected.
+    this.engineSamplers = 3 + (C.lights_pars_begin.match(/uniform\s+sampler2D/g) || []).length;
+    this.key = `|citylight2:${s.volSize}:${s.volLevels}:${s.volCell}`;
     this.maxTextures = renderer.capabilities.maxTextures || 16;
     scene.addEventListener('childadded', this.onChild);
   }
@@ -175,22 +246,34 @@ export class MaterialPatcher {
 
   private onChild = (e: any) => { if (e.child && this.queue.length < 2000) this.queue.push(e.child); };
 
-  /** Rewrites a fragment shader, or returns null when its structure is unfamiliar. */
-  inject(frag: string, extraSamplers = 0): string | null {
-    if (frag.includes(MARK)) return frag;
-    if (!frag.includes(BEGIN) || !frag.includes(END) || !frag.includes('vViewPosition')) return null;
-    if (!frag.includes('#include <normal_fragment_begin>') && !frag.includes('nonPerturbedNormal')) return null;
-    if (!frag.includes('#include <lights_physical_pars_fragment>') && !frag.includes('computeSpecularOcclusion')) return null;
-    if (extraSamplers + 7 > this.maxTextures) return null;
-    const main = frag.search(/void\s+main\s*\(\s*(void)?\s*\)/);
-    if (main < 0) return null;
+  /** Rewrites a shader pair in place. Returns false when its structure is unfamiliar. */
+  inject(sh: { vertexShader: string; fragmentShader: string }, extraSamplers = 0): boolean {
+    const frag = sh.fragmentShader;
+    if (frag.includes(MARK)) return true;
+    if (!frag.includes(BEGIN) || !frag.includes(END) || !frag.includes('vViewPosition')) return false;
+    if (!frag.includes('#include <normal_fragment_begin>') && !frag.includes('nonPerturbedNormal')) return false;
+    if (!frag.includes('#include <lights_physical_pars_fragment>') && !frag.includes('computeSpecularOcclusion')) return false;
+    const re = /void\s+main\s*\(\s*(void)?\s*\)/;
+    const main = frag.search(re);
+    if (main < 0) return false;
     const chunk = THREE.ShaderChunk.lights_fragment_begin as string;
-    const re = /\bRE_Direct\s*\(\s*directLight\s*,/g;
-    if (!re.test(chunk)) return null;
-    const lit = chunk.replace(re, 'RE_Direct( clShade( directLight ),');
-    return frag.slice(0, main) + this.src.pars + frag.slice(main)
-      .replace(BEGIN, () => this.src.begin + lit)
-      .replace(END, () => this.src.indirect + END);
+    const call = /\bRE_Direct\s*\(\s*directLight\s*,/g;
+    if (!call.test(chunk)) return false;
+    const lit = chunk.replace(call, 'RE_Direct( clShade( directLight ),');
+    // Out of fragment samplers: evaluate per vertex instead, which has its own sampler budget.
+    const perVertex = this.forceVertex || extraSamplers + this.engineSamplers + 1 > this.maxTextures;
+    let src = this.src;
+    if (perVertex) {
+      const v = sh.vertexShader, vm = v.search(re);
+      if (vm < 0 || !v.includes(PROJECT) || !v.includes('#include <defaultnormal_vertex>') || !(this.renderer.capabilities.maxVertexTextures > 0)) return false;
+      src = this.vsrc;
+      sh.vertexShader = v.slice(0, vm) + src.vPars + v.slice(vm).replace(PROJECT, () => PROJECT + src.vMain);
+      this.perVertex++;
+    }
+    sh.fragmentShader = frag.slice(0, main) + src.pars + (frag.includes('tVis') ? takeOver(frag.slice(main)) : frag.slice(main))
+      .replace(BEGIN, () => src.begin + lit)
+      .replace(END, () => src.indirect + END);
+    return true;
   }
 
   private eligible(m: any): boolean {
@@ -203,8 +286,8 @@ export class MaterialPatcher {
   }
 
   private countSamplers(m: any, frag: string) {
-    let n = (frag.match(/uniform\s+(?:highp\s+|mediump\s+|lowp\s+)?[iu]?sampler\w*/g) || []).length;
-    for (const k in m) if (m[k] && m[k].isTexture) n++;
+    let n = usedSamplers(frag);
+    for (const k in m) if (k !== 'envMap' && m[k] && m[k].isTexture) n++;
     return n;
   }
 
@@ -228,16 +311,18 @@ export class MaterialPatcher {
     const mine: Compile = function (this: THREE.Material, shader, renderer) {
       prev.call(this, shader, renderer);
       try {
-        const out = self.disabled ? null : self.inject(shader.fragmentShader, self.countSamplers(this, shader.fragmentShader));
-        if (out === null) return;
-        shader.fragmentShader = out;
+        if (self.disabled) return;
+        const pair = { vertexShader: shader.vertexShader, fragmentShader: shader.fragmentShader };
+        if (!self.inject(pair, self.countSamplers(this, shader.fragmentShader))) return;
+        shader.vertexShader = pair.vertexShader;
+        shader.fragmentShader = pair.fragmentShader;
         Object.assign(shader.uniforms, self.u);
       } catch (err) {
         console.warn('[citylight] skipped a material', err);
       }
     };
     const mineKey = function (this: THREE.Material) {
-      return (defaultKey ? prev.toString() : prevKey.call(this)) + self.key;
+      return (defaultKey ? prev.toString() : prevKey.call(this)) + self.key + (self.forceVertex ? 'v' : '');
     };
     this.patches.set(m, { prev, prevKey, ownPrev, ownKey, mine, mineKey, rewraps: existing ? existing.rewraps + 1 : 0 });
     m.onBeforeCompile = mine;
@@ -270,7 +355,16 @@ export class MaterialPatcher {
       const mats: THREE.Material[] = Array.isArray(o.material) ? o.material : [o.material];
       const risky = o.isSkinnedMesh || !!o.geometry?.morphAttributes?.position;
       for (const m of mats) {
-        if (risky) { this.unpatch(m); this.rejected.add(m); } else this.patch(m);
+        // A material shared with ordinary meshes (the world's city material) stays patched.
+        if (risky) { if (!this.patches.has(m)) this.rejected.add(m); }
+        else {
+          this.patch(m);
+          if (o.castShadow && this.casters < 1000 && this.patches.has(m) && !o.isInstancedMesh) {
+            const g = o.geometry;
+            if (g && !g.boundingSphere) g.computeBoundingSphere();
+            if ((g?.boundingSphere?.radius ?? 0) > 15) this.casters++;
+          }
+        }
       }
     }
     return true;
@@ -312,7 +406,7 @@ export class MaterialPatcher {
     const programs = this.renderer.info.programs as any[] | null;
     if (!programs || programs.length === this.checkedPrograms) return;
     this.checkedPrograms = programs.length;
-    if (!programs.some((p) => p.diagnostics?.runnable === false && String(p.cacheKey).includes('citylight1'))) return;
+    if (!programs.some((p) => p.diagnostics?.runnable === false && String(p.cacheKey).includes('citylight2'))) return;
     for (const m of [...this.patches.keys()]) {
       const props = this.renderer.properties.get(m) as any;
       const list: any[] = props?.programs ? [...props.programs.values()] : [];

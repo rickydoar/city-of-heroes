@@ -1,17 +1,17 @@
 // Shared helpers for the Alcatraz model. Wall parts use the kit wall frame: x along the wall, y up, +z outward.
-import { type Builder, type Surf, type P2, type V3, CUT, obb, area, inPoly, rng } from '../builder';
+import { type Builder, type Surf, type P2, type V3, obb, area, inPoly, rng } from '../builder';
 import { S, shade, holedWall, lamp, type Hole } from '../kit';
 
 export const DEEP = 6; // foundation depth below the lowest sampled ground
 
 export const C = {
-  prison: 0xcfc0a6, prisonTrim: 0xd6c9b0, base: 0xb9ad98, found: 0x8d8578,
-  roof: 0xb4b3ad, iron: 0x34322f, frame: 0x5d6a66, yard: 0xb3a892,
+  prison: 0xd8c2a2, prisonTrim: 0xdcc8aa, base: 0xc6b49a, found: 0x8a8276,
+  roof: 0xc4c4c0, iron: 0x34322f, frame: 0x5d6a66, yard: 0xb0a48c,
 };
 
-export const conc = (color: number, o: Partial<Surf> = {}): Surf => S('worn', color, { wear: 0.75, scale: 1.6, ...o });
-export const smooth = (color: number, o: Partial<Surf> = {}): Surf => S('paint', color, { wear: 0.7, scale: 2.5, ...o });
-export const FOUND = S('concrete', C.found, { wear: 0.9, scale: 1.5 });
+export const conc = (color: number, o: Partial<Surf> = {}): Surf => S('worn', color, { wear: 0.6, scale: 1.6, ...o });
+export const smooth = (color: number, o: Partial<Surf> = {}): Surf => S('paint', color, { wear: 0.55, scale: 2.5, ...o });
+export const FOUND = S('worn', C.found, { wear: 0.75, scale: 2.2 });
 export const STEEL = S('metal', C.iron, { wear: 0.6, rough: 0.6 });
 export const RUST = S('rust', 0xd8c8c0, { wear: 0.6 });
 export const GLASS_DARK = S('metal', 0x2c3134, { rough: 0.25, wear: 0.2, glow: 0 });
@@ -39,7 +39,7 @@ export interface Win { d?: number; cols?: number; rows?: number; frame?: Surf; b
 export function win(b: Builder, [x0, y0, x1, y1]: Hole, o: Win = {}) {
   const z = o.z ?? 0, w = x1 - x0, h = y1 - y0;
   if (b.lo) { glass(b, x0, y0, x1, y1, z + 0.06, o.lit); return; }
-  const d = o.d ?? 0.28, k = z - d, fw = o.fw ?? 0.06;
+  const d = o.d ?? 0.45, k = z - d, fw = o.fw ?? 0.06;
   const frame = o.frame ?? S('metal', C.frame, { wear: 0.6, rough: 0.55 });
   if (o.wall) b.with(o.wall, () => reveal(b, x0, y0, x1, y1, d, z)); else reveal(b, x0, y0, x1, y1, d, z);
   const cols = o.cols ?? 2, rows = o.rows ?? 3;
@@ -76,7 +76,7 @@ export function win(b: Builder, [x0, y0, x1, y1]: Hole, o: Win = {}) {
 }
 
 /** Recessed door. */
-export function door(b: Builder, [x0, y0, x1, y1]: Hole, color = 0x5a625c, d = 0.3, z = 0) {
+export function door(b: Builder, [x0, y0, x1, y1]: Hole, color = 0x5a625c, d = 0.4, z = 0) {
   const s = S('paint', color, { wear: 0.8, ao: 0.75 });
   if (b.lo) { b.with(s, () => b.panel(x0, y0, x1, y1, z + 0.06)); return; }
   reveal(b, x0, y0, x1, y1, d, z);
@@ -212,7 +212,7 @@ export function mould(b: Builder, e: { a: P2; c: P2 }, y: number, prof: P2[], ex
   b.sweep([[e.a[0] - ex, e.a[1] - ez], [e.c[0] + ex, e.c[1] + ez]], y, prof, false);
 }
 export function corniceP(b: Builder, p: number, h: number): P2[] {
-  if (b.lo) return [[0, 0], [p, h * 0.5], [p, h], [0, h]];
+  if (b.lo) return [[0, 0], [p, h * 0.6], [p, h]];
   if (!b.hi) return [[0, 0], [p * 0.35, h * 0.1], [p * 0.4, h * 0.5], [p, h * 0.65], [p, h], [0, h]];
   return [[0, 0], [p * 0.2, 0.02], [p * 0.25, h * 0.15], [p * 0.35, h * 0.2], [p * 0.38, h * 0.45], [p * 0.6, h * 0.55], [p * 0.92, h * 0.62], [p, h * 0.7], [p, h * 0.92], [p * 0.9, h], [-0.05, h]];
 }
@@ -222,7 +222,8 @@ export const bandP = (p: number, h: number): P2[] => [[0, 0], [p, h * 0.2], [p, 
 export function footing(b: Builder, e: Edge, top: number, bot: number, s: Surf = FOUND, buttress = true) {
   onEdge(b, e, 0, (len) => {
     b.with(s, () => {
-      const n = b.lo ? 1 : Math.max(1, Math.round(len / 6));
+      if (b.lo) { b.panel(0, bot, len, top); return; }
+      const n = Math.max(1, Math.round(len / 6));
       for (let i = 0; i < n; i++) {
         const x0 = len * i / n, x1 = len * (i + 1) / n;
         const g = Math.max(bot + 0.1, Math.min(top - 0.01, b.groundAt((x0 + x1) / 2, 1)));
@@ -256,7 +257,12 @@ export function fac(b: Builder, len: number, o: Fac) {
     holes.push([cx - ww / 2, y + sh, cx + ww / 2, y + sh + o.wh]);
     lit.push(!!o.lit && ((i * 7 + f * 13 + Math.round(len)) % 100) / 100 < o.lit);
   }
-  if (b.lo && o.far === false) { b.panel(0, y0, len, y0 + H); return; }
+  if (b.lo) {
+    b.panel(0, y0, len, y0 + H);
+    if (o.far === false) return;
+    holes.forEach((h, i) => glass(b, h[0], h[1], h[2], h[3], 0.08, lit[i]));
+    return;
+  }
   holedWall(b, 0, y0, len, y0 + H, [...holes, ...doors], 0, 0.85);
   holes.forEach((h, i) => win(b, h, { wall: o.wall, ...o.win, lit: lit[i] }));
   for (const h of doors) b.with(o.wall, () => door(b, h, o.doorC));
@@ -273,7 +279,7 @@ export function flatRoof(b: Builder, p: P2[], y: number, roof: Surf, wall: Surf,
   b.with(roof, () => b.cap(p, y));
   if (ph <= 0) return;
   b.with(wall, () => {
-    if (b.lo) { b.sweep(p, y, [[0, 0], [0, ph], [-t, ph], [-t, 0]]); return; }
+    if (b.lo) { b.sweep(p, y, [[0, 0], [0, ph], [-t, 0]]); return; }
     b.sweep(p, y, [[0, 0], [0, ph - 0.15], [0.08, ph - 0.12], [0.08, ph], [-t - 0.06, ph], [-t, ph - 0.12], [-t, 0]]);
   });
 }
@@ -335,7 +341,7 @@ export function rail(b: Builder, pts: V3[], h = 1.05, s: Surf = STEEL, mid = 1) 
   });
 }
 /** Chain-link fence along a polyline. */
-export function fence(b: Builder, pts: V3[], h = 2.4, s: Surf = S('metal', 0x6e6c68, { wear: 0.7 })) {
+export function fence(b: Builder, pts: V3[], h = 2.4, s: Surf = S('metal', 0x8a8884, { wear: 0.6 })) {
   if (b.lo) return;
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], c = pts[i + 1], l = Math.hypot(c[0] - a[0], c[2] - a[2]);
@@ -344,7 +350,8 @@ export function fence(b: Builder, pts: V3[], h = 2.4, s: Surf = S('metal', 0x6e6
       const n = Math.max(1, Math.ceil(l / (b.hi ? 3 : 8)));
       for (let k = 0; k <= n; k++) { const t = k / n; b.box(a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t, 0.08, h + 0.1, 0.08); }
     });
-    if (b.hi) b.with({ ...s, kind: 'cutout', aux: CUT.mesh }, () => b.quad(a, c, [c[0], c[1] + h, c[2]], [a[0], a[1] + h, a[2]], [[0, 0], [l / 1.6, 0], [l / 1.6, h / 1.6], [0, h / 1.6]]));
+    // open wire strands; a cutout mesh turns into noise at range
+    if (b.hi) b.with(s, () => { for (let k = 1; k < 8; k++) { const y = h * k / 8; b.beam([a[0], a[1] + y, a[2]], [c[0], c[1] + y, c[2]], 0.02); } });
   }
 }
 
@@ -389,6 +396,15 @@ export function vent(b: Builder, x: number, y: number, z: number, s = 1) {
 export function shell(b: Builder, len: number, y0: number, top: P2[], holes: (Hole | P2[])[], t: number, s: Surf, inner: Surf = s) {
   const outline: P2[] = [[0, y0], [len, y0], ...top.slice().reverse()];
   const hs: P2[][] = holes.map((h) => (typeof h[0] === 'number' ? (([a, c, d, e]: Hole) => [[a, c], [d, c], [d, e], [a, e]] as P2[])(h as Hole) : h as P2[]));
+  if (b.lo) {
+    // far: front and back faces plus the crest only
+    b.with(s, () => {
+      b.extrude(outline, 0, 0, { holes: hs });
+      if (top.length < 4) for (let i = 0; i < top.length - 1; i++) { const [a, c] = [top[i], top[i + 1]]; b.quad([a[0], a[1], 0], [c[0], c[1], 0], [c[0], c[1], -t], [a[0], a[1], -t]); }
+    });
+    b.with(inner, () => b.extrude(outline, -t, -t, { holes: hs, back: true, front: false }));
+    return;
+  }
   b.with(s, () => b.extrude(outline, -t, 0, { holes: hs }));
   b.with(inner, () => b.extrude(outline, -t, -t, { holes: hs, back: true, front: false }));
 }
@@ -405,18 +421,6 @@ export function mission(x0: number, x1: number, y: number, h: number, seg = 6, f
   const right = half.map(([dx, dy]) => [cx + dx, y + dy] as P2).reverse();
   const left = half.slice(0, -1).map(([dx, dy]) => [cx - dx, y + dy] as P2);
   return [...left, ...right];
-}
-
-/** Ivy patch clinging to a wall. */
-export function ivy(b: Builder, x: number, y: number, w: number, h: number, z = 0.08, color = 0x8a9a68) {
-  if (b.lo) return;
-  const n = b.hi ? Math.max(2, Math.round(w * h / 1.2)) : 2;
-  b.with({ kind: 'cutout', aux: CUT.leaves, color }, () => {
-    for (let i = 0; i < n; i++) {
-      const s = b.hi ? 0.7 + b.rand() * 0.7 : Math.max(w, h) * 0.5, cx = x + (b.rand() - 0.5) * w, cy = y + (b.rand() - 0.5) * h, zz = z + b.rand() * 0.15;
-      b.panel(cx - s, cy - s, cx + s, cy + s, zz, 'unit');
-    }
-  });
 }
 
 export function debris(b: Builder, r: R4, y: number, n: number, seed: number, s: Surf) {

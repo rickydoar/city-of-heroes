@@ -42,6 +42,8 @@ export function mergeLandmarks(world: WorldSystem, lm: LandmarkSystem) {
   const ids = new Set(lm.landmarks.map((l) => l.id));
   world.landmarks = [...(world.landmarks ?? []).filter((l) => !ids.has(l.id)), ...lm.landmarks];
   (world as any).exclusions = [...((world as any).exclusions ?? []), ...(lm.exclusions ?? [])];
+  const decks = (lm as any).decks;
+  if (Array.isArray(decks) && decks.length) (world as any).decks = [...((world as any).decks ?? []), ...decks];
   mergeCollision(world, lm);
 }
 

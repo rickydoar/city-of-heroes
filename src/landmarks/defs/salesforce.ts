@@ -64,7 +64,7 @@ const cap = (S: Smp, r: number): V2[] => S.out.slice(0, -1).map(q => pt(q.s, r))
 export const salesforce: LandmarkDef = {
   id: 'salesforce', lat: 37.789779, lon: -122.396936, face: 139.7, extent: [26, 26], lod: [450, 1800, 30000], flood: 0xdfe8ff, wear: 0.12, fragility: 0.8, ao: 4,
   city: [130, 150, -1.2, 7],
-  view: [120, 60, 420, 0, 165, 0],
+  view: [-250, 220, -380, 0, 190, 0],
   build(b) {
     const S = samples(b.pick(96, 48, 24), b.mid), S2 = samples(b.pick(64, 32, 16), false);
     b.section('root');
