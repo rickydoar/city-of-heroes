@@ -1,4 +1,5 @@
-import { POWER_PICK_LEVELS, SYNERGY_POINTS, type AbilityDef, type PowerDef, type PowerId, type SlotId, type TalentNode } from '@/contracts';
+import * as contracts from '@/contracts';
+import { POWER_PICK_LEVELS, type AbilityDef, type PowerDef, type PowerId, type SlotId, type TalentNode } from '@/contracts';
 
 /** The first talent a typical player takes, and the branch they push deepest. */
 const PLAN: Record<PowerId, { first: string; focus: string }> = {
@@ -71,6 +72,9 @@ export function talentOrder(def: PowerDef, points: number): string[] {
   }
   return out;
 }
+
+// Older checkouts measured with --root lack this constant.
+const SYNERGY_POINTS: number = (contracts as any).SYNERGY_POINTS ?? 5;
 
 export interface Build { level: number; powers: PowerId[]; split: number[] }
 

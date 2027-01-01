@@ -158,6 +158,7 @@ export async function levelTo(level: number) {
 }
 
 export async function unlockChosen() {
-  for (let i = 0; i < 100 && game.state.phase !== 'playing'; i++) { step(); await wait(50); }
+  const had = ctx.powers.owned().length;
+  for (let i = 0; i < 400 && (ctx.powers.owned().length === had || game.state.phase !== 'playing'); i++) { step(); await wait(50); }
   return `  Now holding: ${ctx.powers.owned().map((id) => ctx.powers.defs.get(id)!.name).join(', ')}`;
 }

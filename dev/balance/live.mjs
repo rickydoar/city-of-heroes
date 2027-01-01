@@ -24,7 +24,7 @@ try {
       say(r.line);
       if (!r.offered) continue;
       if (shot) { await b.ev('__game.draw()'); await new Promise((ok) => setTimeout(ok, 1500)); await b.ev('__game.draw()'); const s = await b.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${shot}-${r.level}.png`, Buffer.from(s.result.data, 'base64')); }
-      for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13 });
+      await b.ev(`document.querySelector('.select [data-a=choose]').click()`);
       say(await b.ev('__live.unlockChosen()'));
     }
   }
