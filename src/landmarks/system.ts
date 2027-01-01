@@ -30,8 +30,16 @@ interface Inst {
 export async function buildLandmarks(ctx: GameContext, DEFS: LandmarkDef[]): Promise<LandmarkRuntime> {
   const sh: Shared = await createShared(ctx);
   const world = ctx.world;
-  const ground = (x: number, z: number) => { const h = world?.groundHeight?.(x, z); return Number.isFinite(h) ? h : 0; };
   const sea = world?.seaLevel ?? 0;
+  const terrain = (x: number, z: number) => { const h = world?.groundHeight?.(x, z); return Number.isFinite(h) ? h : 0; };
+  // Pier decks over water count as ground. Bound now, before the engine layers our own floors on top.
+  const worldFloor = world?.floorHeight?.bind(world);
+  const ground = (x: number, z: number) => {
+    const h = terrain(x, z);
+    if (h > sea + 1 || !worldFloor) return h;
+    const f = worldFloor(x, z, sea + 8);
+    return Number.isFinite(f) && f > h ? f : h;
+  };
   const group = new THREE.Group(); group.name = 'landmarks'; ctx.scene.add(group);
   const cw = new CollisionWorld();
   const qScale = { low: 0.5, medium: 0.75, high: 1, ultra: 1.4 }[ctx.quality] ?? 1;
@@ -41,10 +49,11 @@ export async function buildLandmarks(ctx: GameContext, DEFS: LandmarkDef[]): Pro
   const insts: Inst[] = []; const allLights: LightPoint[] = [];
   const exclusions: LandmarkSystem['exclusions'] = [];
 
-  const run = (def: LandmarkDef, frame: THREE.Matrix4, lod: number, seed: number, shared?: Section[]) => {
+  const run = (def: LandmarkDef, frame: THREE.Matrix4, lod: number, seed: number, scale: number, shared?: Section[]) => {
     const b = new Builder(lod, frame, ground, sh.sign, seed, shared);
+    if (scale !== 1) b.setScale(scale);
     def.build(b);
-    if (lod < 2 && ctx.quality !== 'low') b.bakeAO(def.ao ?? 5, lod === 0 ? 0.6 : 0.45);
+    if (lod < 2 && ctx.quality !== 'low') b.bakeAO(def.ao ?? 5, (lod === 0 ? 0.6 : 0.45) * (def.aoStrength ?? 1));
     return b;
   };
   let seed = 11; const used = new Set<number>([T.rubble, T.rust]);
@@ -54,13 +63,23 @@ export async function buildLandmarks(ctx: GameContext, DEFS: LandmarkDef[]): Pro
     if (only && !only.includes(def.id)) continue;
     const meta = list.find(l => l.id === def.id)!;
     const f0 = siteFrame(def), v = new THREE.Vector3(), hs: number[] = [];
+    let scale = 1;
+    if (def.fitGap && world?.buildings) {
+      const reach = (dir: number) => { let best = 30; for (const z of [-2, 0, 2]) for (let x = 1; x < best; x += 0.2) { v.set(dir * x, 0, z).applyMatrix4(f0); if (world.buildings!.at(v.x, v.z)) { best = x; break; } } return best; };
+      const l = reach(-1), r = reach(1);
+      if (l < def.fitGap + 1 || r < def.fitGap + 1) {
+        const L = Math.min(l, def.fitGap + 2), R = Math.min(r, def.fitGap + 2);
+        scale = THREE.MathUtils.clamp((L + R - 0.4) / (def.fitGap * 2), 0.8, 1);
+        f0.multiply(new THREE.Matrix4().makeTranslation((R - L) / 2, 0, 0));
+      }
+    }
     for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { v.set((i / 2) * def.extent[0], 0, (j / 2) * def.extent[1]).applyMatrix4(f0); hs.push(Math.max(sea, ground(v.x, v.z))); }
     hs.sort((a, b) => a - b); const y = hs[Math.round((def.seat ?? 0.6) * (hs.length - 1))];
-    const frame = siteFrame(def, y);
+    const frame = f0.clone().setPosition(f0.elements[12], y, f0.elements[14]);
     const root = new THREE.Group(); root.name = def.id; root.applyMatrix4(frame); root.updateMatrixWorld(true); group.add(root);
     const lm = createMaterial(sh, def); lm.u.uRot.value.setFromMatrix4(frame);
-    const b0 = run(def, frame, 0, seed); await tick();
-    const b1 = run(def, frame, 1, seed, b0.sections), b2 = run(def, frame, 2, seed, b0.sections);
+    const b0 = run(def, frame, 0, seed, scale); await tick();
+    const b1 = run(def, frame, 1, seed, scale, b0.sections), b2 = run(def, frame, 2, seed, scale, b0.sections);
     for (const b of [b0, b1, b2]) b.usedLayers(used);
     const inst: Inst = { def, name: meta.name, frame, inv: frame.clone().invert(), root, lm, sections: b0.sections, cols: b0.colliders, chunks: [], builders: [b0, b1, b2], geos: [null, null, null], boxes: [], bounds: new THREE.Box3(), holes: 0, holeT: [], damaged: false, idle: 0, rubble: new Map(), lightBase: allLights.length, lights: b0.lights, forced: null, anim: new Map(), radius: meta.radius, pos: new THREE.Vector3(f0.elements[12], y, f0.elements[14]), seed };
     allLights.push(...b0.lights);
@@ -141,7 +160,7 @@ export async function buildLandmarks(ctx: GameContext, DEFS: LandmarkDef[]): Pro
     fx.puff(wc, Math.min(50, rad * 1.2 + 6 * hs), rad, 14, 4 * hs);
     fx.burst(tmp2.copy(wc).setY(wc.y + 4 * hs), Math.min(3, rad * 0.08 + 0.4) * hs, rad, 16, 14 * Math.max(0.5, hs));
     ctx.destruction?.debris?.(wc, s.surface, 40, 14);
-    if (g > sea - 1 && !world?.isWater?.(wc.x, wc.z)) {
+    if (g > sea - 1 && (g > terrain(wc.x, wc.z) + 1 || !world?.isWater?.(wc.x, wc.z))) {
       const h = Math.min(14, Math.max(1.2 * hs, Math.cbrt(size.x * size.y * size.z) * 0.16));
       const b = new Builder(1, new THREE.Matrix4(), () => 0, sh.sign, s.id * 31 + 5); b.aoHeight = 0;
       const R = rng(s.id + 3), rx = Math.min(70, size.x * 0.6 + 2 * hs), rz = Math.min(70, size.z * 0.6 + 2 * hs);

@@ -1,0 +1,16 @@
+de_balie polyhaven-hdris-interiors 0.6
+reading_room polyhaven-hdris-interiors 0.5
+de_balie polyhaven-hdris-interiors 0.1
+de_balie polyhaven-hdris-interiors 0.85
+de_balie polyhaven-hdris-interiors 0.35
+reading_room polyhaven-hdris-interiors 0.0
+comfy_cafe polyhaven-hdris-interiors 0.2
+witsand_woolshop polyhaven-hdris-interiors-2 0.3
+decor_shop polyhaven-hdris-interiors 0.9
+warm_restaurant polyhaven-hdris-interiors-2 0.1
+newman_cafeteria polyhaven-hdris-interiors 0.7
+witsand_woolshop polyhaven-hdris-interiors-2 0.8
+leadenhall_market polyhaven-hdris-interiors 0.45
+leadenhall_market polyhaven-hdris-interiors 0.95
+de_balie polyhaven-hdris-interiors 0.6
+leadenhall_market polyhaven-hdris-interiors 0.2

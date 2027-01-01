@@ -12,12 +12,16 @@ export interface LandmarkDef extends Site, MatSetup {
   seat?: number;
   /** Radius in meters of baked ambient occlusion. */
   ao?: number;
+  /** Strength multiplier of baked ambient occlusion. */
+  aoStrength?: number;
   /** Distances at which LOD 1 and LOD 2 take over, and beyond which the landmark is hidden. */
   lod?: [number, number, number];
   /** Extra exclusion circles in local [x,z,r]. */
   clear?: [number, number, number][];
   /** Multiplier on impact damage. */
   fragility?: number;
+  /** Half width of a structure spanning a street: it is centred and narrowed to fit between neighbouring world buildings. */
+  fitGap?: number;
   /** Scale of impact holes and debris for small structures. */
   hitScale?: number;
   /** Suggested preview camera in local coords: [camX,camY,camZ, lookX,lookY,lookZ]. */

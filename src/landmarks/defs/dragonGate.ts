@@ -5,10 +5,10 @@ import type { LandmarkDef } from '../types';
 // Layout measured from photographs of the gate. Local +z faces south onto Bush St, +x is east.
 const INNER = 3.0, OUTER = 5.5, PW = 0.55, PLAT = 0.4, PTOP = PLAT + 3.2;
 const SIDE_C = (INNER + OUTER) / 2;
-const SIDE: Roof = { hx: 2.6, hz: 1.3, y: PTOP + 0.95, h: 1.15, wash: 'blue' };
-const MAIN: Roof = { hx: 5.05, hz: 1.75, y: PTOP + 2.75, h: 1.55, wash: 'red' };
+const SIDE: Roof = { hx: 2.6, hz: 1.3, y: PTOP + 0.95, h: 1.22, wash: 'blue' };
+const MAIN: Roof = { hx: 5.05, hz: 1.8, y: PTOP + 2.85, h: 1.7, wash: 'red' };
 
-const GLAZE = 0x5a8a80, GLAZE_D = 0x4a746c, WOOD = 0x6a5440, STONE = 0xaeb0b2, LION = 0x7e7e80, RED = 0x8a2620;
+const GLAZE = 0x4c8076, GLAZE_D = 0x3e6a62, WOOD = 0x6e5640, STONE = 0xb0b3b8, LION = 0x7c7d82, RED = 0x8a2620;
 const FONT = '"Kaiti TC","KaiTi","Noto Serif CJK TC","Noto Sans CJK TC",serif';
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -191,12 +191,9 @@ function emit(b: Builder, m: Mesh, mat: () => void, mirror = 1, tone: (f: number
   mat();
   for (let t = 0; t < idx.length; t += 3) {
     const tri = mirror > 0 ? [idx[t], idx[t + 1], idx[t + 2]] : [idx[t], idx[t + 2], idx[t + 1]];
-    // pick the projection plane per triangle so UVs never collapse
-    const o0 = tri[0] * 3, ax = Math.abs(nor[o0]), ay = Math.abs(nor[o0 + 1]), az = Math.abs(nor[o0 + 2]);
-    const [iu, iv] = ax > ay && ax > az ? [2, 1] : ay > az ? [0, 2] : [0, 1];
     for (const i of tri) {
       const o = i * 3;
-      b.vert(pos[o] * mirror, pos[o + 1], pos[o + 2], nor[o] * mirror, nor[o + 1], nor[o + 2], pos[o + iu] * 2.5, pos[o + iv] * 2.5);
+      b.vert(pos[o] * mirror, pos[o + 1], pos[o + 2], nor[o] * mirror, nor[o + 1], nor[o + 2], (pos[o] + pos[o + 2] * 0.7) * 2.5, (pos[o + 1] + pos[o + 2] * 0.45 - pos[o] * 0.2) * 2.5);
       const a = b.buf.a, w = b.buf.n - STRIDE + 6;
       a[w] *= sh[i]; a[w + 1] *= sh[i]; a[w + 2] *= sh[i];
     }
@@ -225,16 +222,13 @@ interface Roof { hx: number; hz: number; y: number; h: number; wash: 'red' | 'bl
 const roofProf = (t: number) => 0.82 * t + 0.18 * t * t;
 const PITCH = 0.34;
 
-/** Soffit boards under the eaves, washed by the colored uplights at night. */
-function soffit(b: Builder, wash: Roof['wash']) {
-  const slot = b.sign('dg:soffit:' + wash, 1, (g, W, H) => {
-    g.fillStyle = wash === 'red' ? '#5a4232' : '#4c4650'; g.fillRect(0, 0, W, H);
-    const gr = g.createLinearGradient(0, H, 0, 0);
-    gr.addColorStop(0, wash === 'red' ? 'rgba(150,40,30,0.75)' : 'rgba(50,60,170,0.75)'); gr.addColorStop(1, 'rgba(60,50,45,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, W, H);
-    g.fillStyle = 'rgba(20,14,10,0.45)'; for (let i = 0; i < 4; i++) g.fillRect((i * W) / 4, 0, 6, H);
+/** Soffit boards under the crown, washed red by the uplights at night. */
+function soffit(b: Builder) {
+  const slot = b.sign('dg:soffit', 1, (g, W, H) => {
+    g.fillStyle = '#5c4836'; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(20,14,10,0.4)'; for (let i = 0; i < 4; i++) g.fillRect((i * W) / 4, 0, 6, H);
   });
-  if (wash === 'red') b.mat(0xffffff, M.sign, { glow: 0.16, p: 1 }); else b.mat(0xffffff, M.sign, { glow: 1.6 });
+  b.mat(0xffffff, M.sign, { glow: 0.2, p: 1 });
   return slot;
 }
 
@@ -263,19 +257,20 @@ function roof(b: Builder, R: Roof, seed: number, lift: number) {
     const G = (i: number, j: number, up = 0) => { const d = (j / nv) * hz, e = E - d; return P(lerp(-e, e, i / nu), d, up); };
     glaze(b, GLAZE_D, b.hi ? 0.95 : 1.15);
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) b.quad(G(i, j), G(i + 1, j), G(i + 1, j + 1), G(i, j + 1));
-    wood(b, 0.8);
+    wood(b, 1.0, 0.6);
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) b.quad(G(i + 1, j, -0.07), G(i, j, -0.07), G(i, j + 1, -0.07), G(i + 1, j + 1, -0.07));
-    if (b.mid) {
-      const sl = soffit(b, R.wash), reps = Math.max(1, Math.round((E * 2) / (pitch * 4))), rows = 3;
+    if (b.mid && R.wash === 'red') {
+      const sl = soffit(b), reps = Math.max(1, Math.round((E * 2) / (pitch * 4))), rows = 3;
       for (let j = 0; j < rows; j++) for (let i = 0; i < reps; i++) {
         const Q = (ii: number, jj: number) => { const d = (jj / rows) * hz * 0.98, e = E - d - 0.01; return P(lerp(-e, e, ii / reps), d, -0.085); };
         const v0 = lerp(sl.v0, sl.v1, j / rows), v1 = lerp(sl.v0, sl.v1, (j + 1) / rows);
         b.quad(Q(i + 1, j), Q(i, j), Q(i, j + 1), Q(i + 1, j + 1), [sl.u0, v0, sl.u1, v1]);
+        for (let k = 0; k < 6; k++) { const o = b.buf.n - (6 - k) * STRIDE + 12, top = k === 2 || k === 4 || k === 5; b.buf.a[o] = 0.22 * (1 - 0.75 * ((j + (top ? 1 : 0)) / rows)); }
       }
     }
     // fascia
-    wood(b, 0.7);
-    for (let i = 0; i < nu; i++) b.quad(G(i, 0, -0.1), G(i + 1, 0, -0.1), G(i + 1, 0, 0), G(i, 0, 0));
+    wood(b, 0.55);
+    for (let i = 0; i < nu; i++) b.quad(G(i, 0, -0.09), G(i + 1, 0, -0.09), G(i + 1, 0, 0), G(i, 0, 0));
     if (!b.mid) continue;
 
     const nT = Math.floor((E * 2 - 0.2) / pitch), u0 = -((nT - 1) * pitch) / 2;
@@ -285,7 +280,7 @@ function roof(b: Builder, R: Roof, seed: number, lift: number) {
       if (dMax < 0.12) continue;
       // rafter
       if (b.hi) {
-        wood(b, 0.95 + rnd() * 0.12);
+        wood(b, 1.1 + rnd() * 0.12, 0.35);
         const segs = 2;
         for (let s = 0; s < segs; s++) b.beam(P(u, 0.03 + ((dMax - 0.03) * s) / segs, -0.12), P(u, 0.03 + ((dMax - 0.03) * (s + 1)) / segs, -0.12), 0.085, 0.1, s === 0);
       }
@@ -316,7 +311,7 @@ function roof(b: Builder, R: Roof, seed: number, lift: number) {
         if (s > 0) { const C = ring(d0, r * 0.92); b.keep(() => { b.shade(0.7); for (let k = 0; k < K; k++) b.quad(C[k].p, A[k].p, A[k + 1].p, C[k + 1].p); }); }
         // overlapping pan tile beside the roll
         if (i < nT - 1 && d1 < E - Math.abs(u + pitch) - 0.02) {
-          glaze(b, GLAZE, f * (0.8 + rnd() * 0.14));
+          glaze(b, GLAZE, f * (0.72 + rnd() * 0.14));
           const l = u + 0.07, rr = u + pitch - 0.07, mm = u + pitch / 2;
           b.quad(P(l, d0, 0.05), P(mm, d0, 0.03), P(mm, d1, 0.005), P(l, d1, 0.02));
           b.quad(P(mm, d0, 0.03), P(rr, d0, 0.05), P(rr, d1, 0.02), P(mm, d1, 0.005));
@@ -350,7 +345,7 @@ function roof(b: Builder, R: Roof, seed: number, lift: number) {
   }
   // purlins
   if (b.mid) {
-    wood(b, 1.05);
+    wood(b, 1.2);
     for (const d of [0.42, hz * 0.62, hz - 0.02]) {
       const py = y + prof(d / hz) - 0.25, ex = hx - d, ez = hz - d;
       for (const sd of d > hz - 0.1 ? [0] : [-1, 1]) {
@@ -433,11 +428,11 @@ function chiwen(b: Builder, s: number, tall: boolean) {
     b.pop(); return;
   }
   const spine: V3[] = tall ? [[0.05, -0.1, 0], [0.18, 0.22, 0], [0.2, 0.52, 0], [0.13, 0.76, 0], [0.05, 0.9, 0]] : [[0.05, -0.1, 0], [0.18, 0.2, 0], [0.2, 0.45, 0], [0.16, 0.62, 0]];
-  const sp = spline(spine, 10), rr = (t: number) => lerp(0.26, tall ? 0.11 : 0.12, t);
+  const sp = spline(spine, 10), rr = (t: number) => lerp(0.28, tall ? 0.12 : 0.13, t);
   const { s: sc, m } = sculpted(tall ? 'chiT' : 'chiS', () => {
     const q = new Sculpt();
     q.box([-0.05, -0.14, 0], [0.4, 0.17, 0.17], 0.08, 0.06);
-    q.ell([-0.12, 0.1, 0], [0.32, 0.24, 0.2], 0.08);
+    q.ell([-0.12, 0.1, 0], [0.34, 0.26, 0.21], 0.08);
     q.cap([-0.2, 0.14, 0], [-0.48, 0.1, 0], 0.16, 0.12, 0.06);
     q.ell([-0.5, 0.19, 0], [0.08, 0.07, 0.12], 0.04);
     q.cap([-0.2, -0.22, 0], [-0.48, -0.24, 0], 0.1, 0.08, 0.05);
@@ -461,7 +456,7 @@ function chiwen(b: Builder, s: number, tall: boolean) {
       const rad = rr(r / 10), xx = sp[r][0] + (c + (r % 2) * 0.4 - 0.2) * rad * 0.55, yy = sp[r][1];
       const p = sc.hit([xx, yy, z * 0.5], [xx, yy, 0]);
       if (Math.abs(p[2]) < 0.03) continue;
-      blob(b, p, [rad * 0.3, rad * 0.26, 0.02], 6);
+      blob(b, p, [rad * 0.32, rad * 0.27, 0.018], 5);
     }
     sweep(b, spline([[-0.55, 0.0, z * 0.08], [-0.4, 0.0, z * 0.15], [-0.24, -0.07, z * 0.2], [-0.3, -0.16, z * 0.19], [-0.5, -0.17, z * 0.12]], 10), 0.024, 5);
     sweep(b, spline([[-0.2, 0.28, z * 0.12], [-0.05, 0.36, z * 0.15], [0.06, 0.48, z * 0.14]], 5), t => 0.04 * (1 - t * 0.8), 5, { caps: false });
@@ -478,17 +473,17 @@ function chiwen(b: Builder, s: number, tall: boolean) {
 
 /** Gilded dragon crawling along the ridge toward +x. */
 function dragon(b: Builder) {
-  const gold = (f = 1) => b.mat(0xa07a52, M.glaze, { glow: 0.45 }).shade(f);
+  const gold = (f = 1) => b.mat(0xa67c4e, M.glaze, { glow: 0.45 }).shade(f);
   const dark = (f = 1) => b.mat(0x4a4236, M.glaze, { glow: 0.4 }).shade(f);
   const ctrl: V3[] = [[-1.12, 0.3, 0], [-0.98, 0.12, 0.02], [-0.78, 0.14, 0], [-0.6, 0.3, -0.03], [-0.4, 0.28, 0], [-0.22, 0.13, 0.03], [0.0, 0.2, 0], [0.18, 0.4, -0.02], [0.4, 0.38, 0.02], [0.58, 0.16, 0], [0.78, 0.16, 0], [0.9, 0.36, 0], [0.94, 0.54, 0]];
-  const path = spline(ctrl, b.pick(80, 20, 8));
-  const rad = (t: number) => 0.035 + 0.085 * sm(0, 0.7, t) - 0.02 * sm(0.85, 1, t);
+  const path = spline(ctrl, b.pick(72, 20, 8));
+  const rad = (t: number) => 0.04 + 0.095 * sm(0, 0.65, t) - 0.025 * sm(0.85, 1, t);
   gold();
-  sweep(b, path, rad, 12, { bump: b.hi ? (t, a) => 1 + 0.06 * Math.sin(t * 160 + Math.sin(a * 6) * 1.2) : undefined });
-  const hd: V3 = [1.0, 0.6, 0], H = (x: number, y: number, z: number): V3 => [hd[0] + x, hd[1] + y, z];
+  sweep(b, path, rad, 12, { bump: b.hi ? (t, a) => 1 + 0.035 * Math.sin(t * 120 + Math.sin(a * 5) * 1.5) : undefined });
+  const hd: V3 = [1.0, 0.6, 0], H = (x: number, y: number, z: number): V3 => [hd[0] + x * 1.1, hd[1] + y * 1.15, z * 1.15];
   dark(1.3);
   if (!b.hi) { b.box(hd[0] + 0.06, hd[1] - 0.1, 0, 0.34, 0.2, 0.18, { bottom: true }); return; }
-  dark(1.6); blob(b, hd, [0.15, 0.13, 0.12], 12);
+  dark(1.6); blob(b, hd, [0.16, 0.15, 0.13], 12);
   sweep(b, [H(0.05, 0.03, 0), H(0.2, 0.04, 0), H(0.32, 0.09, 0)], t => 0.085 - t * 0.03, 8, { flat: 1.15 });
   blob(b, H(0.32, 0.11, 0), [0.05, 0.05, 0.07], 8);
   sweep(b, [H(0.04, -0.08, 0), H(0.17, -0.13, 0), H(0.27, -0.11, 0)], t => 0.055 - t * 0.025, 6, { flat: 1.2 });
@@ -506,7 +501,7 @@ function dragon(b: Builder) {
   dark(1.3);
   for (let i = 6; i < path.length - 4; i += 3) {
     const p = V(path[i]), d = V(path[i + 1]).sub(V(path[i - 1])).normalize(), up = new THREE.Vector3(-d.y, d.x, 0), r = rad(i / (path.length - 1));
-    sweep(b, [A3(p.clone().addScaledVector(up, r * 0.8)), A3(p.clone().addScaledVector(up, r + 0.05).addScaledVector(d, -0.05))], t => 0.04 * (1 - t), 4, { flat: 0.4, caps: false });
+    sweep(b, [A3(p.clone().addScaledVector(up, r * 0.8)), A3(p.clone().addScaledVector(up, r + 0.045).addScaledVector(d, -0.06))], t => 0.045 * (1 - t), 3, { flat: 0.4, caps: false });
   }
   for (let i = -2; i <= 2; i++) sweep(b, spline([[-1.1, 0.28, 0], [-1.2 + i * 0.03, 0.42, i * 0.01], [-1.28 + i * 0.07, 0.54 - Math.abs(i) * 0.04, 0]], 5), t => 0.045 * (1 - t * 0.9), 5, { flat: 0.5, caps: false });
   gold(0.95);
@@ -589,9 +584,9 @@ function inscription(text: string) {
     g.textAlign = 'center'; g.textBaseline = 'middle';
     chars.forEach((ch, i) => {
       const x = W * (0.17 + (0.7 * i) / 3) - s / 2, y = (H - s) / 2;
-      brush(g, ch, x + 4, y + 5, s, '#3e3c36', 0.07);
-      brush(g, ch, x, y, s, '#6e6c60', 0.05);
-      brush(g, ch, x - 1, y - 1, s, '#807e70', 0.02);
+      brush(g, ch, x + 4, y + 5, s, '#35332e', 0.07);
+      brush(g, ch, x, y, s, '#625f54', 0.05);
+      brush(g, ch, x - 1, y - 1, s, '#747166', 0.02);
     });
     g.font = `bold ${s * 0.2}px ${FONT}`; g.fillStyle = '#5a5648';
     [...'中華民國'].forEach((ch, i) => g.fillText(ch, W * 0.045, H * (0.24 + i * 0.17)));
@@ -621,7 +616,7 @@ function lintel(b: Builder, cx: number, text: string, stub: number) {
 /** Dougong cluster on top of a pillar: crossed arms with paired forward cantilevers. */
 function dougong(b: Builder, x: number, y: number, H: number, k = 1) {
   wood(b, 1);
-  const t = H / 4.4, w = 0.27 * k, o = 0.3 * k;
+  const t = H / 4.4, w = 0.29 * k, o = 0.32 * k;
   if (b.lod === 2) { b.frustum(x, y, 0, 0.6, 0.6, 1.2 * k, 1.5 * k, H, { bottom: true }); return; }
   b.frustum(x, y, 0, 0.56 * k, 0.56 * k, 0.72 * k, 0.72 * k, t * 0.5, { bottom: true }); b.box(x, y + t * 0.5, 0, 0.72 * k, t * 0.4, 0.72 * k);
   wood(b, 1.08); arm(b, x, y + t * 0.9, 0, 1.25 * k, t, w); arm(b, x, y + t * 0.9, 0, 1.2 * k, t * 0.98, w, Math.PI / 2);
@@ -703,7 +698,7 @@ function drawPlaque(g: CanvasRenderingContext2D, W: number, H: number) {
 }
 
 function plaque(b: Builder, hang: number) {
-  const w = 2.05, h = 0.72, y = hang - 2.05, d = 0.12;
+  const w = 2.05, h = 0.72, y = hang - 2.2, d = 0.12;
   paint(b, RED, 0.4); b.box(0, y, 0, w, h, d, { bottom: true });
   b.solid(0, 0, w, 0.3, y, y + h);
   for (const r of [0, Math.PI]) b.at(0, 0, 0, r, () => {
@@ -732,7 +727,7 @@ function lionSculpt() {
   q.ell([0, 0.3, -0.2], [0.3, 0.3, 0.3], 0.08);
   q.cap([0, 0.4, -0.16], [0, 0.78, 0.02], 0.28, 0.28, 0.1);
   q.ell([0, 0.56, 0.12], [0.29, 0.32, 0.27], 0.1);
-  q.ell([0, 0.4, 0.13], [0.25, 0.2, 0.24], 0.08);
+  q.ell([0, 0.42, 0.14], [0.26, 0.22, 0.25], 0.08);
   for (const s of [-1, 1]) {
     q.ell([s * 0.25, 0.25, -0.16], [0.13, 0.23, 0.26], 0.06);
     q.cap([s * 0.28, 0.08, -0.2], [s * 0.29, 0.07, 0.06], 0.085, 0.08, 0.04);
@@ -740,11 +735,11 @@ function lionSculpt() {
     q.ell([s * 0.23, 0.66, 0.12], [0.13, 0.17, 0.16], 0.07);
   }
   // planted foreleg
-  q.cap([-0.22, 0.64, 0.15], [-0.235, 0.16, 0.27], 0.125, 0.1, 0.06);
+  q.cap([-0.22, 0.64, 0.15], [-0.235, 0.16, 0.27], 0.13, 0.108, 0.06);
   q.ell([-0.235, 0.085, 0.32], [0.135, 0.09, 0.14], 0.04);
   for (let i = 0; i < 4; i++) q.ell([-0.335 + i * 0.067, 0.065, 0.43 - Math.abs(i - 1.5) * 0.012], [0.039, 0.065, 0.075], 0.012);
   // raised foreleg
-  q.cap([0.22, 0.64, 0.15], [0.25, 0.43, 0.25], 0.125, 0.105, 0.06);
+  q.cap([0.22, 0.64, 0.15], [0.25, 0.43, 0.25], 0.13, 0.112, 0.06);
   q.ell([0.23, 0.36, 0.33], [0.14, 0.085, 0.14], 0.04, false, 0.45);
   for (let i = 0; i < 4; i++) q.cap([0.13 + i * 0.067, 0.36, 0.39], [0.12 + i * 0.073, 0.27 + Math.abs(i - 1.5) * 0.01, 0.47], 0.037, 0.032, 0.012);
   // mane mass and squared skull
@@ -753,27 +748,27 @@ function lionSculpt() {
   q.ell([0, 1.27, 0.12], [0.27, 0.13, 0.23], 0.07);
   for (const s of [-1, 1]) {
     q.ell([s * 0.27, 1.0, 0.12], [0.11, 0.2, 0.17], 0.06);
-    q.ell([s * 0.2, 1.03, 0.3], [0.1, 0.09, 0.1], 0.05);
+    q.ell([s * 0.2, 1.04, 0.31], [0.09, 0.08, 0.09], 0.05);
     q.cap([s * 0.05, 1.165, 0.37], [s * 0.25, 1.22, 0.31], 0.045, 0.05, 0.04);
     // ears
-    q.cap([s * 0.27, 1.27, 0.16], [s * 0.35, 1.34, 0.14], 0.07, 0.04, 0.04);
+    q.cap([s * 0.26, 1.27, 0.16], [s * 0.33, 1.35, 0.13], 0.07, 0.045, 0.04);
   }
-  // muzzle
-  q.box([0, 1.015, 0.35], [0.2, 0.05, 0.11], 0.045, 0.05);
+  // muzzle and jaw as one mass
+  q.ell([0, 0.92, 0.27], [0.27, 0.15, 0.17], 0.06);
+  q.box([0, 0.92, 0.31], [0.2, 0.13, 0.14], 0.07, 0.05);
+  q.box([0, 1.02, 0.36], [0.2, 0.05, 0.11], 0.045, 0.04);
+  q.box([0, 0.81, 0.33], [0.16, 0.042, 0.12], 0.04, 0.04);
   q.cap([0, 1.17, 0.33], [0, 1.08, 0.44], 0.04, 0.055, 0.04);
-  q.ell([0, 1.065, 0.465], [0.065, 0.06, 0.06], 0.025);
-  for (const s of [-1, 1]) q.ell([s * 0.075, 1.045, 0.455], [0.05, 0.042, 0.045], 0.025);
-  // lower jaw
-  q.box([0, 0.815, 0.32], [0.17, 0.04, 0.12], 0.038, 0.05);
-  q.ell([0, 0.88, 0.22], [0.24, 0.12, 0.12], 0.06);
+  q.ell([0, 1.065, 0.47], [0.062, 0.058, 0.058], 0.025);
+  for (const s of [-1, 1]) q.ell([s * 0.072, 1.045, 0.46], [0.048, 0.04, 0.045], 0.025);
   // tail
   q.cap([0, 0.15, -0.46], [0, 0.48, -0.47], 0.09, 0.11, 0.05); q.ell([0, 0.56, -0.43], [0.15, 0.14, 0.1], 0.05);
   // mouth, eye sockets, nostrils
-  q.box([0, 0.905, 0.42], [0.185, 0.068, 0.14], 0.04, 0.02, true);
+  q.box([0, 0.905, 0.44], [0.17, 0.07, 0.15], 0.035, 0.015, true);
   for (const s of [-1, 1]) {
-    q.ell([s * 0.2, 0.925, 0.36], [0.06, 0.06, 0.08], 0.02, true);
+    q.cap([s * 0.13, 0.905, 0.42], [s * 0.195, 0.93, 0.4], 0.062, 0.045, 0.015, true);
     q.ell([s * 0.135, 1.125, 0.385], [0.058, 0.052, 0.06], 0.02, true);
-    q.ell([s * 0.07, 1.035, 0.5], [0.02, 0.018, 0.03], 0.01, true);
+    q.ell([s * 0.068, 1.035, 0.505], [0.02, 0.018, 0.03], 0.01, true);
   }
   return q;
 }
@@ -797,42 +792,42 @@ function ridgeLine(b: Builder, path: V3[], nrm: (i: number) => V3, r: number | (
 function curl(b: Builder, p: V3, n: V3, r: number, dir = 1) {
   const N = V(n).normalize(), t1 = new THREE.Vector3().crossVectors(N, Math.abs(N.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0)).normalize(), t2 = new THREE.Vector3().crossVectors(N, t1);
   b.pushM(new THREE.Matrix4().makeBasis(t1, N, t2.clone().negate()).setPosition(V(p)));
-  b.keep(() => { b.shade(0.72); b.lathe(0, -r * 0.35, 0, [[r * 1.02, 0], [r * 0.95, r * 0.42], [r * 0.5, r * 0.62], [0, r * 0.66]], 8); });
+  b.keep(() => { b.shade(0.86); b.lathe(0, -r * 0.35, 0, [[r * 1.02, 0], [r * 0.9, r * 0.45], [0, r * 0.68]], 9); });
   b.pop();
-  const pts: V3[] = [], m = 15;
+  const pts: V3[] = [], m = 12;
   for (let i = 0; i <= m; i++) {
     const u = i / m, a = u * 12.5 * dir, rr = r * (0.86 - u * 0.78);
-    pts.push(A3(V(p).addScaledVector(t1, Math.cos(a) * rr).addScaledVector(t2, Math.sin(a) * rr).addScaledVector(N, r * (0.12 + 0.26 * Math.sqrt(u)))));
+    pts.push(A3(V(p).addScaledVector(t1, Math.cos(a) * rr).addScaledVector(t2, Math.sin(a) * rr).addScaledVector(N, r * (0.14 + 0.2 * Math.sqrt(u)))));
   }
-  b.keep(() => { b.shade(1.12); ridgeLine(b, pts, () => n, t => r * (0.17 - t * 0.06), 3, 0.9); });
+  b.keep(() => { b.shade(1.12); ridgeLine(b, pts, () => n, t => r * (0.2 - t * 0.07), 3, 0.9); });
 }
 
 function bell(b: Builder, x: number, y: number, z: number, s: number) {
-  const prof: V2[] = [[0, 0], [0.04, 0.008], [0.068, 0.035], [0.08, 0.07], [0.088, 0.078], [0.088, 0.092], [0.08, 0.1], [0.07, 0.13], [0.045, 0.155], [0.018, 0.165], [0.016, 0.2]];
-  b.lathe(x, y, z, prof.map(([r, h]) => [r * s, h * s] as V2), 12);
-  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; blob(b, [x + Math.cos(a) * 0.074 * s, y + 0.05 * s, z + Math.sin(a) * 0.074 * s], [0.016 * s, 0.016 * s, 0.016 * s], 5); }
+  const prof: V2[] = [[0, 0], [0.045, 0.01], [0.072, 0.035], [0.084, 0.07], [0.09, 0.076], [0.09, 0.09], [0.084, 0.096], [0.084, 0.108], [0.088, 0.112], [0.082, 0.122], [0.066, 0.15], [0.035, 0.168], [0.02, 0.172], [0.02, 0.23]];
+  b.lathe(x, y, z, prof.map(([r, h]) => [r * s, h * s] as V2), 12, { sz: 0.8 });
+  for (let i = 0; i < 6; i++) { const a = (i / 5 - 0.5) * 2.6; blob(b, [x + Math.sin(a) * 0.078 * s, y + 0.048 * s, z + Math.cos(a) * 0.062 * s], [0.017 * s, 0.017 * s, 0.012 * s], 5, [0, a, 0]); }
 }
 
 function lion(b: Builder, mirror: number, cub: boolean) {
   const mat = (f = 1) => b.mat(LION, M.plain, { tex: T.concrete, glow: 0.25 }).shade(f);
   if (b.lod === 2) { mat(); b.frustum(0, 0, -0.05, 0.66, 0.9, 0.56, 0.6, 0.85, { oz: 0.1 }); b.box(0, 0.85, 0.1, 0.7, 0.5, 0.66); return; }
-  const { s, m } = sculpted('lion', lionSculpt, [-0.5, -0.06, -0.66], [0.5, 1.5, 0.62], b.hi ? 0.028 : 0.075);
+  const { s, m } = sculpted('lion', lionSculpt, [-0.5, -0.06, -0.66], [0.5, 1.5, 0.62], b.hi ? 0.031 : 0.075);
   emit(b, m, () => mat(), mirror, (f, p) => {
-    const mouth = Math.abs(p[0]) < 0.25 && p[1] > 0.84 && p[1] < 0.972 && p[2] > 0.24 && p[2] < 0.43;
-    return mouth ? f * 0.35 : f * (0.94 + 0.07 * Math.sin(p[0] * 9 + p[1] * 7 + p[2] * 5));
+    const mouth = Math.abs(p[0]) < 0.25 && p[1] > 0.835 && p[1] < 0.975 && p[2] > 0.28 && p[2] < 0.44 - Math.max(0, Math.abs(p[0]) - 0.14) * 0.8;
+    return mouth ? f * 0.22 : f * (0.94 + 0.07 * Math.sin(p[0] * 9 + p[1] * 7 + p[2] * 5));
   });
   const X = (p: V3): V3 => [p[0] * mirror, p[1], p[2]];
   mat(0.95);
   if (cub) {
-    blob(b, X([0.22, 0.15, 0.33]), [0.15, 0.16, 0.16], 12); blob(b, X([0.22, 0.15, 0.46]), [0.13, 0.12, 0.08], 12);
+    blob(b, X([0.22, 0.15, 0.3]), [0.15, 0.16, 0.18], 12); blob(b, X([0.22, 0.15, 0.44]), [0.145, 0.13, 0.1], 12);
     if (b.hi) {
-      blob(b, X([0.22, 0.15, 0.535]), [0.075, 0.035, 0.035], 8);
-      blob(b, X([0.22, 0.18, 0.555]), [0.03, 0.025, 0.02], 6);
-      for (const e of [-1, 1]) { mat(1.1); blob(b, X([0.22 + e * 0.05, 0.205, 0.53]), [0.022, 0.02, 0.016], 6); mat(0.6); blob(b, X([0.22 + e * 0.05, 0.205, 0.545]), [0.008, 0.008, 0.004], 5); }
-      mat(0.35); blob(b, X([0.22, 0.1, 0.535]), [0.065, 0.022, 0.02], 8);
-      mat(1.1); sweep(b, spline([X([0.14, 0.12, 0.5]), X([0.17, 0.075, 0.545]), X([0.27, 0.075, 0.545]), X([0.3, 0.12, 0.5])], 8), 0.012, 5);
+      blob(b, X([0.22, 0.15, 0.53]), [0.08, 0.035, 0.035], 8);
+      blob(b, X([0.22, 0.18, 0.55]), [0.03, 0.024, 0.02], 6);
+      for (const e of [-1, 1]) { mat(1.1); blob(b, X([0.22 + e * 0.052, 0.205, 0.525]), [0.02, 0.018, 0.014], 6); mat(0.6); blob(b, X([0.22 + e * 0.052, 0.205, 0.538]), [0.007, 0.007, 0.004], 5); }
+      mat(0.5); blob(b, X([0.22, 0.105, 0.535]), [0.06, 0.014, 0.02], 8);
+      mat(1.1); sweep(b, spline([X([0.14, 0.125, 0.5]), X([0.17, 0.082, 0.545]), X([0.27, 0.082, 0.545]), X([0.3, 0.125, 0.5])], 8), 0.011, 5);
       mat();
-      for (let i = 0; i < 11; i++) { const a = (i / 11) * Math.PI * 2; curl(b, X([0.22 + Math.cos(a) * 0.135, 0.15 + Math.sin(a) * 0.13, 0.46]), X([Math.cos(a) * 0.6, Math.sin(a) * 0.6, 0.8]), 0.04); }
+      for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + 0.3, rr = 0.115 + (i % 2) * 0.012; if (Math.sin(a) > 0.7) continue; curl(b, X([0.22 + Math.cos(a) * rr, 0.15 + Math.sin(a) * rr * 0.9, 0.48 + (i % 2) * 0.01]), X([Math.cos(a) * 0.7, Math.sin(a) * 0.7, 0.7]), 0.04); }
     }
   } else {
     blob(b, X([0.22, 0.16, 0.36]), [0.16, 0.16, 0.16], 16);
@@ -859,79 +854,91 @@ function lion(b: Builder, mirror: number, cub: boolean) {
 
   // eyes
   for (const e of [-1, 1]) {
-    b.mat(0x8a8c7c, M.plain, { tex: T.concrete, glow: 0.25 }); blob(b, [e * 0.135, 1.125, 0.365], [0.046, 0.045, 0.042], 12);
-    mat(0.62); blob(b, [e * 0.14, 1.125, 0.405], [0.014, 0.014, 0.006], 6);
+    b.mat(0x80847a, M.plain, { tex: T.concrete, glow: 0.25 }); blob(b, [e * 0.135, 1.125, 0.365], [0.046, 0.045, 0.042], 12);
+    mat(0.75); blob(b, [e * 0.14, 1.125, 0.405], [0.012, 0.012, 0.005], 6);
     mat(1.05); const lid: V3[] = [];
     for (let i = 0; i <= 14; i++) { const a = (i / 14) * Math.PI * 2; lid.push([e * 0.135 + Math.cos(a) * 0.052, 1.125 + Math.sin(a) * 0.048, 0.372 - e * Math.cos(a) * 0.012]); }
-    sweep(b, lid, 0.012, 5, { caps: false });
-    mat(0.3); blob(b, [e * 0.07, 1.035, 0.478], [0.017, 0.015, 0.012], 6);
+    sweep(b, lid, 0.011, 4, { caps: false });
+    mat(0.3); blob(b, [e * 0.068, 1.035, 0.484], [0.017, 0.015, 0.012], 6);
   }
   // lips
-  const lip: V3[] = spline([[0, 0.975, 0.47], [0.1, 0.97, 0.465], [0.18, 0.975, 0.44], [0.245, 0.975, 0.36], [0.255, 0.925, 0.32], [0.225, 0.875, 0.36], [0.17, 0.835, 0.43], [0.08, 0.83, 0.45], [0, 0.83, 0.452]], 22);
+  const lip = spline([[0, 0.982, 0.468], [0.1, 0.98, 0.462], [0.17, 0.982, 0.44], [0.225, 0.975, 0.4], [0.248, 0.935, 0.37], [0.23, 0.89, 0.385], [0.18, 0.845, 0.425], [0.1, 0.828, 0.448], [0, 0.826, 0.452]], 24);
   mat(1.08);
-  for (const e of [-1, 1]) sweep(b, lip.map(p => [p[0] * e, p[1], p[2]] as V3), 0.019, 6, { up: [0, 1, 0], caps: false });
-  b.mat(0x9c9a86, M.plain, { tex: T.concrete, glow: 0.25 });
+  for (const e of [-1, 1]) sweep(b, lip.map(p => [p[0] * e, p[1], p[2]] as V3), 0.018, 6, { up: [0, 0, 1], caps: false });
+  b.mat(0x8c8c7a, M.plain, { tex: T.concrete, glow: 0.25 });
   for (let i = -5; i <= 5; i++) {
-    const x = i * 0.029, z = 0.445 - i * i * 0.0014, h = 0.04 + ((i * 7 + 40) % 3) * 0.004;
-    b.frustum(x, 0.975 - h, z, 0.024, 0.02, 0.028, 0.025, h, { bottom: true, top: false });
-    if (Math.abs(i) < 5) b.box(x, 0.835, z - 0.02, 0.026, 0.022, 0.022);
+    const x = i * 0.027, z = 0.45 - i * i * 0.0016, h = 0.045 + ((i * 7 + 40) % 3) * 0.004;
+    b.frustum(x, 0.98 - h, z, 0.023, 0.02, 0.026, 0.025, h, { bottom: true, top: false });
+    if (Math.abs(i) < 5) b.box(x, 0.835, z - 0.02, 0.024, 0.024, 0.022);
   }
-  for (const e of [-1, 1]) { sweep(b, [[e * 0.165, 0.975, 0.415], [e * 0.165, 0.9, 0.42]], t => 0.022 * (1 - t * 0.8), 6, { caps: false }); sweep(b, [[e * 0.145, 0.84, 0.405], [e * 0.145, 0.895, 0.41]], t => 0.018 * (1 - t * 0.8), 6, { caps: false }); }
-  mat(0.8); blob(b, [0, 0.875, 0.37], [0.075, 0.03, 0.06], 10);
+  for (const e of [-1, 1]) { sweep(b, [[e * 0.155, 0.975, 0.405], [e * 0.155, 0.9, 0.41]], t => 0.022 * (1 - t * 0.8), 6, { caps: false }); sweep(b, [[e * 0.135, 0.84, 0.405], [e * 0.135, 0.895, 0.41]], t => 0.018 * (1 - t * 0.8), 6, { caps: false }); }
+  mat(0.6); blob(b, [0, 0.87, 0.37], [0.075, 0.03, 0.06], 10);
 
   // mane curls
   mat(1.0);
   const C: V3 = [0, 1.05, 0.02];
-  const rows: [number, number, number][] = [[0.95, 5, 1.5], [0.58, 8, 1.3], [0.24, 10, 1.2], [-0.1, 10, 1.25], [-0.44, 9, 1.35]];
+  const rows: [number, number, number][] = [[0.95, 6, 1.4], [0.6, 10, 1.2], [0.27, 12, 1.25], [-0.06, 12, 1.35], [-0.4, 10, 1.4]];
   rows.forEach(([el, n, a0], r) => {
     for (let i = 0; i < n; i++) {
       const a = a0 + ((Math.PI * 2 - 2 * a0) * (i + 0.25 + (r % 2) * 0.5)) / n;
       const d: V3 = [Math.sin(a) * Math.cos(el), Math.sin(el), Math.cos(a) * Math.cos(el)];
       const p = s.hit([C[0] + d[0] * 0.9, C[1] + d[1] * 0.9, C[2] + d[2] * 0.9], C);
-      curl(b, p, s.nrm(p), 0.07, a < Math.PI ? 1 : -1);
+      curl(b, p, s.nrm(p), 0.072, a < Math.PI ? 1 : -1);
     }
   });
   for (const e of [-1, 1]) {
     const S: V3 = [e * 0.6, 0, 0.1];
     for (let i = 0; i < 5; i++) { const p = front(e * (0.09 + i * 0.042), 1.19 + i * 0.014 + (i % 2) * 0.012); curl(b, p, s.nrm(p), 0.03, e); }
-    for (const [x, y, r] of [[0.3, 1.17, 0.045], [0.315, 1.08, 0.042], [0.31, 0.88, 0.045]]) { const p = front(e * x, y); curl(b, p, s.nrm(p), r, e); }
+    for (const [x, y, r] of [[0.29, 1.17, 0.05], [0.31, 1.08, 0.048], [0.29, 0.85, 0.048]]) { const p = front(e * x, y); curl(b, p, s.nrm(p), r, e); }
     mat(1.08);
     // brow and ear tufts
-    for (let i = 0; i < 4; i++) strand([[e * 0.2, 1.23 + i * 0.02, 0.1], [e * 0.27, 1.27 + i * 0.022, 0.1], [e * (0.33 - i * 0.01), 1.3 + i * 0.015, 0.05]], [e * 0.3, 0.1, 0.6], t => 0.016 * (1 - t * 0.5), 6);
+    for (let i = 0; i < 3; i++) strand([[e * 0.2, 1.24 + i * 0.025, 0.1], [e * 0.26, 1.27 + i * 0.025, 0.1], [e * (0.31 - i * 0.01), 1.3 + i * 0.02, 0.05]], [e * 0.3, 0.1, 0.6], t => 0.016 * (1 - t * 0.5), 6);
     // whisker folds
     for (let i = 0; i < 2; i++) strand([[e * (0.12 + i * 0.035), 1.0, 0.1], [e * (0.14 + i * 0.035), 1.03, 0.1], [e * (0.135 + i * 0.04), 1.065, 0.1]], F, 0.01, 5);
     // cheek strands sweeping back
-    for (let i = 0; i < 6; i++) strand([[e * 0.1, 1.03 - i * 0.035, 0.3], [e * 0.1, 1.0 - i * 0.037, 0.22], [e * 0.1, 1.02 - i * 0.04, 0.12]], [e * 0.7, 0, 0.05], t => 0.019 * (1 - t * 0.3), 7);
+    for (let i = 0; i < 6; i++) strand([[e * 0.1, 1.03 - i * 0.035, 0.3], [e * 0.1, 1.0 - i * 0.037, 0.22], [e * 0.1, 1.02 - i * 0.04, 0.1]], [e * 0.7, 0, 0.05], t => 0.022 * (1 - t * 0.5), 6);
     // beard strands falling onto the chest
-    for (let i = 0; i < 4; i++) strand([[e * (0.13 + i * 0.025), 0.8, 0], [e * (0.15 + i * 0.028), 0.72, 0], [e * (0.2 + i * 0.022), 0.66 - (3 - i) * 0.012, 0]], [e * 0.15, 0, 0.8], t => 0.017 * (1 - t * 0.3), 8);
+    for (let i = 0; i < 4; i++) strand([[e * (0.12 + i * 0.028), 0.8, 0], [e * (0.14 + i * 0.03), 0.72, 0], [e * (0.2 + i * 0.022), 0.66 - (3 - i) * 0.012, 0]], [e * 0.15, 0, 0.8], t => 0.02 * (1 - t * 0.3), 7);
     strand([[e * 0.15, 0.76, 0], [e * 0.2, 0.64, 0], [e * 0.27, 0.55, 0], [e * 0.27, 0.47, 0]], [e * 0.2, 0, 0.8], 0.018, 12);
     const bp = front(e * 0.25, 0.67); curl(b, bp, s.nrm(bp), 0.04, e);
     const bp2 = s.hit([e * 0.45, 0.46, 1], [e * 0.25, 0.46, 0.1]); curl(b, bp2, s.nrm(bp2), 0.036, e);
     // flame tufts on the elbow
     for (let i = 0; i < 3; i++) { const p = side(e, 0.4 + i * 0.075, 0.06 - i * 0.03); curl(b, p, s.nrm(p), 0.04, e); strand([[0, 0.4 + i * 0.075, 0.08 - i * 0.03], [0, 0.36 + i * 0.07, 0.14 - i * 0.02], [0, 0.3 + i * 0.06, 0.18]], S, t => 0.02 * (1 - t * 0.7), 5); }
     const sp = s.hit([e * 0.9, 0.6, 0.3], [0, 0.6, 0.1]);
-    mat(1.05); bell(b, sp[0] + e * 0.015, sp[1] - 0.16, sp[2], 0.78);
+    mat(1.05); bell(b, sp[0] - e * 0.005, sp[1] - 0.16, sp[2], 0.8);
     mat(1.0);
   }
   // collar band
-  mat(1.1);
-  const col: V3[] = [], cn: V3[] = [], N = 36, rads: number[] = [], ys: number[] = [];
-  for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2, yy = 0.68 - Math.cos(a) * 0.1, dx = Math.sin(a), dz = Math.cos(a), h = s.hit([dx * 0.9, yy, 0.05 + dz * 0.9], [0, yy, 0.05]); rads.push(Math.hypot(h[0], h[2] - 0.05)); ys.push(yy); }
-  for (let i = 0; i <= N; i++) {
-    const a = (i / N) * Math.PI * 2, dx = Math.sin(a), dz = Math.cos(a); let r = 0;
-    for (let k = -2; k <= 2; k++) r += rads[(i + k + N) % N] / 5;
-    r = Math.max(r, rads[i % N] - 0.004);
-    col.push([dx * r, ys[i % N], 0.05 + dz * r]); cn.push([dx, 0, dz]);
+  mat(1.08);
+  const col: V3[] = [], cn: V3[] = [];
+  for (let i = 0; i <= 32; i++) {
+    const a = (i / 32) * Math.PI * 2, yy = 0.68 - Math.cos(a) * 0.1, dx = Math.sin(a), dz = Math.cos(a), h = s.hit([dx * 0.9, yy, 0.05 + dz * 0.9], [0, yy, 0.05]);
+    col.push(h); cn.push([dx, 0, dz]);
   }
-  ridgeLine(b, col, i => cn[i], 0.045, 4, 0.35);
-  for (const o of [-0.04, 0.04]) ridgeLine(b, col.map(p => [p[0], p[1] + o, p[2]] as V3), i => cn[i], 0.01, 2, 1);
+  for (const o of [-0.035, 0, 0.035]) ridgeLine(b, col.map((p, i) => { const h = s.hit([cn[i][0] * 0.9, p[1] + o, 0.05 + cn[i][2] * 0.9], [0, p[1] + o, 0.05]); return h; }), i => cn[i], o ? 0.012 : 0.03, o ? 2 : 3, o ? 1 : 0.3);
   const fp = front(0, 0.585), bp = front(0, 0.42);
   blob(b, [0, 0.585, fp[2] + 0.015], [0.08, 0.068, 0.04], 12);
   blob(b, [0, 0.565, fp[2] + 0.05], [0.04, 0.025, 0.02], 8);
   for (const e of [-1, 1]) blob(b, [e * 0.03, 0.605, fp[2] + 0.05], [0.015, 0.014, 0.012], 6);
   mat(0.4); blob(b, [0, 0.545, fp[2] + 0.05], [0.03, 0.008, 0.01], 6); mat(1.08);
-  bell(b, 0, 0.3, Math.max(bp[2], fp[2] - 0.03) + 0.03, 1.08);
+  bell(b, 0, 0.32, bp[2] - 0.005, 1.05);
   for (let i = 0; i < 5; i++) { const a = (i / 5) * 6.28, p = s.hit([Math.cos(a) * 0.09, 0.57 + Math.sin(a) * 0.08, -1], [Math.cos(a) * 0.09, 0.57 + Math.sin(a) * 0.08, -0.3]); curl(b, p, s.nrm(p), 0.055); }
+}
+
+/** Height map of the cloud scrolls carved into the lion plinths. */
+function drawPlinth(g: CanvasRenderingContext2D, W: number, H: number) {
+  g.fillStyle = '#c8c8c8'; g.fillRect(0, 0, W, H);
+  g.filter = 'blur(4px)'; g.strokeStyle = '#f0f0f0'; g.lineCap = 'round'; g.lineWidth = H * 0.05;
+  g.strokeRect(H * 0.08, H * 0.08, W - H * 0.16, H * 0.84);
+  const n = Math.round(W / (H * 0.65)), st = (W - H * 0.3) / n;
+  for (let i = 0; i < n; i++) {
+    const cx = H * 0.15 + st * (i + 0.5), cy = H * (i % 2 ? 0.45 : 0.55), sg = i % 2 ? -1 : 1;
+    g.beginPath();
+    for (let a = 0; a < 10; a += 0.3) { const r = H * 0.22 * (1 - a / 12); g.lineTo(cx + Math.cos(a) * r * sg, cy + Math.sin(a) * r); }
+    g.stroke();
+    g.beginPath(); g.moveTo(cx + sg * H * 0.22, cy); g.quadraticCurveTo(cx + sg * st * 0.6, cy + sg * H * 0.3, cx + sg * st * 0.9, cy + sg * H * 0.1); g.stroke();
+  }
+  g.filter = 'none';
 }
 
 // ---------- ground works ----------
@@ -990,19 +997,22 @@ function lantern(b: Builder, x: number, z: number) {
 }
 
 function underglow(b: Builder, R: Roof, cx: number) {
-  const color = R.wash === 'red' ? 0xff2a18 : 0x3050ff, py = R.y + R.h * roofProf(0.42 / R.hz) - 0.25, n = Math.round(R.hx * 2);
+  const red = R.wash === 'red', py = R.y + R.h * roofProf(0.42 / R.hz) - 0.25, n = Math.round(R.hx * 3);
   for (let i = 0; i < n; i++) {
-    const x = cx + lerp(-R.hx * 0.75, R.hx * 0.75, i / (n - 1));
-    for (const s of [-1, 1]) b.light(x, py - 0.16, s * (R.hz - 0.5), color, 0.45);
+    const x = cx + lerp(-R.hx * 0.8, R.hx * 0.8, i / (n - 1));
+    for (const s of [-1, 1]) {
+      b.light(x, py - 0.18, s * (R.hz - 0.55), red ? 0x802018 : 0x2840e0, red ? 0.7 : 0.75);
+    }
   }
   if (!b.mid) return;
-  b.mat(color, M.lamp, { glow: 0.5 });
-  for (const s of [-1, 1]) b.box(cx, py - 0.14, s * (R.hz - 0.42), (R.hx - 0.6) * 2, 0.02, 0.05, { bottom: true, top: false });
+  // LED strip tucked behind the outer purlin
+  b.mat(red ? 0x501810 : 0x1c2858, M.lamp, { glow: 7 });
+  for (const s of [-1, 1]) b.box(cx, py - 0.13, s * (R.hz - 0.5), (R.hx - 0.6) * 2, 0.02, 0.05, { bottom: true, top: false });
 }
 
 export const dragonGate: LandmarkDef = {
   id: 'dragonGate', lat: 37.790688, lon: -122.405594, face: 171,
-  extent: [7, 2], seat: 0.5, lod: [120, 450, 3000], flood: 0xffe0c0, wear: 0.3, ao: 1.6,
+  extent: [7, 2], seat: 0.5, lod: [120, 450, 3000], flood: 0xffe0c0, wear: 0.3, ao: 1.6, hitScale: 0.25, fitGap: 6.9,
   clear: [[0, 0, 9]],
   view: [-7.5, 2.6, 15.5, 0, 4.6, 0],
   build(b) {
@@ -1033,13 +1043,7 @@ export const dragonGate: LandmarkDef = {
       b.at(lx, PLAT, lz, -sd * 0.08, () => {
         b.mat(LION, M.plain, { tex: T.concrete, glow: 0.2 });
         b.bbox(0, 0, 0, 0.98, 0.2, 1.3, 0.02); b.bbox(0, 0.2, 0, 0.86, 0.36, 1.18, 0.015);
-        if (b.hi) b.faces(0, 0, 0.86, 1.18, len => {
-          b.keep(() => {
-            b.shade(1.1);
-            for (const y of [0.25, 0.5]) b.box(0, y, 0.004, len - 0.1, 0.02, 0.012);
-            for (let i = -1; i <= 1; i++) { const pts: V3[] = []; for (let k = 0; k <= 12; k++) { const a = k * 0.75, r = 0.09 * (1 - k / 15); pts.push([i * len * 0.28 + Math.cos(a) * r, 0.385 + Math.sin(a) * r, 0]); } ridgeLine(b, pts, () => [0, 0, 1], 0.014, 2); }
-          });
-        });
+        if (b.hi) b.faces(0, 0, 0.86, 1.18, len => { b.signboard('dg:plinth' + (len > 1 ? 'L' : 'S'), 0, 0.23, 0.004, len - 0.08, 0.3, drawPlinth, 0.2, 0x88898e); b.signMode(0); });
         b.at(0, 0.56, 0, 0, () => lion(b, sd, sd > 0));
       });
       b.solid(lx, lz, 0.98, 1.3, PLAT, PLAT + 0.56); b.solid(lx, lz, 0.72, 1.05, PLAT + 0.56, PLAT + 1.95);

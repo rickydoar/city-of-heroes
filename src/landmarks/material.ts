@@ -49,8 +49,8 @@ function loadTex(name: string, repeat: boolean, srgb: boolean) {
 export async function createShared(ctx: GameContext): Promise<Shared> {
   const q = ctx.quality, size = q === 'low' ? 512 : 1024;
   const aniso = Math.min(q === 'low' ? 2 : 8, ctx.render?.renderer?.capabilities.getMaxAnisotropy() ?? 4);
-  const [grime, grime2, dmg] = await Promise.all([loadTex('tex/grime.jpg', true, false), loadTex('tex/grime2.jpg', true, false), loadTex('fx/damage.jpg', false, false)]);
-  const owned: THREE.Texture[] = [grime, grime2, dmg];
+  const [grime, dmg, rooms] = await Promise.all([loadTex('tex/grime.jpg', true, false), loadTex('fx/damage.jpg', false, false), loadTex('tex/rooms.jpg', false, true)]);
+  const owned: THREE.Texture[] = [grime, dmg, rooms];
 
   const AW = 2048, AH = 2048, cv = document.createElement('canvas'); cv.width = AW; cv.height = AH;
   const g = cv.getContext('2d')!;
@@ -70,7 +70,7 @@ export async function createShared(ctx: GameContext): Promise<Shared> {
   };
   const ru = ctx.render?.uniforms as (GameContext['render']['uniforms'] & { skyFill?: { value: THREE.Color } }) | undefined;
   const uniforms: Record<string, THREE.IUniform> = {
-    uCol: { value: null }, uNrm: { value: null }, uGrime: { value: grime }, uGrime2: { value: grime2 }, uAtlas: { value: atlas }, uDmg: { value: dmg }, uFill: ru?.skyFill ?? { value: new THREE.Color(0, 0, 0) },
+    uCol: { value: null }, uNrm: { value: null }, uGrime: { value: grime }, uAtlas: { value: atlas }, uDmg: { value: dmg }, uRooms: { value: rooms }, uFill: ru?.skyFill ?? { value: new THREE.Color(0, 0, 0) },
     uNight: ru?.night ?? { value: 0 }, uTime: ru?.time ?? { value: 0 }, uSunDir: ru?.sunDir ?? { value: new THREE.Vector3(0.5, 0.5, 0.5).normalize() },
     uSunCol: ru?.sunColor ?? { value: new THREE.Color(1, 1, 1) },
     uScale: { value: new Array(layers.length).fill(0.3) },
@@ -127,7 +127,7 @@ vLmW = (modelMatrix * vec4(transformed,1.0)).xyz;
 
 const FRAG_PARS = /* glsl */`
 uniform highp sampler2DArray uCol; uniform highp sampler2DArray uNrm;
-uniform sampler2D uGrime; uniform sampler2D uGrime2; uniform sampler2D uAtlas; uniform sampler2D uDmg; uniform vec3 uFill;
+uniform sampler2D uGrime; uniform sampler2D uAtlas; uniform sampler2D uDmg; uniform sampler2D uRooms; uniform vec3 uFill;
 uniform float uNight; uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform float uScale[${layers.length}];
 uniform mat3 uRot; uniform vec3 uFlood; uniform float uWear; uniform vec4 uCity; uniform vec4 uWash; uniform vec3 uWash2;
 uniform vec4 uHoles[${MAX_HOLES}]; uniform vec4 uHoleK[${MAX_HOLES}]; uniform int uHoleN;
@@ -181,6 +181,21 @@ vec4 lmRoom(vec2 uv, vec3 rd, float seed, vec2 size, float depth, float shop){
   }
   float fall = 1.0/(1.0+t*0.12);
   return vec4(c*fall, lm);
+}
+
+// Photographed interiors baked by dev/landmarks/tools/bake_rooms.py. Tiles 0-5 offices, 6-11 shops, 12-15 halls.
+// Each tile is a box x,y in -1..1, z in -2..0 seen from (0,0,1).
+vec3 lmPhoto(vec2 uv, vec3 rd, vec2 size, float tile, float lod, float flip){
+  float s = max(size.x, size.y);
+  vec2 o = (uv-0.5)*2.0*size/s; o.y = (uv.y)*2.0*size.y/s - 1.0 + (1.0-size.y/s)*0.6;
+  vec3 d = vec3(rd.xy, min(rd.z,-0.12)); d.xy += 1e-4;
+  if (flip > 0.5) { o.x = -o.x; d.x = -d.x; }
+  vec3 ro = vec3(o, 0.0);
+  vec3 t3 = vec3((sign(d.xy)-ro.xy)/d.xy, -2.0/d.z);
+  vec3 p = ro + d*min(min(t3.x,t3.y),t3.z);
+  vec2 q = clamp(p.xy/(1.0-p.z)*0.5+0.5, 0.01, 0.99);
+  vec2 c = vec2(mod(tile,4.0), 3.0-floor(tile/4.0));
+  return textureLod(uRooms, (c+q)*0.25, lod).rgb;
 }
 
 // Analytic surroundings for reflections: rings of neighbouring towers around the landmark.
@@ -247,8 +262,17 @@ vec3 Vl = normalize(Vw*uRot);
 vec3 Vt = vec3(dot(Vl,Tg), dot(Vl,Bt), dot(Vl,gN));
 float night = uNight;
 
-bool unitUv = (K==4 || K==18 || K==19 || K==28 || K==34);
+bool unitUv = (K==4 || K==18 || K==19 || K==28 || K==34 || K==40 || K==41);
 vec2 muv = unitUv ? uv*cell : uv;
+if (K==38 || K==39 || K==42) {
+  // project in landmark space so courses and joints run unbroken across pieces
+  vec3 an = abs(gN);
+  if (an.y > 0.75) { Tg = vec3(1,0,0); Bt = vec3(0,0,-1); }
+  else { Tg = normalize(vec3(gN.z,0.0,-gN.x)); Bt = normalize(cross(gN,Tg)); }
+  muv = vec2(dot(vLmPos,Tg), an.y > 0.75 ? -vLmPos.z : vLmPos.y);
+  dux = vec2(dot(dpx,Tg), dot(dpx,Bt)); duy = vec2(dot(dpy,Tg), dot(dpy,Bt));
+  uv = muv;
+}
 vec2 fw = max(fwidth(uv), vec2(1e-4));
 float sc = uScale[L];
 vec2 tuv = muv*sc;
@@ -269,12 +293,41 @@ float wear = uWear, flood = glow, refl = 0.0;
 float grime = g1.r*0.5 + g2.r*0.5;
 float streak = texture(uGrime, vec2(wp.x*0.11, wp.y*0.014)).g;
 float wAmt = wear*(0.4+0.6*vert);
+if (K==38 || K==42 || K==39) wAmt *= 0.35;
 alb *= mix(1.0, 0.84+0.32*grime, wAmt);
-alb = mix(alb, alb*vec3(0.74,0.71,0.66), wAmt*vert*smoothstep(0.5,1.0,streak*0.75+g2.g*0.4));
+if (K<38) alb = mix(alb, alb*vec3(0.74,0.71,0.66), wAmt*vert*smoothstep(0.5,1.0,streak*0.75+g2.g*0.4));
 alb *= mix(1.0, 0.72, wAmt*(1.0-smoothstep(0.0, 1.5+g1.r*2.5, vLmPos.y))*vert);
 rgh = clamp(rgh + (g1.b-0.5)*0.15, 0.05, 1.0);
 
-if (K==3) {
+if (K==38 || K==42) {
+  // sandstone: crisp joints, a second fine grain octave, gentle per-course tone
+  vec3 fine = textureGrad(uCol, vec3(tuv*3.7+0.31, float(L)), gx*3.7, gy*3.7).rgb*2.5;
+  if (K==42) alb *= 0.8+0.2*fine;
+  else {
+    // reinforce bed joints at mid distance where mips wash them out
+    vec2 cs = vec2(1.2,0.6); vec2 q = uv/cs; q.x += 0.5*mod(floor(q.y),2.0);
+    vec2 f = fract(q); vec2 e = min(f,1.0-f)*cs; float px = max(fw.x,fw.y);
+    float mid = smoothstep(0.008,0.03,px)*(1.0-smoothstep(0.12,0.3,px));
+    float j = lmLine(e.y, 0.012, px)*clamp(0.03/px,0.2,1.0);
+    float jv = lmLine(e.x, 0.01, px)*clamp(0.025/px,0.0,1.0);
+    alb *= 1.0-0.4*max(j,jv*0.6)*mid;
+    alb *= 1.0+(lmH(floor(q))-0.5)*0.1*mid;
+    nxy.y += (f.y<0.5?0.6:-0.6)*j*mid;
+  }
+  nxy *= 1.2+1.2*prm;
+  rgh = clamp(rgh,0.6,0.95);
+} else if (K==39) {
+  vec3 coarse = textureGrad(uCol, vec3(tuv*0.31+0.17, float(L)), gx*0.31, gy*0.31).rgb*2.5;
+  alb *= clamp(1.0+(coarse-1.0)*1.3, 0.6, 1.3);
+  vec2 q = uv/cell; vec2 f = fract(q); vec2 e = min(f,1.0-f)*cell; float px = max(fw.x,fw.y);
+  float fade = 1.0-smoothstep(0.05,0.3,px/min(cell.x,cell.y));
+  float j = lmLine(min(e.x,e.y), 0.015, px)*fade*clamp(0.05/px,0.3,1.0)*prm;
+  alb *= (1.0-0.65*j)*(1.0+(lmH(floor(q))-0.5)*0.16*prm);
+  nxy = nxy*1.5 + vec2(f.x<0.5?1.0:-1.0, f.y<0.5?1.0:-1.0)*j*0.5;
+  nxy += (vec2(lmH(floor(q)+3.0), lmH(floor(q)+8.0))-0.5)*0.1*prm;
+} else if (K==43) {
+  alb = vec3(0.30,0.07,0.05); emi = vec3(1.0,0.07,0.025)*2.2*night*glow; flood = 0.0; nxy = vec2(0.0); rgh = 0.4;
+} else if (K==3) {
   rgh = clamp(0.42 + rgh*0.5 + (g1.b-0.5)*0.2, 0.3, 0.9); met = 0.1;
   if (prm > 0.3) { vec2 f = fract(uv/cell); vec2 e = min(f,1.0-f)*cell; float fade = 1.0-smoothstep(0.02,0.12,max(fw.x/cell.x,fw.y/cell.y)); alb *= 1.0-0.4*lmLine(min(e.x,e.y),0.012,max(fw.x,fw.y))*fade; }
 } else if (K==14) {
@@ -299,6 +352,7 @@ else if (K==24) {
   nxy.y += (0.5-f)*1.2*fade; alb *= mix(0.6, 0.25+0.75*f, fade); met = 0.4; rgh = 0.5;
 } else if (K==26) { rgh = max(rgh, 0.85); alb *= 0.75+0.5*g2.g; }
 else if (K==13) { rgh = max(rgh, 0.55); }
+else if (K==16) { rgh = 0.9; float s = step(0.5, fract(uv.x/cell.x)); alb *= mix(1.0, 0.72, s*prm); }
 else if (K==25) {
   float f = fract(uv.x/cell.x); float w = fw.x/cell.x;
   float bar = step(f, 0.16); float rail = step(cell.y-0.07, uv.y)+step(uv.y,0.06);
@@ -337,7 +391,7 @@ else if (K==10) { // "Day for Night" LED crown: slow drifting monochrome-cool im
     vec2 e = vec2(3.0/2048.0, 0.0);
     float hx = textureLod(uAtlas, uv+e.xy, 1.5).r - textureLod(uAtlas, uv-e.xy, 1.5).r;
     float hy = textureLod(uAtlas, uv+e.yx, 1.5).r - textureLod(uAtlas, uv-e.yx, 1.5).r;
-    nxy = -vec2(hx,hy)*5.0; alb = tint*tc*mix(0.45,1.05,s.r); emi = vec3(0.0); flood = glow; rgh = 0.85;
+    nxy = -vec2(hx,hy)*5.0; alb = tint*tc*mix(0.3,1.05,s.r); emi = vec3(0.0); flood = glow; rgh = 0.85;
   } else if (prm < 0.3) {
     vec2 c = (uv-vec2(mod(seed,2048.0), floor(seed/2048.0))/2048.0)/(cell/2048.0)-0.5;
     float r = length(c)*2.0;
@@ -356,13 +410,14 @@ else if (K==10) { // "Day for Night" LED crown: slow drifting monochrome-cool im
 float win = 0.0; vec2 wuv = vec2(0.5); vec2 wid = vec2(seed); vec2 wsz = cell; float lit = glow; float cover = 0.0; float farF = 0.0;
 vec3 glassTint = vec3(0.8,0.9,0.95); float F0 = 0.08; float shop = 0.0; float dayIn = 0.0; vec2 pid = vec2(seed,0.0);
 if (K==4) { win = 1.0; wuv = uv; wid = vec2(mod(seed,64.0), floor(seed/64.0)); pid = wid; glassTint = clamp(tint*6.0+0.5,0.0,1.2); F0 = 0.06+0.2*prm; flood = 0.0; }
+else if (K==40 || K==41) { win = 1.0; wuv = uv; wid = vec2(seed, 5.0); shop = 1.0; dayIn = prm; F0 = 0.04; flood = 0.0; glassTint = vec3(0.7); }
 else if (K==34) { win = 1.0; wuv = uv; wid = vec2(seed, 2.0); shop = 1.0; dayIn = prm; F0 = 0.05; flood = 0.0; }
 else if (K==5 || K==17 || K==22 || K==30 || K==6) {
   vec2 q = uv/cell; vec2 id = floor(q); vec2 f = fract(q); vec2 w = fw/cell;
   farF = smoothstep(0.2, 0.6, max(w.x, w.y));
   vec2 lo, hi; float depth = 0.25;
   if (K==6) { lo = vec2(0.02, 0.27); hi = vec2(0.98, 0.99); depth = 0.05; glassTint = tint; F0 = 0.1+0.6*prm; }
-  else if (K==17) { lo = vec2(0.2, 0.36); hi = vec2(0.8, 0.9); depth = 0.4; F0 = 0.13; }
+  else if (K==17) { lo = vec2(0.15, 0.37); hi = vec2(0.85, 0.89); depth = 0.5; F0 = 0.13; }
   else if (K==30) { lo = vec2(0.06, 0.08); hi = vec2(0.94, 0.85); depth = 0.3; shop = 1.0; dayIn = 0.6; }
   else { float ww = clamp(prm,0.2,0.9)*0.5; lo = vec2(0.5-ww, 0.22); hi = vec2(0.5+ww, 0.84); }
   cover = (hi.x-lo.x)*(hi.y-lo.y);
@@ -378,6 +433,7 @@ else if (K==5 || K==17 || K==22 || K==30 || K==6) {
     alb = mix(alb, vec3(0.42,0.45,0.49), farF);
     met = 0.2; rgh = 0.4;
   } else {
+    if (K==17) { vec2 e = min(f,1.0-f)*cell; alb *= (1.0-0.35*lmLine(min(e.x,e.y),0.03,max(fw.x,fw.y))*(1.0-farF))*(0.94+0.12*lmH(id))*(0.85+0.15*smoothstep(0.0,0.3,f.y)); }
     alb *= 1.0 - 0.4*outer*(1.0-inner)*(1.0-farF);
   }
   win = mix(inner, cover, farF);
@@ -399,10 +455,17 @@ if (win > 0.001) {
   float on = K==6 || K==17 || K==4 ? step(mix(h,h3,0.55), lit) : step(h, lit);
   if (shop > 0.5) on = 1.0;
   vec4 room = farF < 0.99 ? lmRoom(wuv, -Vt, h*91.0, max(wsz,vec2(0.5)), shop>0.5?7.0:5.0, shop) : vec4(vec3(0.35),0.05);
+  float rlod = clamp(log2(max(fw.x*(unitUv?1.0:1.0/wsz.x), 1e-5)*512.0), 0.0, 6.0);
+  if (K==40 || K==41) {
+    float tile = K==40 ? 6.0+floor(h*5.99) : 12.0+floor(h*3.99);
+    room = vec4(lmPhoto(wuv, -Vt, wsz, tile, rlod, h2), 0.0);
+  } else if (farF < 0.99 && (K==4 || K==6) && wsz.x > 0.9) {
+    room.rgb = mix(room.rgb, lmPhoto(wuv, -Vt, wsz, floor(h*5.99), rlod+0.5, h2)*1.6, 0.7);
+  }
   float bl = 0.0;
   if (shop < 0.5) {
     float bh = K==6 ? lmH(vec2(floor(pid.x/2.0),pid.y)) : h2;
-    float drop = bh > (K==6?0.72:0.62) ? (bh-0.55)*2.2 : 0.0;
+    float drop = bh > (K==6?0.72:0.8) ? (bh-0.55)*1.6 : 0.0;
     bl = step(1.0-drop, wuv.y)*(1.0-farF);
   }
   vec3 rc = mix(room.rgb, vec3(0.62,0.60,0.56)*(0.9+0.1*step(0.5,fract(wuv.y*wsz.y*12.0))), bl);
@@ -413,6 +476,7 @@ if (win > 0.001) {
   vec3 inside = rc*(shop>0.5 ? (0.10+0.5*dayIn)*amb : (K==6?0.05:0.09+0.16*bl)*amb) ;
   vec3 gEmi = inside*(shop>0.5?vec3(1.0,0.9,0.8):vec3(0.9,0.95,1.0));
   gEmi += (rc*1.3 + room.a*3.0*(1.0-bl))*lc*on*(shop>0.5 ? 0.25*dayIn+1.3*night : night*1.1);
+  if (K==40 || K==41) gEmi = rc*tint*vec3(1.08,1.0,0.9)*((0.2+0.9*dayIn)*amb + 1.4*glow*night);
   gEmi = mix(gEmi, vec3(1.0,0.78,0.52)*0.5*lit*night*(0.4+1.2*lmN(uv/vec2(14.0,4.0))) + vec3(0.02)*amb, farF);
   vec2 jit = (vec2(lmH(pid+1.7), lmH(pid+9.2))-0.5)*(K==6?0.022:0.02)*(1.0-farF);
   if (K==6) jit += (fract(uv/cell)-0.5)*0.012*(lmH(pid)-0.3)*(1.0-farF);
