@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { WorldSystem } from '@/contracts';
 import { AO_GLSL, CLAMP_GLSL, FOLIAGE_LIGHT, WIND_GLSL, patchVertex, type SharedUniforms } from './materials';
-import { COVER, type Placement } from './placement';
+import { CELL, COVER, type Placement, type Roads } from './placement';
 import type { NatureTextures } from './textures';
 import { TILE } from './geometry';
 import { mulberry32, noise2, type QualityPreset } from './util';
 
+const green = (s: string) => s === 'grass' || s === 'foliage';
+const RING = Array.from({ length: 16 }, (_, i) => (i % 2 ? Math.sin : Math.cos)((i >> 1) * 0.7854) * 2.2);
 const N = 96; // mask texels per side
 
 /** Near-field grass: a fixed set of tufts wrapped around the camera on the GPU, masked by a small height/cover texture. */
@@ -23,9 +25,16 @@ export class Grass {
   private u: Record<string, THREE.IUniform>;
   private mat: THREE.MeshStandardMaterial;
   private any = false;
+  /** Finer land cover exposed by the San Francisco world, when present. */
+  private fine: ((x: number, z: number) => number) | null = null;
 
   constructor(private world: WorldSystem, private place: Placement, tex: NatureTextures, shared: SharedUniforms, q: QualityPreset) {
     const R = q.grassRadius;
+    const wd = (world as any).data;
+    if (wd?.cover instanceof Uint8Array && wd.coverN > 0 && wd.coverStep > 0 && wd.m?.bounds) {
+      const [bx, bz] = wd.m.bounds, n = wd.coverN, st = wd.coverStep, cv: Uint8Array = wd.cover;
+      this.fine = (x, z) => { const i = Math.floor((x - bx) / st), j = Math.floor((z - bz) / st); return i < 0 || j < 0 || i >= n || j >= n ? 0 : cv[j * n + i]; };
+    }
     this.span = R * 2 + 16; this.texel = this.span / N;
     this.tex = new THREE.DataTexture(this.data, N, N, THREE.RGBAFormat, THREE.FloatType);
     this.tex.magFilter = this.tex.minFilter = THREE.NearestFilter;
@@ -48,10 +57,10 @@ export class Grass {
       idx.push(b, b + 1, b + 3, b, b + 3, b + 2, b + 2, b + 3, b + 4);
     }
     for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + rng(), w = 0.36, sx = Math.cos(a) * w, sz = Math.sin(a) * w, b = pos.length / 3, h = 0.3;
-      const ox = -Math.sin(a) * 0.16, oz = Math.cos(a) * 0.16, flip = i % 2;
+      const a = (i / 4) * Math.PI * 2 + rng(), w = 0.45, sx = Math.cos(a) * w, sz = Math.sin(a) * w, b = pos.length / 3, h = 0.3;
+      const ox = -Math.sin(a) * 0.2, oz = Math.cos(a) * 0.2, flip = i % 2;
       for (const [s, k] of [[-1, 0], [1, 0], [-1, 1], [1, 1]]) {
-        pos.push(ox * (1 + k * 0.8) + sx * s, h * k - 0.03, oz * (1 + k * 0.8) + sz * s);
+        pos.push(ox * (1 + k * 1.3) + sx * s, h * k - 0.04, oz * (1 + k * 1.3) + sz * s);
         uv.push((s < 0) !== !!flip ? t.u0 : t.u1, k ? t.v1 + (t.v0 - t.v1) * 0.15 : t.v0 - (t.v0 - t.v1) * 0.03); at.push(k, 0.5, 1);
       }
       idx.push(b, b + 1, b + 3, b, b + 3, b + 2);
@@ -86,15 +95,15 @@ export class Grass {
       ivec2 c = ivec2(floor(m)); vec2 f = fract(m);
       vec4 a = mAt(c), b = mAt(c + ivec2(1, 0)), d = mAt(c + ivec2(0, 1)), e = mAt(c + ivec2(1, 1));
       vec4 M = mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
-      float cover = min(min(a.y, b.y), min(d.y, e.y)) * 0.5 + M.y * 0.5;
+      float cover = min(min(a.y, b.y), min(d.y, e.y));
       float dist = length(p - uView.xz);
       float fade = 1.0 - smoothstep(uMask.w * 0.6, uMask.w, dist);
       float keep = step(iSeed.z, cover * 1.05) * step(abs(a.x - e.x) + abs(b.x - d.x), 2.5);
       float burn = 0.0;
       for (int i = 0; i < 8; i++) if (uScars[i].z > 0.0) burn = max(burn, (1.0 - smoothstep(uScars[i].z * 0.5, uScars[i].z, length(p - uScars[i].xy) + iSeed.w)) * uScars[i].w);
       float wild = M.z;
-      float hs = (0.7 + iSeed.w * 0.5) * mix(0.6, 1.8, wild) * fade * keep * (1.0 - burn * 0.75);
-      float ws = mix(1.15, 1.8, smoothstep(4.0, uMask.w, dist)) * keep * step(0.001, fade);
+      float hs = (0.8 + iSeed.w * 0.4) * mix(0.42, 1.6, wild) * fade * keep * (1.0 - burn * 0.75);
+      float ws = mix(1.1, 1.6, smoothstep(4.0, uMask.w, dist)) * keep * step(0.001, fade);
       float an = iSeed.w * 40.0 + iSeed.x * 100.0;
       vec3 l = nTurn(position, an);
       l.xz *= ws; l.y *= hs;
@@ -111,8 +120,8 @@ export class Grass {
       l.xz += off * k; l.y -= (push * 0.12 + length(off) * 0.3) * k * hs;
       nPos = base + l;
       nNrm = normalize(vec3(l.x * 0.8 + (iSeed.x - 0.5) * 0.4, 1.0, l.z * 0.8));
-      vec3 green = mix(vec3(0.055, 0.085, 0.022), vec3(0.10, 0.12, 0.03), fract(aG.y + iSeed.z * 3.1));
-      vec3 straw = mix(vec3(0.16, 0.13, 0.06), vec3(0.24, 0.19, 0.09), iSeed.w);
+      vec3 green = mix(vec3(0.06, 0.095, 0.034), vec3(0.08, 0.115, 0.042), fract(aG.y + iSeed.z * 3.1));
+      vec3 straw = mix(vec3(0.19, 0.155, 0.08), vec3(0.26, 0.21, 0.11), iSeed.w);
       vGCol = mix(green, straw, clamp(M.w * (0.6 + 0.8 * iSeed.z), 0.0, 1.0)) * (1.0 - burn * 0.85);
       vG = vec4(aG.x, aG.z, M.w, burn); vGUv = uv;
     }`;
@@ -128,10 +137,10 @@ export class Grass {
           vec4 tx = texture2D(tLeaves, vGUv);
           vec4 gg = clamp(vG, 0.0, 1.0);
           vec3 alb = clamp(vGCol, 0.0, 1.0);
-          if (gg.y > 0.5) { alb = alb * clamp(tx.g / 0.06, 0.3, 2.0); alb = mix(alb, tx.rgb * (1.0 - gg.w * 0.85), 0.35 * (1.0 - gg.z)); diffuseColor.a = tx.a; }
-          diffuseColor.rgb = alb * mix(0.5, 1.1, gg.x);
-          nTrans = alb * vec3(1.2, 1.3, 0.4) * gg.x * 0.3; nWrap = 0.5; nLeafy = 1.0;
-          float nAO = mix(0.5, 1.0, gg.x);`)
+          if (gg.y > 0.5) { alb = alb * clamp(tx.g / 0.06, 0.6, 1.5); alb = mix(alb, tx.rgb * 1.3 * (1.0 - gg.w * 0.85), 0.25 * (1.0 - gg.z)); diffuseColor.a = tx.a; }
+          diffuseColor.rgb = alb * mix(0.75, 1.2, gg.x);
+          nTrans = alb * vec3(1.1, 1.3, 0.45) * gg.x * 0.12; nWrap = 0.6; nLeafy = 1.0;
+          float nAO = mix(0.65, 1.0, gg.x);`)
         .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n${CLAMP_GLSL}`)
         .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${AO_GLSL}`);
@@ -150,18 +159,32 @@ export class Grass {
     if (!blk) {
       blk = new Float32Array(16 * 16 * 4);
       const w = this.world;
+      let roads: Roads | null = null, rk = NaN;
       for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
         const px = (bi * 16 + x + 0.5) * this.texel, pz = (bj * 16 + y + 0.5) * this.texel, k = (y * 16 + x) * 4;
         const h = w.groundHeight(px, pz);
         blk[k] = h;
         const s = w.surfaceAt(px, pz);
         if ((s !== 'grass' && s !== 'foliage') || w.isWater(px, pz) || w.floorHeight(px, pz, h + 600) > h + 1.5) continue;
-        const c = this.place.coverAt(px, pz);
+        const ci = Math.floor(px / CELL), cj = Math.floor(pz / CELL);
+        if (ci * 65536 + cj !== rk) { rk = ci * 65536 + cj; const cell = this.place.get(ci, cj); roads = cell ? cell.roads : this.place.custom ? null : this.place.roadsFor(ci, cj); }
+        if (roads?.paved(px, pz, this.place.coverAt(px, pz) === COVER.none ? 4 : 1.8)) continue;
+        // Stay inside the soft, noisy edge the terrain draws.
+        let clear = true;
+        for (let e = 0; e < 8 && clear; e++) clear = green(w.surfaceAt(px + RING[e * 2], pz + RING[e * 2 + 1]));
+        if (!clear) continue;
+        let c = this.place.coverAt(px, pz);
+        if (c === COVER.paved || c === COVER.bare) continue;
         const nz = noise2(px / 9, pz / 9, 5), big = noise2(px / 60, pz / 60, 6);
+        if (this.fine) {
+          const f = this.fine(px, pz); // 2 grass, 3 forest, 4 dry, 10 pitch, 14 wet, 15 flowers
+          if (f === 10 || f === 15) continue;
+          if (f === 3) c = COVER.wood; else if (f === 4 && h < 12 && (c === COVER.none || c === COVER.path)) continue; else if (f === 4 && h < 12 && c !== COVER.open && c !== COVER.scrub) c = COVER.lawn; else if (f === 4 || f === 14) c = COVER.open; else if (f === 2 && (c === COVER.open || c === COVER.wood || c === COVER.scrub)) c = COVER.park;
+        }
         const wild = c === COVER.open || c === COVER.scrub;
-        blk[k + 1] = c === COVER.wood ? 0.2 + nz * 0.5 : c === COVER.scrub ? 0.6 : 0.75 + nz * 0.25;
+        blk[k + 1] = c === COVER.wood ? 0.2 + nz * 0.5 : c === COVER.scrub ? 0.6 : 0.9 + nz * 0.1;
         blk[k + 2] = wild ? 0.7 + nz * 0.3 : c === COVER.wood ? 0.6 : c === COVER.lawn ? nz * 0.2 : nz * nz * 0.6;
-        blk[k + 3] = wild ? 0.35 + big * 0.6 : c === COVER.wood ? 0.3 * big : c === COVER.lawn ? 0 : Math.max(0, big - 0.55) * 0.8;
+        blk[k + 3] = wild ? 0.6 + big * 0.5 : c === COVER.wood ? 0.3 * big : c === COVER.lawn ? 0 : Math.max(0, big - 0.55) * 0.8;
       }
       if (this.cache.size > 600) this.cache.clear();
       this.cache.set(key, blk);

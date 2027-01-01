@@ -23,7 +23,8 @@ void main() {
     vec2 ln = texture(tLeafN, vUv).rg * 2.0 - 1.0;
     n = normalize(n + vec3(ln * 0.6, 0.0));
     float j = vTree.w;
-    alb = tx.rgb * mix(vec3(0.9, 0.97, 1.06), vec3(1.12, 1.04, 0.86), j) * (0.88 + 0.24 * fract(j * 7.31)) * (ao * 0.5 + 0.5);
+    alb = tx.rgb * mix(vec3(0.92, 0.98, 1.06), vec3(1.08, 1.03, 0.92), j) * (0.88 + 0.24 * fract(j * 7.31));
+    alb = mix(vec3(dot(alb, vec3(0.3, 0.6, 0.1))), alb, 0.85) * 1.25 * (ao * 0.3 + 0.7);
     info = 0.3 + 0.7 * ao;
   } else {
     if (!gl_FrontFacing) discard;
@@ -178,7 +179,7 @@ export function createImpostors(renderer: THREE.WebGLRenderer, models: TreeModel
       impB += (textureLod(tImpB, u0, lodv) * (1.0 - fa) + textureLod(tImpB, u1, lodv) * fa) * w;
       #endif
     }
-    float cov = mix(impA.a, solid, 0.15) * (1.0 + lodv * 0.18);
+    float cov = mix(impA.a, solid, 0.1) * (1.0 + lodv * 0.22);
     impA.rgb /= max(impA.a, 1e-3); impB.rgb /= max(impB.a, 1e-3);
     if (vImp2.z < 1.0) {
       float piece = smoothstep(0.1, 0.9, nNoise(vec2(vImp.x * vImpM.z * 2.0, vImp.y) * 3.0)) * 0.7;
@@ -202,9 +203,9 @@ export function createImpostors(renderer: THREE.WebGLRenderer, models: TreeModel
         float ao = mix(0.6, clamp((impB.b - 0.3) / 0.7, 0.0, 1.0), leaf);
         vec3 alb = impA.rgb * impA.rgb * mix(vec3(1.0), vImpT, leaf);
         diffuseColor = vec4(alb, impA.a);
-        nTrans = alb / (ao * 0.5 + 0.5) * vec3(1.15, 1.3, 0.4) * (ao * 0.8 + 0.2) * vImpM.x * 0.55 * leaf;
-        nWrap = 0.35 * leaf; nLeafy = leaf; nSelf = mix(1.0, 0.55 + 0.45 * ao, leaf);
-        float nAO = ao * 0.75 + 0.25;`)
+        nTrans = alb / (ao * 0.3 + 0.7) * vec3(1.05, 1.15, 0.6) * (ao * 0.6 + 0.4) * vImpM.x * 0.55 * leaf;
+        nWrap = 0.7 * leaf; nLeafy = leaf; nSelf = mix(1.0, 0.6 + 0.35 * ao, leaf);
+        float nAO = mix(0.78, ao * 0.4 + 0.6, leaf);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.9, max(vImpM.y, 0.6), leaf);')
       .replace('#include <normal_fragment_begin>', /* glsl */`
         float faceDirection = 1.0;
@@ -236,7 +237,7 @@ export function createImpostors(renderer: THREE.WebGLRenderer, models: TreeModel
   };
   const main = make(q.maxImpostors), sh = make(Math.min(q.maxImpostors, 6000));
   const m = new THREE.Mesh(main.g, mat);
-  m.frustumCulled = false; m.receiveShadow = true; m.name = 'nature-impostors';
+  m.frustumCulled = false; m.receiveShadow = true; m.name = 'nature-impostors'; m.userData.cityLight = true;
   // Shadow-only subset: drawn in the shadow pass, invisible to the camera.
   const hidden = new THREE.ShaderMaterial({ colorWrite: false, depthWrite: false, vertexShader: 'void main(){ gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }', fragmentShader: 'void main(){ discard; }' });
   const s = new THREE.Mesh(sh.g, hidden);

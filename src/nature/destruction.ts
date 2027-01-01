@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { GameContext, ImpactInfo } from '@/contracts';
+import type { DamageInfo, Entity, GameContext, ImpactInfo, Prop } from '@/contracts';
 import { Batch, type Field } from './field';
 import { NatureFx, P } from './fx';
 import { buildStump, type TreeModel } from './geometry';
@@ -9,11 +9,12 @@ import type { Tree } from './placement';
 import { isPalm, type SpeciesInfo } from './species';
 import { clamp, type QualityPreset } from './util';
 
-type Mode = 'stand' | 'fall' | 'fly' | 'rest' | 'gone';
+type Mode = 'stand' | 'fall' | 'fly' | 'rest' | 'gone' | 'held';
 interface Dyn {
   t: Tree; mode: Mode; pos: THREE.Vector3; vel: THREE.Vector3; q: THREE.Quaternion; spin: THREE.Vector3;
   axis: THREE.Vector3; dir: THREE.Vector3; ang: number; angV: number; rest: number; pivot: number;
   fire: number; char: number; glow: number; frost: number; strip: number; age: number; emit: number; byPlayer: boolean;
+  thrown?: { by?: Entity; dmg: DamageInfo }; prop?: Prop;
   stump: boolean; spread: number; h: number; light: { release(): void; intensity: number; position: THREE.Vector3 } | null;
 }
 const NAMES = ['iPlace', 'iScale', 'iTint', 'iFx', 'iRot'];
@@ -127,17 +128,31 @@ export class TreeDestruction {
       d.spread = 4 + Math.random() * 4;
       this.ctx.events?.emitAny?.('nature:ignite', { point: new THREE.Vector3(t.x, t.y, t.z), height: d.h });
       if (!d.light && this.lights < 3 && !t.shrub && this.ctx.render?.light) {
-        try { d.light = this.ctx.render.light(this.crown(d, new THREE.Vector3()), 0xff7a2a, 3, 18 + d.h, Infinity); this.lights++; } catch { d.light = null; }
+        try { d.light = this.ctx.render.light(this.crown(d, new THREE.Vector3()), 0xff7a2a, 2, Math.min(24, 12 + d.h), Infinity); this.lights++; } catch { d.light = null; }
       }
-      this.sound('fire.cast', d.pos, 0.5);
+      this.sound('fire.ignite', d.pos, 0.5);
     }
+  }
+
+  /** Ground fire reaching the trees around p. */
+  igniteAt(p: THREE.Vector3, r: number, byPlayer: boolean) {
+    let burning = 0;
+    for (const d of this.list) if (d.fire > 0) burning++;
+    if (burning > this.q.maxDynamic / 2) return;
+    for (const t of this.field.query(p, r)) {
+      if (t.state || Math.abs(t.y - p.y) > 8) continue;
+      if (Math.hypot(t.x - p.x, t.z - p.z) < r + 1) this.ignite(t, byPlayer);
+    }
+  }
+  quench(p: THREE.Vector3, r: number) {
+    for (const d of this.list) if (d.fire > 0 && Math.hypot(d.t.x - p.x, d.t.z - p.z) < r) { d.fire = 0; d.glow *= 0.3; this.dropLight(d); }
   }
 
   private hit(t: Tree, i: ImpactInfo, eff: number, tough: number, hot: boolean) {
     const M = this.models[t.model];
     const by = !!i.byPlayer;
     let d = this.byTree.get(t);
-    if (d?.mode === 'gone') return;
+    if (d?.mode === 'gone' || d?.mode === 'held' || (d?.mode === 'fly' && d.age < 0.3)) return;
     const dir = new THREE.Vector3(t.x - i.point.x, 0, t.z - i.point.z);
     if (i.dir && Math.hypot(i.dir.x, i.dir.z) > 0.1) dir.normalize().multiplyScalar(i.radius > 4 ? 1 : 0.3).add(this.v.set(i.dir.x, 0, i.dir.z).normalize());
     if (dir.lengthSq() < 1e-4) dir.set(Math.random() - 0.5, 0, Math.random() - 0.5);
@@ -173,7 +188,7 @@ export class TreeDestruction {
     if (ratio < 1 && t.damage < 2.2) {
       if (!d) { t.shake = Math.min(1.5, 0.4 + ratio * 1.5); this.field.shaking.add(t); }
       if (near) {
-        this.fx.leaves(crown, this.ext(t), Math.floor(6 + ratio * 30), M.tile, t.tint, t.y);
+        this.fx.leaves(crown, this.ext(t), Math.floor(10 + ratio * 50), M.tile, t.tint, t.y);
         const at = this.v.set(t.x, clamp(i.point.y, t.y + 0.5, t.y + 3), t.z).addScaledVector(dir, -M.trunkR * t.sx);
         if (!t.shrub) this.fx.splinters(at, Math.floor(3 + ratio * 10), 5, 0.25, t.y);
       }
@@ -190,7 +205,7 @@ export class TreeDestruction {
     if (!d) { t.state = 1; this.lost.push({ t, age: 0 }); this.field.dirty = true; this.destroyed(t, by); return; }
     this.destroyed(t, by);
     const at = new THREE.Vector3(t.x, t.y + 1, t.z);
-    this.fx.leaves(crown, this.ext(t), t.shrub ? 14 : 40, M.tile, t.tint, t.y, this.v.copy(dir).multiplyScalar(3), 3);
+    this.fx.leaves(crown, this.ext(t), t.shrub ? 20 : 70, M.tile, t.tint, t.y, this.v.copy(dir).multiplyScalar(3), 3);
     if (t.shrub) {
       this.fx.splinters(at.setY(t.y + 0.4), 6, 5, 0.3, t.y, dir);
       if (ratio > 2) this.launch(d, dir, eff); else this.fell(d, dir, 1.5);
@@ -217,6 +232,43 @@ export class TreeDestruction {
       this.fell(d, dir, 0.25 + ratio * 0.5);
     }
   }
+  massOf(t: Tree) { const M = this.models[t.model]; return this.species[t.sp].mass * Math.pow((M.height * t.sy) / M.height, 2.5); }
+
+  /** Tears a tree out of the ground as a throwable prop. */
+  uproot(t: Tree, by?: Entity): Prop | null {
+    const d = this.take(t, true);
+    if (!d || d.mode === 'gone' || d.mode === 'held') return null;
+    const M = this.models[t.model];
+    if (d.mode === 'stand') this.destroyed(t, true);
+    if (d.mode !== 'fly') d.pos.add(this.v.set(0, d.h * 0.5, 0).applyQuaternion(d.q));
+    d.mode = 'held'; d.pivot = 0; d.stump = false; d.age = 0; d.vel.set(0, 0, 0);
+    const at = new THREE.Vector3(t.x, t.y, t.z);
+    this.fx.dust(at, 6, 2.5, 4); this.fx.splinters(at, 14, 6, 0.6, t.y); this.debris(at, 'dirt', 14, 7);
+    const obj = new THREE.Object3D();
+    const mass = this.massOf(t);
+    const prop: Prop = {
+      id: 1e6 + t.id, kind: 'tree', object: obj, position: d.pos, velocity: d.vel, radius: clamp(d.h * 0.22, 1, 4), mass, health: 100, held: false, surface: 'wood', anchored: false,
+      setHeld: (h) => { prop.held = h; if (!h && d.mode === 'held') { d.mode = 'fly'; d.vel.set(0, 0, 0); d.spin.set(0.5, 0, 0.3); } },
+      launch: (v, who, dmg) => {
+        prop.held = false; d.mode = 'fly'; d.vel.copy(v); d.age = 0;
+        d.spin.set(v.z, 0, -v.x).normalize().multiplyScalar(v.length() > 8 ? 2.5 : 0.8);
+        d.thrown = dmg ? { by: who ?? by, dmg } : undefined;
+      },
+      damage: (info) => { if (info.type === 'fire') this.ignite(t, true); },
+    };
+    d.prop = prop;
+    return prop;
+  }
+
+  private thrownHit(d: Dyn) {
+    const th = d.thrown; if (!th) return;
+    d.thrown = undefined;
+    const c = d.pos.clone(), r = clamp(d.h * 0.3, 2, 6);
+    const team = th.by?.team ?? 'player';
+    for (const e of this.ctx.entities?.hostiles(team, c, r) ?? []) this.ctx.combat?.damage(e, { ...th.dmg, point: c.clone() });
+    this.ctx.destruction?.impact({ point: c, radius: r * 0.7, power: clamp(10 + this.massOf(d.t) / 250, 10, 45), type: 'physical', byPlayer: true });
+  }
+
   private active() { let n = 0; for (const d of this.list) if (d.mode === 'fall' || d.mode === 'fly') n++; return n; }
   private destroyed(t: Tree, byPlayer: boolean) {
     if (t.shrub) return;
@@ -237,7 +289,7 @@ export class TreeDestruction {
     if (!t.shrub) {
       const at = this.v.set(t.x, t.y + d.pivot, t.z);
       this.fx.splinters(at, 22, 7, 0.35 + M.trunkR * t.sx * 1.5, t.y, dir);
-      this.sound('impact.wood', at, 0.8);
+      this.sound('destruction.wood', at, 0.6);
     }
   }
 
@@ -274,7 +326,7 @@ export class TreeDestruction {
   reset() {
     for (const d of this.list) { this.dropLight(d); d.t.state = 0; d.t.damage = 0; }
     for (const l of this.lost) { l.t.state = 0; l.t.damage = 0; }
-    this.list = []; this.lost = []; this.byTree.clear(); this.grass.clearScars(); this.field.dirty = true;
+    this.list = []; this.lost = []; this.byTree.clear(); this.grass.clearScars(); this.fx.clear(); this.field.dirty = true;
     this.draw();
   }
 
@@ -304,9 +356,16 @@ export class TreeDestruction {
         d.q.setFromAxisAngle(d.axis, d.ang).multiply(this.yq);
         const off = this.v.set(0, d.pivot, 0).applyQuaternion(d.q);
         d.pos.set(t.x - off.x + d.dir.x * d.ang * 0.3, t.y + d.pivot - off.y - d.ang * 0.25 * d.pivot, t.z - off.z + d.dir.z * d.ang * 0.3);
+      } else if (d.mode === 'held') {
+        if (d.prop?.held) d.age = 0; else if (d.age > 0.5) { d.mode = 'fly'; d.spin.set(0.5, 0, 0.3); }
       } else if (d.mode === 'fly') {
         // d.pos holds the centre of mass while flying
-        d.vel.y -= 14 * dt; d.pos.addScaledVector(d.vel, dt);
+        d.vel.y -= (d.thrown ? 9.81 : 14) * dt; d.pos.addScaledVector(d.vel, dt);
+        if (d.thrown && d.age > 0.1) {
+          const r = clamp(d.h * 0.25, 1.5, 5);
+          const wall = w.buildings?.at(d.pos.x, d.pos.z);
+          if ((wall && d.pos.y < wall.topY) || (this.ctx.entities?.hostiles(d.thrown.by?.team ?? 'player', d.pos, r).length ?? 0) > 0) { this.thrownHit(d); d.vel.multiplyScalar(-0.15); }
+        }
         const sl = d.spin.length();
         if (sl > 1e-3) d.q.premultiply(this.tq.setFromAxisAngle(this.v.copy(d.spin).divideScalar(sl), sl * dt));
         const g = w.groundHeight(d.pos.x, d.pos.z);
@@ -314,11 +373,12 @@ export class TreeDestruction {
         const floor = g + M.trunkR * t.sx + upness * d.h * 0.3 + 0.3;
         if (d.pos.y < floor && d.vel.y < 0) {
           d.pos.y = floor;
+          this.thrownHit(d);
           const sp = d.vel.length();
           const save = d.pos.clone();
           d.pos.sub(this.e.set(0, d.h * 0.5, 0).applyQuaternion(d.q));
           if (sp > 6) this.land(d, clamp(sp / 15, 0.4, 1.2));
-          if (sp < 5 || w.isWater(d.pos.x, d.pos.z)) {
+          if (sp < 9 || d.age > 4 || w.isWater(d.pos.x, d.pos.z)) {
             // settle lying down
             const ax = this.v.set(0, 1, 0).applyQuaternion(d.q);
             const flat = new THREE.Vector3(ax.x, 0.08, ax.z); if (Math.hypot(ax.x, ax.z) < 0.1) flat.x = 1;
@@ -329,7 +389,7 @@ export class TreeDestruction {
             if (d.mode === 'gone') { d.fire = 0; this.dropLight(d); }
           } else {
             d.pos.copy(save);
-            d.vel.y *= -0.25; d.vel.x *= 0.55; d.vel.z *= 0.55; d.spin.multiplyScalar(0.5);
+            d.vel.y *= -0.2; d.vel.x *= 0.45; d.vel.z *= 0.45; d.spin.multiplyScalar(0.4);
             d.strip = Math.min(0.85, d.strip + 0.15);
           }
         }
@@ -347,17 +407,17 @@ export class TreeDestruction {
           const c = this.center(d), e = this.ext(t), f = this.fx;
           const inten = Math.min(1, d.fire / 3) * (1 - d.char * 0.5);
           const sc = clamp(d.h / 10, 0.35, 2);
-          const n = t.shrub ? 1 : 2;
+          const n = t.shrub ? 1 : 3;
           for (let j = 0; j < n; j++) if (Math.random() < inten + 0.2) {
-            const a = f.r(0, 6.28), r = Math.sqrt(Math.random()) * 0.85;
-            const s = f.r(1.6, 3.2) * sc;
-            f.emit(P.Fire, c.x + Math.cos(a) * r * e.x, c.y + f.r(-0.8, 0.6) * e.y * (d.mode === 'stand' ? 1 : 0.4), c.z + Math.sin(a) * r * e.z, f.r(-0.3, 0.3), f.r(1, 2.5), f.r(-0.3, 0.3), f.r(0.6, 1.2), s, s * 0.6);
+            const a = f.r(0, 6.28), r = Math.sqrt(Math.random()) * 0.6;
+            const s = f.r(2.0, 3.6) * sc;
+            f.emit(P.Fire, c.x + Math.cos(a) * r * e.x, c.y + f.r(-0.6, 0.1) * e.y * (d.mode === 'stand' ? 1 : 0.4), c.z + Math.sin(a) * r * e.z, f.r(-0.3, 0.3), f.r(0.3, 1.0), f.r(-0.3, 0.3), f.r(0.6, 1.1), s, s * 0.7);
           }
           if (d.mode === 'stand' && !t.shrub && Math.random() < 0.4) f.emit(P.Fire, t.x + f.r(-0.3, 0.3), t.y + f.r(0.5, M.crown.y * t.sy), t.z + f.r(-0.3, 0.3), 0, 1.5, 0, 0.7, 1.2 * sc + 0.4, 0.6);
-          if (Math.random() < 0.3) f.emit(P.Smoke, c.x + f.r(-1, 1) * e.x * 0.5, c.y + e.y * 0.6, c.z + f.r(-1, 1) * e.z * 0.5, f.r(-0.5, 0.5), f.r(2.5, 4.5), f.r(-0.5, 0.5), f.r(4, 7), 2.5 * sc + 1, 9 * sc + 3, 0.07, 0.065, 0.06);
+          if (Math.random() < 0.35) f.emit(P.Smoke, c.x + f.r(-1, 1) * e.x * 0.6, c.y + e.y * 0.5, c.z + f.r(-1, 1) * e.z * 0.6, f.r(-0.8, 0.8), f.r(2, 3.5), f.r(-0.8, 0.8), f.r(5, 8), 3 * sc + 1, 12 * sc + 4, 0.09, 0.085, 0.08);
           if (Math.random() < 0.5) f.emit(P.Ember, c.x + f.r(-1, 1) * e.x, c.y + f.r(-0.5, 1) * e.y, c.z + f.r(-1, 1) * e.z, f.r(-1, 1), f.r(2, 5), f.r(-1, 1), f.r(1.5, 3), 0.09, 0.05);
         }
-        if (d.light) { d.light.position.copy(this.center(d)); d.light.intensity = (2.6 + Math.sin(d.age * 17) * 0.4 + Math.sin(d.age * 7.3) * 0.4) * Math.min(1, d.fire / 3); }
+        if (d.light) { d.light.position.copy(this.center(d)); d.light.intensity = (1.8 + Math.sin(d.age * 17) * 0.4 + Math.sin(d.age * 7.3) * 0.4) * Math.min(1, d.fire / 3); }
         d.spread -= dt;
         if (d.spread <= 0 && d.char > 0.3) {
           d.spread = 1e9;
@@ -389,7 +449,7 @@ export class TreeDestruction {
     this.draw();
   }
   private center(d: Dyn) {
-    if (d.mode === 'fly') return this.c.copy(d.pos);
+    if (d.mode === 'fly' || d.mode === 'held') return this.c.copy(d.pos);
     return this.crown(d, this.c);
   }
 
@@ -415,7 +475,7 @@ export class TreeDestruction {
       const lod = d.pos.distanceTo(view) < 45 * this.q.lodScale && this.list.length < 16 ? 0 : 1;
       const b = this.batch(this.batches, t.model * 2 + lod, () => M.lods[lod]);
       const p = this.v.copy(d.pos);
-      if (d.mode === 'fly') p.sub(this.e.set(0, d.h * 0.5, 0).applyQuaternion(d.q));
+      if (d.mode === 'fly' || d.mode === 'held') p.sub(this.e.set(0, d.h * 0.5, 0).applyQuaternion(d.q));
       this.put(b, t, p, d.q, t.sx, t.sy, t.sz, d.pivot > 0 ? d.pivot / t.sy : -1e3, d.mode === 'rest' ? 0.2 : 1, d.char, d.glow, d.frost > 0 ? d.frost : -d.strip);
     }
     for (const b of this.batches.values()) b.commit();

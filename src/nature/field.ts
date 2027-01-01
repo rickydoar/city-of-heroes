@@ -119,7 +119,8 @@ export class Field {
     } else if (shakeDirty) this.rebuildNear();
   }
   private dir = new THREE.Vector3();
-  private nearList: { t: Tree; l: number }[] = [];
+  nearList: { t: Tree; l: number }[] = [];
+  onRebuild?: () => void;
 
   private write(a: Float32Array, o: number, t: Tree) {
     a[o] = t.x; a[o + 1] = t.y; a[o + 2] = t.z; a[o + 3] = t.yaw;
@@ -194,6 +195,7 @@ export class Field {
       else if (nm < q.maxMid) { nm++; this.nearList.push({ t, l: 1 }); }
     }
     this.rebuildNear();
+    this.onRebuild?.();
     this.imp.setCount(ni, ns);
     this.stats = { near: nn, mid: nm, far: ni, cells: this.place.cells.size, pending: this.queue.length };
   }

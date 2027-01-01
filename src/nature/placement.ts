@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WorldSystem } from '@/contracts';
+import type { RoadPath, WorldSystem } from '@/contracts';
 import type { TreeModel } from './geometry';
 import { Sp, isPalm, type SpeciesInfo } from './species';
 import { assetUrl, clamp, fetchGz, hash2, mulberry32, noise2 } from './util';
@@ -12,9 +12,9 @@ export interface Tree {
   id: number; x: number; y: number; z: number; yaw: number; sx: number; sy: number; sz: number;
   sp: number; model: number; rnd: number; tint: [number, number, number];
   /** 0 standing, 1 taken over by destruction */
-  state: number; damage: number; shake: number; shrub: boolean;
+  state: number; damage: number; shake: number; shrub: boolean; pit?: number;
 }
-export interface Cell { key: number; cx: number; cz: number; trees: Tree[]; shrubs: Tree[] | null; minY: number; maxY: number }
+export interface Cell { key: number; cx: number; cz: number; trees: Tree[]; shrubs: Tree[] | null; roads: Roads | null; minY: number; maxY: number }
 
 // Cores of hand-built landmarks, kept free of generated fill. [lat, lon, radius]
 const KEEP_CLEAR: [number, number, number][] = [
@@ -27,6 +27,55 @@ export interface GeoData { trees: ArrayBuffer; cover: ArrayBuffer }
 export async function loadGeo(): Promise<GeoData> {
   const [trees, cover] = await Promise.all([fetchGz(assetUrl('trees.bin')), fetchGz(assetUrl('cover.bin'))]);
   return { trees, cover };
+}
+
+/** Road and path ribbons of one cell, for keeping trunks off the carriageway. */
+export class Roads {
+  private segs: number[] = []; // ax, az, bx, bz, half width, kind (0 road, 1 path, 2 rail), pavement width (-1 unknown)
+  readonly hit = { d: 1e9, nx: 0, nz: 0, hw: 0, kind: 0, px: 0, pz: 0 };
+  constructor(list: RoadPath[], x0: number, z0: number, ground: (x: number, z: number) => number, walks?: number[]) {
+    list.forEach((r, ri) => {
+      if (!r?.points || r.points.length < 2) return;
+      const kind = r.kind === 'path' ? 1 : r.kind === 'rail' || r.kind === 'cablecar' ? 2 : 0;
+      const hw = Math.max(0.8, (r.width || 6) / 2), m = hw + 8;
+      for (let i = 0; i < r.points.length - 1; i++) {
+        const a = r.points[i], b = r.points[i + 1];
+        if (Math.max(a.x, b.x) < x0 - m || Math.min(a.x, b.x) > x0 + CELL + m || Math.max(a.z, b.z) < z0 - m || Math.min(a.z, b.z) > z0 + CELL + m) continue;
+        if (a.y - ground(a.x, a.z) > 4 && b.y - ground(b.x, b.z) > 4) continue; // elevated deck
+        this.segs.push(a.x, a.z, b.x, b.z, hw, kind, walks?.[ri] ?? -1);
+      }
+    });
+  }
+  get empty() { return this.segs.length === 0; }
+  /** Distance outside the nearest ribbon edge (negative inside). */
+  edge(x: number, z: number, paths = false) {
+    const S = this.segs, h = this.hit;
+    h.d = 1e9;
+    for (let i = 0; i < S.length; i += 7) {
+      if (!paths && S[i + 5] === 1) continue;
+      const ax = S[i], az = S[i + 1], dx = S[i + 2] - ax, dz = S[i + 3] - az, lim = S[i + 4] + Math.min(h.d, 12);
+      if ((x < ax - lim && x < S[i + 2] - lim) || (x > ax + lim && x > S[i + 2] + lim) || (z < az - lim && z < S[i + 3] - lim) || (z > az + lim && z > S[i + 3] + lim)) continue;
+      const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      const px = ax + dx * t, pz = az + dz * t, l = Math.hypot(x - px, z - pz), d = l - S[i + 4];
+      if (d < h.d) {
+        h.d = d; h.hw = S[i + 4]; h.kind = S[i + 5]; h.px = px; h.pz = pz;
+        if (l > 1e-3) { h.nx = (x - px) / l; h.nz = (z - pz) / l; } else { const L = Math.hypot(dx, dz) || 1; h.nx = -dz / L; h.nz = dx / L; }
+      }
+    }
+    return h.d;
+  }
+  /** True when grass at this spot would spill onto a road, its pavement or a path. */
+  paved(x: number, z: number, unknown: number) {
+    const S = this.segs;
+    for (let i = 0; i < S.length; i += 7) {
+      const walk = S[i + 6], lim = S[i + 4] + (S[i + 5] === 1 ? 0.5 : walk < 0 ? unknown : Math.max(1.8, walk + 0.8));
+      const ax = S[i], az = S[i + 1], bx = S[i + 2], bz = S[i + 3];
+      if ((x < ax - lim && x < bx - lim) || (x > ax + lim && x > bx + lim) || (z < az - lim && z < bz - lim) || (z > az + lim && z > bz + lim)) continue;
+      const dx = bx - ax, dz = bz - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < lim) return true;
+    }
+    return false;
+  }
 }
 
 export const cellKey = (cx: number, cz: number) => (cx + 2048) * 4096 + (cz + 2048);
@@ -85,6 +134,7 @@ export class Placement {
   /** True when a building or other structure occupies the spot. */
   blocked(x: number, y: number, z: number, r = 0.4) {
     const w = this.world;
+    if (w.buildings?.at(x, z)) return true;
     if (w.floorHeight(x, z, y + 600) > y + 2.2) return true;
     if (!this.useCollide) return false;
     this.v.set(x, y + 0.6, z);
@@ -121,9 +171,11 @@ export class Placement {
     const r1 = hash2(ix, iz, 1), r2 = hash2(ix, iz, 2), r3 = hash2(ix, iz, 3);
     const model = S.models[Math.floor(r1 * S.models.length)];
     const M = this.models[model];
-    const s = (h / M.height) * (0.95 + r2 * 0.1);
+    let s = (h / M.height) * (0.95 + r2 * 0.1);
+    // Past this the leaves and trunks of the smaller broadleaf models look oversized.
+    if ((sp === Sp.Plane || sp === Sp.Ficus || sp === Sp.Broadleaf) && s > 1.2) s = 1.2 + (s - 1.2) * 0.3;
     let wide = 0.9 + r3 * 0.2;
-    if (crownR > 0 && !isPalm(sp)) wide = clamp((crownR * 1.1) / (M.radius * s), 0.7, 1.35);
+    if (crownR > 0 && !isPalm(sp)) wide = clamp((crownR * 1.25) / (M.radius * s), 0.8, 1.25);
     if (isPalm(sp)) wide = clamp(1 / Math.sqrt(s), 0.85, 1.3) * (0.95 + r3 * 0.1);
     const t = purple ? [1.5, 0.42, 1.5] : S.tints[Math.floor(hash2(ix, iz, 4) * S.tints.length)];
     const k = 0.86 + hash2(ix, iz, 5) * 0.28;
@@ -132,11 +184,26 @@ export class Placement {
     return { id: this.nextId++, x, y, z, yaw, sx: s * wide, sy: s, sz: s * wide * (0.94 + r1 * 0.12), sp, model, rnd: hash2(ix, iz, 6), tint: [t[0] * k, t[1] * k, t[2] * k], state: 0, damage: 0, shake: 0, shrub: !!S.shrub };
   }
 
+  roadsFor(cx: number, cz: number) {
+    let list: RoadPath[] = [], walks: number[] | undefined;
+    const mx = (cx + 0.5) * CELL, mz = (cz + 0.5) * CELL, R = CELL * 0.75 + 40;
+    try {
+      list = this.world.roadsNear?.(new THREE.Vector3(mx, 0, mz), R) ?? [];
+      // The San Francisco world flags which roads it lines with pavement (3.6 m on major roads, 3 m elsewhere).
+      const w = this.world as any, r = w.data?.r;
+      if (r?.f && r.kind && typeof w.col?.roadsNear === 'function') {
+        const ids: number[] = w.col.roadsNear(mx, mz, R);
+        if (ids.length === list.length) walks = ids.map((i) => (r.f[i] & 8 ? (r.kind[i] === 1 ? 3.6 : 3) : 0));
+      }
+    } catch { /* optional */ }
+    return new Roads(list, cx * CELL, cz * CELL, (x, z) => this.world.groundHeight(x, z), walks);
+  }
+
   get(cx: number, cz: number) { return this.cells.get(cellKey(cx, cz)); }
 
   build(cx: number, cz: number): Cell {
     const key = cellKey(cx, cz);
-    const cell: Cell = { key, cx, cz, trees: [], shrubs: null, minY: Infinity, maxY: -Infinity };
+    const cell: Cell = { key, cx, cz, trees: [], shrubs: null, roads: null, minY: Infinity, maxY: -Infinity };
     this.cells.set(key, cell);
     const w = this.world;
     const push = (t: Tree) => { cell.trees.push(t); cell.minY = Math.min(cell.minY, t.y); cell.maxY = Math.max(cell.maxY, t.y + 40); };
@@ -148,30 +215,69 @@ export class Placement {
 
     const raw = this.raw.get(key);
     let measured = 0;
+    const roads = (cell.roads = this.roadsFor(cx, cz));
+    const useRoads = !roads.empty;
+    const sp0 = w.startPoint;
     if (raw) for (let i = 0; i < raw.length; i += STRIDE) {
       let x = raw[i], z = raw[i + 1];
       const code = raw[i + 2], sp = code & 15, h = raw[i + 3], cr = raw[i + 4], park = (code & F_PARK) !== 0;
       if (park) { measured++; if (this.density < 1 && h < 12 && hash2(x * 4, z * 4, 9) > this.density) continue; }
+      const kerb = isPalm(sp) ? 1.0 : 0.8;
+      let onKerb = false;
+      if (useRoads) {
+        // The world's carriageways are often wider than the surveyed ones: move such trees onto the kerb.
+        let e = roads.edge(x, z);
+        if (e < kerb) {
+          if (e < -6) continue;
+          const H = roads.hit;
+          let ok = false;
+          for (const side of [1, -1]) {
+            const px = H.px + H.nx * side * (H.hw + kerb + 0.1), pz = H.pz + H.nz * side * (H.hw + kerb + 0.1);
+            const save = { ...H };
+            if (roads.edge(px, pz) > kerb * 0.7 && !w.isWater(px, pz) && !this.blocked(px, w.groundHeight(px, pz), pz, 0.5)) { x = px; z = pz; ok = true; break; }
+            Object.assign(H, save);
+          }
+          if (!ok) continue;
+          e = kerb;
+        }
+        onKerb = e < 3.5 && roads.hit.kind === 0 && !park;
+      }
       if (w.isWater(x, z)) continue;
       let y = w.groundHeight(x, z);
       if (!Number.isFinite(y)) continue;
-      // Nudge surveyed trees that land just inside a kerb or wall.
       const bad = (px: number, pz: number, py: number) => {
         const s = w.surfaceAt(px, pz);
-        return (s === 'asphalt' && this.avoidAsphalt && !park) || s === 'water' || this.blocked(px, py, pz, 0.3);
+        return (s === 'asphalt' && this.avoidAsphalt && !park && !useRoads) || s === 'water' || this.blocked(px, py, pz, 0.5);
       };
       if (bad(x, z, y)) {
         let found = false;
-        for (const r of [1.2, 2.4, 3.6]) {
+        for (const r of [1, 2, 3.2]) {
           for (let k = 0; k < 8 && !found; k++) {
             const px = x + Math.cos(k * 0.785) * r, pz = z + Math.sin(k * 0.785) * r, py = w.groundHeight(px, pz);
-            if (!w.isWater(px, pz) && !bad(px, pz, py)) { x = px; z = pz; y = py; found = true; }
+            if (!w.isWater(px, pz) && !bad(px, pz, py) && (!useRoads || roads.edge(px, pz) > 0.5)) { x = px; z = pz; y = py; found = true; }
           }
           if (found) break;
         }
         if (!found) continue;
       }
-      push(this.make(x, y, z, sp, h, cr, (code & F_PURPLE) !== 0));
+      if (sp0 && Math.hypot(x - sp0.x, z - sp0.z) < 4) continue;
+      const t = this.make(x, y, z, sp, h, cr, (code & F_PURPLE) !== 0);
+      const sf = w.surfaceAt(x, z);
+      t.pit = onKerb && sf !== 'grass' ? 2 : sf === 'concrete' ? 1 : 0;
+      // Keep crowns from swallowing the facade behind them.
+      if (!park && !isPalm(sp)) {
+        const M = this.models[t.model], R = M.radius * t.sx;
+        let room = R;
+        for (const f of [0.35, 0.6]) {
+          for (let k = 0; k < 6; k++) {
+            const a = k * 1.0472;
+            if (w.floorHeight(x + Math.cos(a) * R * f, z + Math.sin(a) * R * f, y + 600) > y + 4) { room = Math.min(room, R * f); break; }
+          }
+          if (room < R) break;
+        }
+        if (room < R) { const k = clamp((room / R) * 1.6, 0.75, 1); t.sx *= k; t.sz *= k; }
+      }
+      push(t);
     }
 
     // Lidar covers the city's parks. Fill only green ground it left empty.
@@ -195,8 +301,11 @@ export class Placement {
       const s = w.surfaceAt(x, z);
       if (s !== 'grass' && s !== 'foliage' && !(s === 'dirt' && c === COVER.wood)) continue;
       if (w.isWater(x, z)) continue;
-      const e = w.surfaceAt(x + 3, z), e2 = w.surfaceAt(x - 3, z + 2.5);
-      if (e === 'asphalt' || e === 'concrete' || e2 === 'asphalt' || e2 === 'concrete') continue;
+      if (useRoads) { if (roads.edge(x, z, true) < 2.5) continue; }
+      else {
+        const e = w.surfaceAt(x + 3, z), e2 = w.surfaceAt(x - 3, z + 2.5);
+        if (e === 'asphalt' || e === 'concrete' || e2 === 'asphalt' || e2 === 'concrete') continue;
+      }
       if (cell.trees.some((t) => Math.abs(t.x - x) < 6 && Math.abs(t.z - z) < 6)) continue;
       const y = w.groundHeight(x, z);
       if (!Number.isFinite(y) || this.blocked(x, y, z, 1)) continue;
@@ -232,7 +341,7 @@ export class Placement {
       if (r > p || this.kept(x, z)) continue;
       const s = w.surfaceAt(x, z);
       if (s !== 'grass' && s !== 'foliage' && !(s === 'dirt' && c !== COVER.none)) continue;
-      if (w.isWater(x, z)) continue;
+      if (w.isWater(x, z) || (cell.roads && cell.roads.edge(x, z, true) < 1.2)) continue;
       const y = w.groundHeight(x, z);
       if (!Number.isFinite(y) || this.blocked(x, y, z, 0.6)) continue;
       const sp = hash2(x * 4, z * 4, 8) < wild ? Sp.Scrub : Sp.Shrub;

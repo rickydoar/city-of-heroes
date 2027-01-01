@@ -161,7 +161,7 @@ class Tile:
             if rough is not None: l2.r = np.clip(rough + (l2.r - l2.r.mean()) * .5, .05, 1)
             j = R(-1, 1) * var
             tint = (1 + .16 * j, 1 + .05 * j, 1 - .22 * j)
-            stamp_raw(s.C, s.N, s.A, s.G, l2, base, ang, (.5 + .55 * layer) * R(.88, 1.12), (R(-lean, lean), R(-lean, lean)), tint, fold=fold, shadow=shadow)
+            stamp_raw(s.C, s.N, s.A, s.G, l2, base, ang, (.62 + .45 * layer) * R(.9, 1.1), (R(-lean, lean), R(-lean, lean)), tint, fold=fold, shadow=shadow)
         s.items = []
 
 def curve(x, y, a, ln, curl, n=14, jit=.04):
@@ -183,48 +183,72 @@ L10 = [crop_stem(l, .8) for l in leafset('LeafSet010')]; L22 = leafset('LeafSet0
 pick = lambda ls: ls[rng.integers(len(ls))]
 tiles = []
 
-def cluster(t, leaves, n, size, rough=.6, rx=330, ry=300, cy=520, twig=(.27, .23, .18), droop=0.0, var=.8, squash=None, lobes=5, shadow=.5, outward=1.0):
-    """A rounded, irregular mass of leaves around a few hidden twigs."""
-    cs = [(512 + R(-.4, .4) * rx, cy + R(-.4, .4) * ry, R(.5, .72)) for _ in range(lobes)]
-    cs[0] = (512, cy, .7)
-    for (x, y, k) in cs:
-        t.twig(curve(512, cy + ry * .9, math.atan2(x - 512, cy + ry * .9 - y), math.hypot(x - 512, cy + ry * .9 - y), R(-.4, .4), 8), 7, 3, twig)
+def cluster(t, leaves, n, size, rough=.6, rx=330, ry=300, cy=520, twig=(.25, .21, .17), droop=0.0, var=.8, squash=None, lobes=7, shadow=.5, spread=.5):
+    """An irregular mass of leaves gathered on sub-shoots around hidden twigs."""
+    cs = [(512, cy, .55)]
+    for i in range(lobes):
+        a = i / lobes * 6.283 + R(-.3, .3); d = R(.35, .62)
+        cs.append((512 + math.cos(a) * d * rx, cy + math.sin(a) * d * ry, R(spread * .75, spread * 1.2)))
+    for (x, y, k) in cs[1:]:
+        t.twig(curve(512, cy + 60, math.atan2(x - 512, cy + 60 - y), math.hypot(x - 512, cy + 60 - y) * 1.1, R(-.5, .5), 8), 6, 2, twig)
     for i in range(n):
-        x, y, k = cs[rng.integers(lobes)]
-        a = R(0, 6.283); d = math.sqrt(R(0, 1))
+        x, y, k = cs[rng.integers(len(cs))]
+        a = R(0, 6.283); d = R(0, 1) ** .6
         px, py = x + math.cos(a) * d * rx * k, y + math.sin(a) * d * ry * k
-        L = size * R(.75, 1.25)
-        ang = math.atan2(px - x, -(py - y)) * outward + R(-.9, .9)
-        if droop: ang = math.atan2(math.sin(ang) * (1 - droop), math.cos(ang) * (1 - droop) + droop) + R(-.4, .4)
+        L = size * R(.7, 1.3)
+        ang = math.atan2(px - x, -(py - y)) + R(-1.0, 1.0)
+        if droop: ang = math.atan2(math.sin(ang) * (1 - droop) + (px - 512) / 900, math.cos(ang) * (1 - droop) + droop) + R(-.6, .6)
         bx, by = px - math.sin(ang) * L * .5, py + math.cos(ang) * L * .5
-        # keep inside the tile
         ex, ey = bx + math.sin(ang) * L, by - math.cos(ang) * L
-        if min(bx, ex, by, ey) < 60 or max(bx, ex, by, ey) > 964: continue
-        layer = min(1, max(0, .25 + .6 * d * R(.5, 1.2) + R(-.1, .25)))
+        m = 30 + L * .3
+        if min(bx, ex, by, ey) < m or max(bx, ex, by, ey) > 1024 - m: continue
+        layer = min(1, max(0, .3 + .5 * d * R(.5, 1.2) + R(-.15, .3) - (py - cy) / 1500))
         t.leaf(pick(leaves), (bx, by), ang, L, layer=layer, rough=rough, var=var, squash=squash() if squash else None, shadow=shadow)
 
+def spray(t, leaves, size, n=6, per=9, shoots=5, rough=.65, twig=(.24, .21, .17), spread=1.9, length=720, var=.5, squash=None):
+    """Branching sprays: visible twigs carrying separate tufts of small leaves, with sky between them."""
+    for i in range(n):
+        f = (i + .5) / n - .5
+        a0 = f * spread + R(-.12, .12)
+        L = length * R(.8, 1.05) * (1 - abs(f) * .55)
+        pts = curve(512 + f * 40, 960, a0, L, -f * .5 + R(-.2, .2), 12, .06)
+        t.twig(pts, 9, 3, twig)
+        for k in range(shoots):
+            u = .3 + .7 * (k + R(.2, .9)) / shoots
+            p0, a = at(pts, min(u, .99)); sd = 1 if (k + i) % 2 else -1
+            sa = a + (sd * R(.45, 1.0) if k < shoots - 1 else R(-.2, .2))
+            sl = R(110, 200) * (1.15 - u * .4)
+            sh = curve(p0[0], p0[1], sa, sl, R(-.4, .4), 5); t.twig(sh, 4, 2, twig)
+            lay = R(.35, .85)
+            for j in range(per):
+                q, qa = at(sh, R(.35, 1))
+                la = qa + R(-1.5, 1.5); ll = size * R(.75, 1.25)
+                ex, ey = q[0] + math.sin(la) * ll, q[1] - math.cos(la) * ll
+                if min(ex, ey) < 40 or max(ex, ey) > 984: continue
+                t.leaf(pick(leaves), q, la, ll, layer=min(1, max(0, lay + R(-.2, .2))), rough=rough, var=var, squash=squash() if squash else None, shadow=.35)
+
 # 0,1 London plane
-pl = [grade(l, (.27, .35, .14), .7, 1.3) for l in L10]
+pl = [grade(l, (.26, .32, .17), .5, 1.3) for l in L10]
 for k in range(2):
-    t = Tile(); cluster(t, pl, 230, 140, rough=.62, rx=400, ry=380); t.flush(); tiles.append(t)
+    t = Tile(); spray(t, pl, 92, n=6, per=8, shoots=6); t.flush(); tiles.append(t)
 print('plane')
 # 2,3 ficus: dense small glossy leaves
-fi = [grade(warp(l, 90, 160), (.20, .29, .13), .7, 1.1) for l in L22 + L24[:3]]
+fi = [grade(warp(l, 90, 160), (.21, .27, .15), .6, 1.1) for l in L22 + L24[:3]]
 for k in range(2):
-    t = Tile(); cluster(t, fi, 650, 100, rough=.42, rx=420, ry=400, var=.6); t.flush(lean=.32); tiles.append(t)
+    t = Tile(); spray(t, fi, 68, n=7, per=16, shoots=6); t.flush(lean=.32); tiles.append(t)
 print('ficus')
 # 4 Monterey cypress: a wide, flat, ragged pad of scale foliage
-cy = [grade(l, (.20, .27, .15), .6, 1.4) for l in L19]
+cy = [grade(l, (.21, .26, .17), .5, 1.4) for l in L19]
 t = Tile()
-for i in range(150):
+for i in range(220):
     x = R(-1, 1); y = R(-1, 1)
     if x * x + y * y > 1: continue
-    px, py = 512 + x * 360, 540 + y * 190 * (1 - .4 * abs(x))
+    px, py = 512 + x * 370, 520 + y * 250 * (1 - .4 * abs(x))
     ang = x * 1.3 + R(-.6, .6); L = R(170, 260)
     t.leaf(pick(cy), (px - math.sin(ang) * L / 2, py + math.cos(ang) * L / 2), ang, L, layer=min(1, max(0, .55 - y * .4 + R(-.2, .2))), squash=R(1.0, 1.5), rough=.8, var=.5, shadow=.55)
 t.flush(lean=.3); tiles.append(t)
 # 5 Monterey pine: tufts of long needles
-nd = [grade(warp(l, 9, 160), (.22, .30, .15), .7) for l in F01[:6]]
+nd = [grade(warp(l, 9, 160), (.22, .28, .17), .6) for l in F01[:6]]
 t = Tile()
 for i in range(11):
     a = i / 11 * 6.283 + R(-.2, .2); d = R(120, 290) if i else 0
@@ -236,32 +260,32 @@ for i in range(11):
 t.flush(); tiles.append(t)
 print('conifers')
 # 6,7 eucalyptus: hanging sickle leaves, grey green
-eu = [grade(warp((L22 + L05)[i % 8], 32, 220, bend=R(-.25, .25)), (.31, .37, .27), .35, 1.1) for i in range(8)]
+eu = [grade(warp((L22 + L05)[i % 8], 30, 200, bend=R(-.3, .3)), (.29, .35, .25), .35, 1.1) for i in range(8)]
 for k in range(2):
-    t = Tile(); cluster(t, eu, 700, 190, rough=.6, rx=380, ry=400, droop=.75, var=.5, twig=(.33, .26, .22), squash=lambda: R(.6, 1.1), lobes=6); t.flush(lean=.35); tiles.append(t)
+    t = Tile(); cluster(t, eu, 1000, 140, rough=.65, rx=420, ry=440, droop=.55, var=.5, twig=(.33, .26, .22), squash=lambda: R(.6, 1.1), lobes=6); t.flush(lean=.35); tiles.append(t)
 print('eucalyptus')
 # 8 shrub (pittosporum / coyote brush)
-sh = [grade(l, (.23, .31, .15), .75, 1.1) for l in L04 + L05 + L24[:2]]
-t = Tile(); cluster(t, sh, 420, 110, rough=.55, rx=420, ry=400); t.flush(lean=.3); tiles.append(t)
+sh = [grade(l, (.24, .30, .17), .6, 1.1) for l in L04 + L05 + L24[:2]]
+t = Tile(); cluster(t, sh, 520, 100, rough=.6, rx=450, ry=440, spread=.6); t.flush(lean=.3); tiles.append(t)
 # 9 fine broadleaf
-fb = [grade(warp(l, 70, 160), (.26, .34, .15), .75, 1.1) for l in L24]
-t = Tile(); cluster(t, fb, 420, 115, rough=.62, rx=420, ry=400, lobes=6); t.flush(); tiles.append(t)
+fb = [grade(warp(l, 70, 160), (.26, .32, .18), .5, 1.1) for l in L24]
+t = Tile(); spray(t, fb, 78, n=6, per=12, shoots=6); t.flush(); tiles.append(t)
 # 10 palm frond: one half-pair, rachis up the middle, leaflets angled forward
-pf = [grade(warp(l, 22, 300, bend=R(-.06, .06)), (.29, .37, .16), .7, 1.0) for l in F01]
+pf = [grade(warp(l, 22, 300, bend=R(-.06, .06)), (.27, .34, .17), .55, 1.0) for l in F01]
 t = Tile()
 # A length of frond; geometry shapes the taper. Leaflets wrap so segments join.
-n = 34
+n = 40
 for i in range(n):
     y = 1008 - i / n * 992
     for sd in (-1, 1):
         L = R(520, 600); a = sd * R(.85, 1.05); lay = R(.55, 1); lf = pick(pf); yy = y + R(-4, 4)
         for off in (0, 992):
-            t.leaf(lf, (512, yy + off), a, L, squash=1.15, rough=.55, var=.5, shadow=.25, layer=lay)
+            t.leaf(lf, (512, yy + off), a, L, squash=1.25, rough=.6, var=.5, shadow=.25, layer=lay)
 t.flush(lean=.15, fold=.2)
 t.twig([(512, 1020 - i * 60) for i in range(18)], 18, 18, (.46, .47, .25))
 tiles.append(t)
 # 11 grass clump
-gr = [grade(warp(l, 26, 400, bend=R(-.15, .15)), (.27, .34, .15), .7) for l in F01]
+gr = [grade(warp(l, 26, 400, bend=R(-.15, .15)), (.26, .33, .16), .6) for l in F01]
 dry = [grade(warp(l, 22, 400, bend=R(-.15, .15)), (.50, .45, .28), .6) for l in F01]
 t = Tile()
 for i in range(340):
@@ -271,10 +295,10 @@ for i in range(340):
 t.flush(lean=.3); tiles.append(t)
 # 12 fan palm leaf
 t = Tile()
-for i in range(46):
-    a = -2.1 + 4.2 * i / 45 + R(-.03, .03)
+for i in range(60):
+    a = -2.2 + 4.4 * i / 59 + R(-.03, .03)
     L = 470 * (1 - .3 * (abs(a) / 2.1) ** 2) * R(.93, 1.03)
-    t.leaf(pick(pf), (512 + math.sin(a) * 30, 640 - math.cos(a) * 30), a, L, squash=2.0, rough=.6, var=.5, shadow=.3, layer=R(.6, 1))
+    t.leaf(pick(pf), (512 + math.sin(a) * 30, 640 - math.cos(a) * 30), a, L, squash=2.6, rough=.6, var=.5, shadow=.3, layer=R(.6, 1))
 t.flush(lean=.12, fold=.3)
 t.twig([(512, 1010), (512, 640)], 16, 12, (.40, .40, .24))
 tiles.append(t)
@@ -288,10 +312,10 @@ for i in range(170):
     t.leaf(pick(cy), (px - math.sin(ang) * L / 2, py + math.cos(ang) * L / 2), ang, L, layer=min(1, max(0, .55 - y * .4 + R(-.2, .2))), squash=R(1.0, 1.5), rough=.8, var=.5, shadow=.55)
 t.flush(lean=.3); tiles.append(t)
 # 14 loose outer spray for silhouettes
-t = Tile(); cluster(t, pl, 70, 150, rough=.62, rx=420, ry=400, lobes=4); t.flush(); tiles.append(t)
+t = Tile(); spray(t, pl, 95, n=4, per=7, shoots=5); t.flush(); tiles.append(t)
 # 15 flowering-free coastal scrub, small grey-green leaves
 sc = [grade(warp(l, 60, 140), (.27, .32, .19), .5, 1.1) for l in L22]
-t = Tile(); cluster(t, sc, 600, 80, rough=.7, rx=430, ry=360, lobes=6); t.flush(lean=.3); tiles.append(t)
+t = Tile(); cluster(t, sc, 800, 75, rough=.7, rx=460, ry=400, spread=.6); t.flush(lean=.3); tiles.append(t)
 print('rest')
 
 COLS, ROWS, TS = 4, 4, 512

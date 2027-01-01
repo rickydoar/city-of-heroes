@@ -35,10 +35,15 @@ st = J('street-trees.json.gz')
 cls = [classify(n, k) for n, k in zip(st['species'], st['speciesType'])]
 trees = []
 occ = set()
+seen = set(); local = {}
 for x, z, s, dbh, h, cd in st['rows']:
     c = cls[s]; sp = c & 15
+    k2 = (round(x / 1.5), round(z / 1.5))
+    if k2 in seen: continue
+    seen.add(k2)
+    if sp not in (PALM, FAN): local.setdefault((int(x // 80), int(z // 80)), np.zeros(8))[sp] += 1
     name = st['species'][s]
-    if sp == PALM: h = min(max(h * 0.8, 8), 16); cd = h * 0.75
+    if sp == PALM: h = min(max(h * 0.8, 11 if name.startswith('Phoenix') else 8), 16); cd = h * 0.75
     elif sp == FAN:
         if name.startswith(('Cordyline', 'Dracaena', 'Yucca', 'Chamaerops')): h = min(max(h, 3), 6)
         elif name.startswith('Washingtonia'): h = min(max(h * 1.3, 10), 22)
@@ -61,12 +66,20 @@ stand = {}
 for x, z, h, r, a in pt['rows']:
     if any((int(x // 5) + i, int(z // 5) + j) in occ for i in (-1, 0, 1) for j in (-1, 0, 1)): continue
     w = mixes[a].copy()
+    if a == 0:
+        # Unnamed greens take after the surveyed trees around them; downtown plazas are broadleaf.
+        ci, cj = int(x // 80), int(z // 80)
+        nb = sum((local[(ci + i, cj + j)] for i in (-1, 0, 1) for j in (-1, 0, 1) if (ci + i, cj + j) in local), np.zeros(8))
+        urban = x > -2600 and z < 3200
+        if nb.sum() >= 4:
+            w = w / w.sum() * (0.15 if urban else 0.6) + nb / nb.sum() * (0.85 if urban else 0.4)
+        elif urban: w = np.array([.35, .3, 0, .05, .05, .2, .05, 0])
     # Height and slenderness inform the species.
     slender = h / max(r, 1)
     w[EUC] *= np.clip((h - 8) / 18, 0.05, 2.5) * np.clip(slender / 3.5, 0.5, 2)
     w[PINE] *= np.clip((h - 5) / 12, 0.2, 1.5)
     w[CYP] *= np.clip(1.6 - (h - 20) / 20, 0.3, 1.6)
-    w[FICUS] *= np.clip((22 - h) / 12, 0.03, 2)
+    w[FICUS] *= np.clip((24 - h) / 12, 0.03, 1.5); w[PLANE] *= np.clip((26 - h) / 12, 0.05, 1.5)
     w[BROAD] *= np.clip((20 - h) / 12, 0.03, 2)
     w /= w.sum()
     key = (int(x // 60), int(z // 60))
