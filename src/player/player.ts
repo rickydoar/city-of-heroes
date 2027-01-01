@@ -52,6 +52,8 @@ export class PlayerController extends BaseEntity implements Player {
   activeOverride: LocomotionOverride | null = null;
   lockTarget: Entity | null = null;
   autoRespawn = 8;
+  /** True when a game module owns death and respawn. */
+  managed = false;
 
   private overrides: LocomotionOverride[] = [];
   private coyote = 0;
@@ -153,13 +155,19 @@ export class PlayerController extends BaseEntity implements Player {
     this.statuses.clear();
     this.avatar.stop();
     this.avatar.play('dead', { hold: true });
-    this.ctx.render.fx.slowMo(0.3, 1.2);
-    this.ctx.render.fx.desaturate(0.8, 3);
+    if (!this.managed) {
+      this.ctx.render.fx.slowMo(0.3, 1.2);
+      this.ctx.render.fx.desaturate(0.8, 3);
+    }
     this.ctx.events.emit('player:died', {});
   }
-  private revive() {
+  /** Bring the player back where they stand. */
+  revive() {
     this.alive = true;
     this.health = Math.max(this.health, 1);
+    this.held = false;
+    this.deadT = 0;
+    this.sinceHurt = 10;
     this.avatar.stop('dead');
     (this.ctx.events as Bus).revive?.(this);
   }
@@ -168,7 +176,6 @@ export class PlayerController extends BaseEntity implements Player {
     this.health = this.maxHealth;
     this.energy = this.maxEnergy;
     this.statuses.clear();
-    this.held = false;
     this.teleport(p ?? this.ctx.world.randomStreetPoint(this.lastSafe, 60) ?? this.ctx.world.startPoint);
     this.iframes = 2;
     this.ctx.events.emit('player:respawned', {});
@@ -360,7 +367,7 @@ export class PlayerController extends BaseEntity implements Player {
       if (this.health > 0 && this.deadT > 0.1) { this.revive(); this.ctx.events.emit('player:respawned', {}); }
       else if (this.autoRespawn > 0 && this.deadT > this.autoRespawn) this.respawn();
     }
-    if (this.alive && this.deadT > 0) { this.deadT = 0; this.avatar.stop('dead'); }
+    if (this.alive && this.deadT > 0) this.revive();
 
     const wasGround = this.onGround;
     const fallSpeed = -this.velocity.y;
@@ -424,7 +431,7 @@ export class PlayerController extends BaseEntity implements Player {
       this.onGround = false;
       if (v.y < -6) {
         this.ctx.destruction.debris(_a.set(p.x, world.seaLevel, p.z), 'water', 20, 6);
-        this.ctx.audio.play('splash', { at: p });
+        this.ctx.audio.play('world.splash', { at: p });
       }
       this.ctx.events.emitAny('player:swim', { swimming: true });
     } else if (this.swimming && (!deep || p.y > swimY + 0.6)) {
@@ -565,7 +572,6 @@ export class PlayerController extends BaseEntity implements Player {
       this.coyote = 0;
       this.landLag = 0;
       this.cutJump = true;
-      this.ctx.audio.play('jump', { at: this.position, volume: 0.5 });
       this.ctx.events.emitAny('player:jumped', { step, point: this.position.clone() });
     }
     if (!grounded && !canAir && !e.cancelled) return;
@@ -586,14 +592,12 @@ export class PlayerController extends BaseEntity implements Player {
         this.landLag = 0.4;
         this.rig.shake(clamp(speed / 60, 0.3, 0.8), 0.4);
         this.ctx.destruction.debris(point, this.ctx.world.surfaceAt(point.x, point.z), 14, 6);
-        this.ctx.audio.play('impact.heavy', { at: point, volume: 0.7 });
         if (!this.locomotion.noFallDamage && speed > 34) {
           const f = clamp((speed - 34) / 60, 0, 0.6);
           this.ctx.combat.damage(this, { amount: f * this.maxHealth, type: 'physical', tags: ['fall'] });
         }
       } else if (speed > 9) {
         this.avatar.play(this.hooks.anim('land', 0, 'land'), { duration: 0.25 });
-        this.ctx.audio.play('land', { at: point, volume: 0.5 });
       }
     }
     this.hooks.after(e);

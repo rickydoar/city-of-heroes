@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { District, GameContext, GameModule, RayHit, RoadPath, SurfaceKind, Vec3, WorldSystem } from '@/contracts';
+import type { BuildingAccess, BuildingInfo, District, GameContext, GameModule, RayHit, RoadPath, SurfaceKind, Vec3, WorldSystem } from '@/contracts';
 import { makeNoiseTexture } from '@/render/noise';
 import { clamp, makeRng, smoothstep } from '@/core/util';
 import { loadDecal, loadModel, loadPBR, loadTex } from './assets';
 
-interface Box { x0: number; x1: number; z0: number; z1: number; y0: number; y1: number; surface: SurfaceKind }
+interface Box { off?: boolean; x0: number; x1: number; z0: number; z1: number; y0: number; y1: number; surface: SurfaceKind }
 
 const G = 3; // street level
 const SHORE = -110;
@@ -53,8 +53,11 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
   root.name = 'stubWorld';
   ctx.scene.add(root);
   const boxes: Box[] = [];
-  const solid = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, surface: SurfaceKind = 'concrete') =>
-    boxes.push({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0, y1, z0: Math.min(z0, z1), z1: Math.max(z0, z1), surface });
+  const solid = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, surface: SurfaceKind = 'concrete') => {
+    const b: Box = { x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0, y1, z0: Math.min(z0, z1), z1: Math.max(z0, z1), surface };
+    boxes.push(b);
+    return b;
+  };
   const noise = makeNoiseTexture();
 
   const names = ['facade', 'barrier', 'car', 'lamp', 'hydrant', 'utility', 'trash', 'barrel', 'crate'];
@@ -65,7 +68,7 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
   const tower = new THREE.MeshStandardMaterial();
   const M = Object.fromEntries(names.map((n, i) => [n, loaded[i] as THREE.Group]));
   weather(asphalt, noise, 0.0);
-  asphalt.color.setScalar(0.6);
+  asphalt.color.setScalar(0.55); asphalt.normalScale.setScalar(0.6);
   weather(floor, noise, 0);
   floor.color.setScalar(0.55);
   weather(wall, noise, 0, 1);
@@ -73,7 +76,16 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
   brick.color.setRGB(0.85, 0.8, 0.78);
 
   const batches = new Map<THREE.Material, THREE.BufferGeometry[]>();
-  const add = (m: THREE.Material, g: THREE.BufferGeometry) => { (batches.get(m) ?? batches.set(m, []).get(m)!).push(g); };
+  // Per-building bookkeeping so destruction and detail modules can address single buildings.
+  interface Part { m: THREE.Material; g: THREE.BufferGeometry; mat?: THREE.Matrix4; tint?: THREE.Color; mesh?: THREE.Mesh; start: number; count: number; saved?: Float32Array }
+  interface Bld { info: BuildingInfo; box: Box; parts: Part[] }
+  const blds: Bld[] = [];
+  let cur: Bld | null = null;
+  const owner = new Map<THREE.BufferGeometry, Part>();
+  const add = (m: THREE.Material, g: THREE.BufferGeometry) => {
+    (batches.get(m) ?? batches.set(m, []).get(m)!).push(g);
+    if (cur) { const part = { m, g, start: 0, count: 0 }; cur.parts.push(part); owner.set(g, part); }
+  };
 
   // ---- Ground ----
   add(asphalt, new THREE.PlaneGeometry(14, 200).rotateX(-Math.PI / 2).translate(0, G, 20));
@@ -144,14 +156,17 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
     });
     kit.set(node.name, parts);
   }
-  const inst = new Map<string, { g: THREE.BufferGeometry; m: THREE.Material; list: THREE.Matrix4[]; tint: THREE.Color[] }>();
+  const inst = new Map<string, { g: THREE.BufferGeometry; m: THREE.Material; list: THREE.Matrix4[]; tint: THREE.Color[]; parts: (Part | null)[] }>();
   const place = (name: string, mat: THREE.Matrix4, tint: THREE.Color, lit = false) => {
     kit.get(name)?.forEach((p, i) => {
       const m = p.m === glass && lit ? litGlass : p.m;
       const k = `${name}:${i}:${m.id}`;
       let e = inst.get(k);
-      if (!e) inst.set(k, (e = { g: p.g, m, list: [], tint: [] }));
-      e.list.push(mat); e.tint.push(m === p.m && m !== glass ? tint : new THREE.Color(1, 1, 1));
+      if (!e) inst.set(k, (e = { g: p.g, m, list: [], tint: [], parts: [] }));
+      const t = m === p.m && m !== glass ? tint : new THREE.Color(1, 1, 1);
+      const part: Part | null = cur ? { m, g: p.g, mat, tint: t, start: e.list.length, count: 1 } : null;
+      if (part) cur!.parts.push(part);
+      e.list.push(mat); e.tint.push(t); e.parts.push(part);
     });
   };
   const interior = new THREE.MeshStandardMaterial({ color: 0x0c0b0a, roughness: 1 });
@@ -183,6 +198,11 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
   const building = (side: number, z0: number, bays: number, floors: number, corner: boolean, back = false) => {
     const len = bays * 3, depth = 15, x = side * 11.2, h = floors * 3;
     const style = styles[Math.floor(rng() * styles.length)], tint = tints[Math.floor(rng() * tints.length)];
+    const bx = solid(x, x + side * depth, G, G + h + 0.25, z0, z0 + len, 'brick');
+    // Counter-clockwise seen from above (north up): south-west, south-east, north-east, north-west.
+    const E: ('street' | 'side' | 'party')[] = [back ? 'street' : 'party', side < 0 ? 'street' : 'side', corner ? 'street' : 'party', side > 0 ? 'street' : 'side'];
+    cur = { box: bx, parts: [], info: { id: blds.length, footprint: [[bx.x0, bx.z1], [bx.x1, bx.z1], [bx.x1, bx.z0], [bx.x0, bx.z0]], baseY: G, topY: G + h, surface: 'brick', style: 'industrial', color: new THREE.Color(0x8a5a44).multiply(tint).getHex(), floorHeight: 3, groundFloorHeight: 3, bayWidth: 3, edges: E } };
+    blds.push(cur);
     // Facing the street: west side faces +X (rot +90deg, local -X -> +Z).
     if (side < 0) run(x, z0, Math.PI / 2, bays, floors, style, tint);
     else run(x, z0 + len, -Math.PI / 2, bays, floors, style, tint);
@@ -198,7 +218,7 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
     if (!corner) add(brick, box(depth, h, 0.3, cx, G + h / 2, z0 + 0.15, 2.5));
     add(wall, box(depth, 0.4, len, cx, G + h - 0.1, cz, 4));
     for (let i = 0; i < 2; i++) add(rust, box(1.5 + rng(), 1 + rng(), 1.5 + rng(), cx + (rng() - 0.5) * 6, G + h + 0.6, cz + (rng() - 0.5) * len * 0.5, 2));
-    solid(x, x + side * depth, G, G + h + 0.25, z0, z0 + len, 'brick');
+    cur = null;
   };
   for (const side of [-1, 1]) {
     let z = -80, first = true, n = 0;
@@ -218,7 +238,7 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
 
   for (const e of inst.values()) {
     const im = new THREE.InstancedMesh(e.g, e.m, e.list.length);
-    e.list.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, e.tint[i]); });
+    e.list.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, e.tint[i]); const pt = e.parts[i]; if (pt) pt.mesh = im; });
     im.castShadow = e.m !== glass && e.m !== litGlass;
     im.receiveShadow = true;
     im.computeBoundingSphere();
@@ -331,7 +351,10 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
   add(brick, box(8, 5.6, 10, 42.5, G + 2.8, -96, 2.5)); solid(38.5, 46.5, G, G + 5.6, -101, -91, 'brick');
 
   for (const [m, list] of batches) {
-    const mesh = new THREE.Mesh(mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g))), m);
+    const flat = list.map((g) => (g.index ? g.toNonIndexed() : g));
+    const mesh = new THREE.Mesh(mergeGeometries(flat), m);
+    let off = 0;
+    list.forEach((g, i) => { const n = flat[i].attributes.position.count, pt = owner.get(g); if (pt) { pt.mesh = mesh; pt.start = off; pt.count = n; } off += n; });
     mesh.castShadow = m !== paint && m !== white && m !== asphalt && m !== manhole && m !== patch;
     mesh.receiveShadow = true;
     root.add(mesh);
@@ -348,7 +371,7 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
 
   const floorHeight = (x: number, z: number, y = Infinity) => {
     let f = ground(x, z);
-    for (const b of at(x, z)) if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && b.y1 <= y + 0.01 && b.y1 > f) f = b.y1;
+    for (const b of at(x, z)) if (!b.off && x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && b.y1 <= y + 0.01 && b.y1 > f) f = b.y1;
     return f;
   };
 
@@ -361,7 +384,7 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
       for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
         if (t > 100 && (a || c)) continue;
         for (const b of at(px + a * C * 0.5, pz + c * C * 0.5)) {
-          if (seen.has(b)) continue;
+          if (b.off || seen.has(b)) continue;
           seen.add(b);
           let t0 = -Infinity, t1 = Infinity, ax = 0;
           const lo = [b.x0, b.y0, b.z0], hi = [b.x1, b.y1, b.z1], oo = [o.x, o.y, o.z], dd = [d.x, d.y, d.z];
@@ -403,7 +426,7 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
     let any = false;
     const seen = new Set<Box>();
     for (const [a, c] of [[-r, -r], [r, -r], [-r, r], [r, r]]) for (const b of at(pos.x + a, pos.z + c)) {
-      if (seen.has(b)) continue;
+      if (b.off || seen.has(b)) continue;
       seen.add(b);
       if (pos.y >= b.y1 - 0.01 || pos.y + h <= b.y0) continue;
       const cx = clamp(pos.x, b.x0, b.x1), cz = clamp(pos.z, b.z0, b.z1);
@@ -422,7 +445,50 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
     return any;
   };
 
-  ctx.destruction.register({
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  const buildings: BuildingAccess = {
+    near: (p, r) => blds.filter(({ box: b }) => Math.hypot(Math.max(b.x0 - p.x, 0, p.x - b.x1), Math.max(b.z0 - p.z, 0, p.z - b.z1)) <= r).map((b) => b.info),
+    at: (x, z) => blds.find(({ box: b }) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1)?.info ?? null,
+    setHidden(id, hidden) {
+      const b = blds[id];
+      if (!b || !!b.box.off === hidden) return;
+      b.box.off = hidden;
+      for (const pt of b.parts) {
+        if (pt.mat) {
+          const im = pt.mesh as THREE.InstancedMesh;
+          im.setMatrixAt(pt.start, hidden ? zero : pt.mat);
+          im.instanceMatrix.needsUpdate = true;
+        } else {
+          const a = pt.mesh!.geometry.attributes.position as THREE.BufferAttribute, arr = a.array as Float32Array, o = pt.start * 3, n = pt.count * 3;
+          if (hidden) { pt.saved = arr.slice(o, o + n); arr.fill(0, o, o + n); } else if (pt.saved) arr.set(pt.saved, o);
+          a.needsUpdate = true;
+        }
+      }
+    },
+    extract(id) {
+      const b = blds[id];
+      if (!b) return null;
+      const by = new Map<THREE.Material, THREE.BufferGeometry[]>();
+      for (const pt of b.parts) {
+        const g = pt.g.index ? pt.g.toNonIndexed() : pt.g.clone();
+        if (pt.mat) g.applyMatrix4(pt.mat);
+        (by.get(pt.m) ?? by.set(pt.m, []).get(pt.m)!).push(g);
+      }
+      const out = new THREE.Group();
+      for (const [m, list] of by) {
+        const src = m as THREE.MeshStandardMaterial;
+        let mat: THREE.Material = src === litGlass ? glass : src;
+        const tint = b.parts.find((q) => q.m === m)?.tint;
+        if (tint && src !== glass) { const c = src.clone(); c.color.multiply(tint); c.onBeforeCompile = src.onBeforeCompile; mat = c; }
+        const mesh = new THREE.Mesh(mergeGeometries(list), mat);
+        mesh.castShadow = mesh.receiveShadow = true;
+        out.add(mesh);
+      }
+      return out;
+    },
+  };
+
+  const dropFallback = ctx.destruction.register({
     impact(i) {
       if (i.power < 3) return;
       ctx.destruction.debris(i.point, surfaceAt(i.point.x, i.point.z), Math.min(30, i.power), 4 + i.power * 0.3, i.dir);
@@ -439,13 +505,13 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
   let lights: { release(): void }[] = [];
   let lightT = 0;
   return {
-    ...{ propSpots: Array.from({ length: 12 }, (_, i) => new THREE.Vector3((i % 2 ? 1 : -1) * (i % 4 === 0 ? 6.3 : 10.3), G, 2 - Math.floor(i / 2) * 13 - (i % 3))) },
+    ...{ dropFallback, propSpots: Array.from({ length: 12 }, (_, i) => new THREE.Vector3((i % 2 ? 1 : -1) * (i % 4 === 0 ? 6.3 : 10.3), G, 2 - Math.floor(i / 2) * 13 - (i % 3))) },
     bounds, seaLevel: 0, startYaw: 0.1, sunBearing: 352,
     startPoint: new THREE.Vector3(1.5, G, 6),
     geoToWorld: (lat, lon) => new THREE.Vector3((lon + 122.4075) * 87987, 0, -(lat - 37.788) * 110574),
     worldToGeo: (p) => ({ lat: 37.788 - p.z / 110574, lon: -122.4075 + p.x / 87987 }),
     groundHeight: ground, floorHeight, isWater: (_x, z) => z < SHORE, surfaceAt, raycast, collide,
-    landmarks: [], districts,
+    landmarks: [], districts, buildings,
     districtAt: () => districts[0],
     roadsNear: () => roads,
     randomStreetPoint: (p, rad) => {
@@ -474,7 +540,7 @@ export async function createStubWorld(ctx: GameContext): Promise<WorldSystem & G
       lights = [];
       if (n > 0.3) {
         const c = ctx.camera.position;
-        lights = [...lamps].sort((a, b) => a.distanceToSquared(c) - b.distanceToSquared(c)).slice(0, 4).map((l) => ctx.render.light(l.clone().setX(l.x * 0.8).setY(l.y + 1), 0xffd2a0, 1.8 * n, 20, Infinity));
+        lights = [...lamps].sort((a, b) => a.distanceToSquared(c) - b.distanceToSquared(c)).slice(0, 6).map((l) => ctx.render.light(l.clone().setX(l.x * 0.92).setY(l.y - 0.6), 0xffc890, 4 * n, 16, Infinity));
       }
     },
   };

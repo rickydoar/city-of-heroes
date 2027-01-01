@@ -3,34 +3,46 @@ import type { BossSystem, Entity, LandmarkSystem, MonsterSystem, PowerPack, Worl
 
 const _n = new THREE.Vector3();
 
-/** Fold landmark collision, raycasts, floors and list into the world in place. */
-export function mergeLandmarks(world: WorldSystem, lm: LandmarkSystem) {
-  const raycast = world.raycast.bind(world), collide = world.collide.bind(world), floor = world.floorHeight.bind(world);
-  const ids = new Set(lm.landmarks.map((l) => l.id));
-  const merged = [...(world.landmarks ?? []).filter((l) => !ids.has(l.id)), ...lm.landmarks];
-  world.landmarks = merged;
-  (world as any).exclusions = [...((world as any).exclusions ?? []), ...(lm.exclusions ?? [])];
+type Collision = Partial<Pick<LandmarkSystem, 'raycast' | 'collide' | 'floorHeight'>>;
 
-  world.raycast = (o, d, max) => {
+/** Layer another module's collision, raycasts and floors over the world's, in place. */
+export function mergeCollision(world: WorldSystem, src: Collision, craters = false) {
+  const raycast = world.raycast.bind(world), collide = world.collide.bind(world), floor = world.floorHeight.bind(world);
+  if (src.raycast) world.raycast = (o, d, max) => {
     const a = raycast(o, d, max);
-    const b = lm.raycast(o, d, a ? a.dist : max);
-    return b && (!a || b.dist <= a.dist) ? b : a;
+    // Inside a crater the ray may pass through the original terrain.
+    const sunk = craters && a && a.point.y <= world.groundHeight(a.point.x, a.point.z) + 0.05 ? src.floorHeight?.(a.point.x, a.point.z, a.point.y + 0.5) : null;
+    const open = sunk !== null && sunk !== undefined && sunk < a!.point.y - 0.05;
+    const b = src.raycast!(o, d, a && !open ? a.dist : max);
+    return b && (!a || open || b.dist <= a.dist) ? b : a;
   };
-  world.collide = (pos, r, h, out) => {
+  if (src.collide) world.collide = (pos, r, h, out) => {
     const a = collide(pos, r, h, out);
     _n.set(0, 0, 0);
-    const b = lm.collide(pos, r, h, _n);
+    const b = src.collide!(pos, r, h, _n);
     if (b && out) {
       if (a) out.add(_n).normalize();
       else out.copy(_n);
     }
     return a || b;
   };
-  world.floorHeight = (x, z, y) => {
+  if (src.floorHeight) world.floorHeight = (x, z, y) => {
     const a = floor(x, z, y);
-    const b = lm.floorHeight(x, z, y ?? 1e5);
-    return b !== null && b !== undefined && Number.isFinite(b) && !(a > b) ? b : a;
+    const b = src.floorHeight!(x, z, y ?? 1e5);
+    if (b === null || b === undefined || !Number.isFinite(b)) return a;
+    if (!(a > b)) return b;
+    // A floor below the terrain, where the world offers only terrain, is a crater.
+    if (craters) { const g = world.groundHeight(x, z); if (b < g - 0.01 && a <= g + 0.05) return b; }
+    return a;
   };
+}
+
+/** Fold landmark collision, raycasts, floors and list into the world in place. */
+export function mergeLandmarks(world: WorldSystem, lm: LandmarkSystem) {
+  const ids = new Set(lm.landmarks.map((l) => l.id));
+  world.landmarks = [...(world.landmarks ?? []).filter((l) => !ids.has(l.id)), ...lm.landmarks];
+  (world as any).exclusions = [...((world as any).exclusions ?? []), ...(lm.exclusions ?? [])];
+  mergeCollision(world, lm);
 }
 
 /** Route boss spawning and boss kinds to the bosses module. */

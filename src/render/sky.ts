@@ -5,6 +5,7 @@ export function createSkyUniforms() {
   const c = () => ({ value: new THREE.Color() });
   return {
     uSkyGain: { value: 0.25 },
+    uDusk: { value: 0 },
     uNight: { value: 0 },
     uStars: { value: 0 },
     uGlowZenith: c(),
@@ -37,7 +38,7 @@ export function createSky(shared: SkyUniforms, env: boolean) {
 
   m.fragmentShader = m.fragmentShader
     .replace('void main() {', `
-uniform float uSkyGain, uNight, uStars, uOvercast, uStorm, uHaze, uBolt, uEnv;
+uniform float uDusk, uSkyGain, uNight, uStars, uOvercast, uStorm, uHaze, uBolt, uEnv;
 uniform vec3 uGlowZenith, uGlowHorizon, uHazeColor, uTint, uMoonDir, uGround;
 float cohCloud = 0.0;
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -48,7 +49,12 @@ void main() {`)
       float down = 1.0 - up; down *= down; down *= down;
       // Multiply scattered light that single scattering misses; keeps the sky blue away from a low sun.
       vec3 glow = mix(uGlowZenith, uGlowHorizon, down);
-      vec3 col = min(texColor * uSkyGain, vec3(200.0)) * (1.0 - uNight) + glow;
+      vec3 sc = min(texColor * uSkyGain, vec3(200.0));
+      // After sunset the single-scattered sky turns magenta; pull it toward a muted blue hour.
+      float sl = dot(sc, vec3(0.2126, 0.7152, 0.0722));
+      vec3 dusk = sl * mix(vec3(1.25, 0.95, 0.8), vec3(0.75, 0.92, 1.35), smoothstep(0.0, 0.25, up));
+      sc = mix(sc, dusk, uDusk * (0.6 + 0.3 * cohCloud));
+      vec3 col = sc * (1.0 - uNight) + glow;
 
       if (uStars > 0.001) {
         float md = max(dot(direction, uMoonDir), 0.0);

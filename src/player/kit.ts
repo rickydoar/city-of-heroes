@@ -54,6 +54,9 @@ export class Kit implements BaseKit, MoveHooks {
   private lastGrabFrame = -1;
   private throwCd = 0;
   private carryPos = new THREE.Vector3();
+  /** Repeat melee while its slot is held. Off when the power system does that itself. */
+  holdRepeat = true;
+  private prompt = false;
 
   constructor(private ctx: GameContext, private p: PlayerController, private sparks: Sparks) {
     p.hooks = this;
@@ -72,6 +75,7 @@ export class Kit implements BaseKit, MoveHooks {
       },
     ];
     ctx.events.on('player:died', () => this.reset());
+    for (const k of ['ui:prompt', 'interact:prompt', 'interaction:prompt', 'prompt']) ctx.events.onAny(k, (e) => { this.prompt = !!e && (typeof e === 'string' || !!(e.text || e.label)); });
   }
 
   // ---------- Modifiers ----------
@@ -164,7 +168,6 @@ export class Kit implements BaseKit, MoveHooks {
       p.drive = this.drive;
       p.avatar.play(this.anim('dodge', e.step, 'dodge'), { duration: 0.36 });
       this.ctx.cam.fovKick(4, 0.35);
-      this.ctx.audio.play('whoosh', { at: p.position, volume: 0.6 });
       if (!air) this.sparks.puff(p.position, 6, 3);
     }
     this.after(e);
@@ -219,7 +222,6 @@ export class Kit implements BaseKit, MoveHooks {
     this.drive.vertical = def === AIR || def === SLAM;
     p.drive = this.drive;
     p.avatar.play(this.anim(def.move, step, def.anim), { duration: (def.windup + def.recover) / speed, speed });
-    this.ctx.audio.play('whoosh', { at: p.position, volume: 0.35, pitch: 1.1 + Math.random() * 0.3 });
     this.ctx.events.emit('ability:cast', { abilityId: 'base.melee', powerId: 'base', point: p.position.clone() });
   }
 
@@ -305,7 +307,7 @@ export class Kit implements BaseKit, MoveHooks {
       for (const pr of ctx.props.query(hitAt, d === SLAM ? range : range * 0.6)) {
         if (pr.held) continue;
         pr.damage({ ...e.damage, point: pr.position.clone() });
-        if (pr.mass <= s.maxLiftMass * 3 && pr.health > 0) {
+        if (pr.mass <= s.maxLiftMass * 3 && pr.health > 0 && (!pr.anchored || power > 0)) {
           const v = new THREE.Vector3(pr.position.x - p.position.x, 0, pr.position.z - p.position.z).normalize().multiplyScalar(Math.max(6, d.knock) * s.meleeKnockback);
           v.y = 4;
           pr.launch(v, p, { ...e.damage, tags: ['thrown'] });
@@ -332,7 +334,6 @@ export class Kit implements BaseKit, MoveHooks {
           if (s.meleeDamage > 2 || power > 10) ctx.render.fx.shockwave(hitAt, 0.5 * weight, 0.35, 4 + power * 0.2);
         }
         if (e.damage.type !== 'physical') ctx.render.light(hitAt, TYPE_COLOR[e.damage.type], 3, 6, 0.2);
-        ctx.audio.play(heavy ? 'impact.heavy' : 'impact.punch', { at: hitAt, pitch: 0.9 + Math.random() * 0.2 });
         if (heavy && e.targets.some((t) => !t.alive)) ctx.render.fx.slowMo(0.35, 0.25);
       }
     }
@@ -353,7 +354,7 @@ export class Kit implements BaseKit, MoveHooks {
       const score = d / range + (1 - to.dot(dir)) * 2 + bias;
       if (score < bestScore) { bestScore = score; best = o; }
     };
-    for (const pr of this.ctx.props.query(c, range + 2, s.maxLiftMass)) if (!pr.held && pr.mass <= s.maxLiftMass) consider(pr, pr.position, pr.radius, 0);
+    for (const pr of this.ctx.props.query(c, range + 2, s.maxLiftMass)) if (!pr.held && pr.mass <= s.maxLiftMass && (!pr.anchored || s.maxLiftMass > BASE_STATS.maxLiftMass)) consider(pr, pr.position, pr.radius, 0);
     if (s.canGrabEnemies) {
       for (const e of this.ctx.entities.hostiles(p.team, c, range)) {
         if (e.mass > s.maxGrabEnemyMass || e.tags.has('boss') || e.statuses.has('held')) continue;
@@ -391,7 +392,6 @@ export class Kit implements BaseKit, MoveHooks {
     this.throwCd = 0.2;
     p.avatar.play(this.anim('grab', 0, 'lift'), { duration: 0.3 });
     p.avatar.play('carry', { hold: true });
-    this.ctx.audio.play('grab', { at: obj.position, volume: 0.6 });
     this.ctx.events.emit('ability:cast', { abilityId: 'base.throw', powerId: 'base', point: obj.position.clone() });
     this.after(e);
     return true;
@@ -459,7 +459,6 @@ export class Kit implements BaseKit, MoveHooks {
       }
       this.ctx.cam.fovKick(2 + massF * 2, 0.3);
       if (o.mass > 500) this.ctx.cam.shake(0.25, 0.25);
-      this.ctx.audio.play('whoosh', { at: from, pitch: 1.2 - massF * 0.2 });
       this.ctx.events.emit('ability:cast', { abilityId: 'base.throw', powerId: 'base', point: from });
     } else if (isEntity(o) && !o.statuses.has('held')) {
       o.setHeld(false); // don't leave an enemy frozen unless the replacing hook re-held it
@@ -492,10 +491,16 @@ export class Kit implements BaseKit, MoveHooks {
         ctx.destruction.impact({ point: at, radius: 2.5 + e.radius, power: Math.min(100, th.power), type: th.dmg.type, dir, byPlayer: true });
         this.sparks.hit(at, dir, TYPE_COLOR[th.dmg.type] ?? 0xffffff, 1.5, th.dmg.type !== 'physical');
         this.sparks.puff(e.position, 10, 6);
-        ctx.audio.play('impact.heavy', { at });
         ctx.events.emitAny('kit:throwImpact', { entity: e, point: at, targets: other, damage: th.dmg });
       }
     }
+  }
+
+  private prompted() {
+    const m = this.ctx.missions as any, g = this.ctx.game as any;
+    if (this.prompt || g?.prompt) return true;
+    const v = m && (typeof m.prompt === 'function' ? m.prompt() : m.prompt ?? m.interaction);
+    return !!v && (typeof v === 'string' || !!v.text);
   }
 
   update(dt: number) {
@@ -505,10 +510,11 @@ export class Kit implements BaseKit, MoveHooks {
     if (p.onGround) this.airDodges = this.airHits = 0;
     if (!this.swing && (this.comboT -= dt) <= 0) this.combo = 0;
 
-    if (this.ctx.input.pressed('interact') && p.canAct) this.grabOrThrow();
+    // F also grabs, unless a mission is offering an interaction on that key.
+    if (this.ctx.input.pressed('interact') && p.canAct && (this.holding || !this.prompted())) this.grabOrThrow();
 
     // Holding the melee button keeps the chain going.
-    if (this.ctx.input.enabled && p.canAct && !this.holding) {
+    if (this.holdRepeat && this.ctx.input.enabled && p.canAct && !this.holding) {
       const slot = this.ctx.powers?.slots?.().find((s) => s.ability?.id === 'base.melee');
       this.holdMelee = slot && this.ctx.input.down(slot.slot) ? this.holdMelee + dt : 0;
       if (this.holdMelee > 0.25) this.melee();

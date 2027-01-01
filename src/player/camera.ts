@@ -18,6 +18,10 @@ export class Rig implements CameraRig {
   private combatCur = 0;
   scale = 1;
   shakeScale = 1;
+  /** Player settings. */
+  sensitivity = 1;
+  invertY = false;
+  baseFov = BASE_FOV;
   /** Extra FOV and pull-back requested by the controller. */
   speedFeel = 0;
 
@@ -108,7 +112,7 @@ export class Rig implements CameraRig {
     }
     const input = this.ctx.input as Input;
     const p = this.ctx.player;
-    const lx = input.look?.x ?? 0, ly = input.look?.y ?? 0;
+    const lx = (input.look?.x ?? 0) * this.sensitivity, ly = (input.look?.y ?? 0) * this.sensitivity * (this.invertY ? -1 : 1);
     this.yaw = wrapAngle(this.yaw - lx * 0.0024);
     this.pitch = clamp(this.pitch - ly * 0.0022, -1.35, 1.25);
     this.idleLook = lx || ly ? 0 : this.idleLook + realDt;
@@ -189,7 +193,7 @@ export class Rig implements CameraRig {
       k = this.kick * (u < 0.15 ? u / 0.15 : 1 - smoothstep(0.15, 1, u));
     }
     this.kickCur = damp(this.kickCur, k, 25, realDt);
-    const fov = BASE_FOV + feel * 16 + this.kickCur;
+    const fov = this.baseFov + feel * 16 + this.kickCur;
     cam.fov = damp(cam.fov, fov, 10, realDt);
 
     if (this.blend < 1) {

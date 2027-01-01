@@ -66,6 +66,7 @@ export class Renderer implements RenderSystem {
   private w = { fog: 0.15, overcast: 0, storm: 0, tint: C(1, 1, 1) };
   private wFrom = { fog: 0.15, overcast: 0, storm: 0, tint: C(1, 1, 1) };
   private wTo = { fog: 0.15, overcast: 0, storm: 0, tint: C(1, 1, 1) };
+  private tintIn = C(1, 1, 1);
   private wT = 1;
   private wDur = 1;
   private lightDir = new THREE.Vector3(0, 1, 0);
@@ -122,7 +123,7 @@ export class Renderer implements RenderSystem {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const outW = Math.floor(w * dpr), outH = Math.floor(h * dpr);
     // On dense displays render about one pixel per CSS pixel and let FSR rebuild the rest.
-    let sc = this.renderScale ?? (dpr > 1.25 ? Math.min(this.preset.renderScale, Math.max(0.5, 1 / dpr) * (this.preset.renderScale / 0.75)) : this.preset.renderScale);
+    let sc = this.renderScale ?? (dpr > 1.25 ? Math.min(this.preset.renderScale, Math.max(0.5, 1 / dpr) * (this.preset.renderScale / 0.9)) : this.preset.renderScale);
     sc = Math.min(sc, 1, Math.sqrt(this.preset.maxPixels / (outW * outH))) * this.scale;
     this.renderer.setSize(outW, outH, false);
     this.renderer.domElement.style.width = '100%';
@@ -168,9 +169,9 @@ export class Renderer implements RenderSystem {
     if (w.storm !== undefined) this.wTo.storm = clamp(w.storm, 0, 1);
     if (w.tint !== undefined && w.tint !== null) {
       // Keep the hue and drop most of the darkening a mid-grey tint would cause.
-      const t = this.wTo.tint.set(w.tint);
+      const t = this.wTo.tint.set(this.tintIn.set(w.tint));
       t.multiplyScalar(1 / Math.max(t.r, t.g, t.b, 0.05)).lerp(this.tmp.setRGB(1, 1, 1), 0.4);
-    } else if (w.tint === null || Object.keys(w).length === 0 || (w.fog === 0 && w.overcast === 0 && w.storm === 0)) this.wTo.tint.setRGB(1, 1, 1);
+    } else if (w.tint === null || Object.keys(w).length === 0 || (w.fog === 0 && w.overcast === 0 && w.storm === 0)) { this.wTo.tint.setRGB(1, 1, 1); this.tintIn.setRGB(1, 1, 1); }
     if (Object.keys(w).length === 0) Object.assign(this.wTo, { fog: 0.15, overcast: 0, storm: 0 });
     this.onWeather?.(this.wTo);
         this.wT = 0;
@@ -183,8 +184,16 @@ export class Renderer implements RenderSystem {
       this.applySky(0);
     }
   }
+  /** The weather last requested. Passing it back to setWeather restores it exactly. */
   get weather() {
-    return { fog: this.w.fog, overcast: this.w.overcast, storm: this.w.storm, tint: this.w.tint.clone() };
+    return { fog: this.wTo.fog, overcast: this.wTo.overcast, storm: this.wTo.storm, tint: this.tintIn.clone() };
+  }
+  /** Remember a quality choice. Resolution follows at once; effect passes change on the next load. */
+  setQuality(q: Quality) {
+    if (!PRESETS[q]) return;
+    try { localStorage.setItem('coh.quality', q); } catch { /* ignore */ }
+    this.renderScale = q === this.quality ? null : PRESETS[q].renderScale;
+    this.resize();
   }
 
   private stepWeather(dt: number) {
@@ -249,6 +258,7 @@ export class Renderer implements RenderSystem {
     const su = this.su;
     const night = 1 - smoothstep(-8, 2, elev);
     su.uSkyGain.value = L.skyExposure;
+    su.uDusk.value = smoothstep(4, -4, elev);
     su.uNight.value = L.night;
     su.uStars.value = smoothstep(-3, -12, elev);
     su.uGlowZenith.value.copy(L.glowZenith);

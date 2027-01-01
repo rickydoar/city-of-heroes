@@ -371,6 +371,7 @@ export const TAA = /* glsl */ `${COMMON}${DEPTH}${SAFE}
 uniform sampler2D tSrc;
 uniform sampler2D tHist;
 uniform mat4 uPrevVP;
+uniform mat4 uInvProjU; // unjittered
 uniform vec2 uTexel;
 uniform float uReset;
 uniform vec4 uMover; // player center, radius
@@ -402,7 +403,9 @@ void main() {
   }
   m1 /= 9.0; m2 /= 9.0;
   vec3 sig = sqrt(max(m2 - m1 * m1, 0.0));
-  vec3 vp = dmin >= 0.99999 ? viewRay(duv) * 50000.0 : viewPos(duv, dmin);
+  vec4 hp = uInvProjU * vec4(duv * 2.0 - 1.0, min(dmin, 0.99999) * 2.0 - 1.0, 1.0);
+  vec3 vp = hp.xyz / hp.w;
+  if (dmin >= 0.99999) vp = normalize(vp) * 50000.0;
   vec3 wp = (uCamWorld * vec4(vp, 1.0)).xyz;
   vec3 rel = wp - uMover.xyz;
   bool mover = length(rel.xz) < uMover.w && abs(rel.y) < uMover.w * 1.6;
@@ -411,6 +414,7 @@ void main() {
   vec2 puv = pc.xy / pc.w * 0.5 + 0.5 + (vUv - duv);
   if (pc.w <= 0.0 || any(lessThan(puv, vec2(0.0))) || any(greaterThan(puv, vec2(1.0)))) { gl_FragColor = vec4(cur, 1.0); return; }
   float motion = length((puv - vUv) / uTexel);
+  if (motion < 0.02) { puv = vUv; motion = 0.0; }
   vec3 c = ycc(tm(cur));
   vec3 h = ycc(tm(safe(hist(puv))));
   float gam = mix(1.25, 0.85, clamp(motion / 8.0, 0.0, 1.0)) * (mover ? 0.7 : 1.0);
@@ -419,7 +423,7 @@ void main() {
   vec3 un = abs(dv / ext);
   float mx = max(un.x, max(un.y, un.z));
   if (mx > 1.0) h = m1 + dv / mx;
-  float a = mix(0.08, 0.2, clamp(motion / 20.0, 0.0, 1.0));
+  float a = mix(0.1, 0.25, clamp(motion / 16.0, 0.0, 1.0));
   gl_FragColor = vec4(itm(max(rgb(mix(h, c, a)), 0.0)), 1.0);
 }`;
 
@@ -435,7 +439,7 @@ void main() {
   float s = 0.0;
   for (int i = 0; i < 4; i++) {
     vec2 o = (vec2(i & 1, i >> 1) - 0.5) / 64.0;
-    s += log2(clamp(luma(texture2D(tSrc, vUv + o).rgb) * uExposure, 0.002, 1.0));
+    s += log2(clamp(luma(texture2D(tSrc, vUv + o).rgb) * uExposure, 0.002, 2.0));
   }
   vec2 c = vUv - 0.5;
   float w = 1.0 - length(c) * 0.9;
@@ -550,7 +554,7 @@ void main() {
   vec2 cc = vUv - 0.5;
   float rad = length(cc * asp);
 
-  float ca = uChroma * 0.006 + waveChroma * 0.005 + uSpeed * 0.003 + 0.0006;
+  float ca = uChroma * 0.006 + waveChroma * 0.005 + uSpeed * 0.003;
   vec2 off = cc * ca * rad * rad * 2.0;
   vec3 col = vec3(texture2D(tSrc, uv + off).r, texture2D(tSrc, uv).g, texture2D(tSrc, uv - off).b);
 
@@ -612,7 +616,7 @@ void main() {
         fl += tint * smoothstep(sz, sz * 0.6, g) * (0.5 + 0.5 * smoothstep(0.0, sz, g));
       }
       float sd = length((vUv - uSunScreen.xy) * asp);
-      col += uSunCol * vis * (fl * 0.025 + exp(-sd * 6.0) * 0.12);
+      col += uSunCol * vis * (fl * 0.02 + exp(-sd * 8.0) * 0.05);
     }
   }
 
@@ -621,7 +625,8 @@ void main() {
   col = mix(col, l * uTintFx.rgb * 1.6 + col * uTintFx.rgb * 0.3, uTintFx.a);
   // Grade after slop-newyork (MIT): split tone, contrast about mid grey, saturation + vibrance.
   col *= mix(vec3(0.965, 1.005, 1.045), vec3(1.0), smoothstep(0.02, 0.6, l)) * mix(vec3(1.0), vec3(1.035, 1.005, 0.965), smoothstep(0.6, 3.0, l));
-  col *= pow(max(l, 1e-4) / 0.18, uGrade.x - 1.0);
+  // Ease contrast off in the highlights so sunlit ground keeps its texture.
+  col *= pow(max(l, 1e-4) / 0.18, (uGrade.x - 1.0) * (1.0 - 0.6 * smoothstep(0.4, 3.0, l)));
   float mx = max(col.r, max(col.g, col.b)), chroma = mx - min(col.r, min(col.g, col.b));
   col = max(mix(vec3(luma(col)), col, uGrade.y + 0.1 * (1.0 - chroma / max(mx, 1e-4))), 0.0);
   float vr = rad / length(asp * 0.5);
@@ -633,7 +638,7 @@ void main() {
   col = mix(col, vec3(0.45, 0.03, 0.02), uHurt * smoothstep(0.4, 1.05, rad) * 0.6);
   col = mix(col, uFlash.rgb, clamp(uFlash.a, 0.0, 1.0) * (0.75 + 0.25 * (1.0 - rad)));
   float grain = ign(gl_FragCoord.xy + fract(uTime * 7.13) * 97.0) - 0.5;
-  col += grain * 0.01 * (1.0 - luma(col) * 0.6);
+  col += grain * 0.006 * (1.0 - luma(col) * 0.6);
   gl_FragColor = vec4(col, dot(col, vec3(0.299, 0.587, 0.114)));
 }`;
 

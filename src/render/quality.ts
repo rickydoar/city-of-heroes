@@ -20,9 +20,9 @@ export interface QualityPreset {
 }
 
 export const PRESETS: Record<Quality, QualityPreset> = {
-  low: { renderScale: 0.6, maxPixels: 0.8e6, shadowMap: 1024, shadowFar: 160, pcss: [4, 6], aoSlices: 0, aoSteps: 0, contactSteps: 0, ssrSteps: 0, fogSteps: 8, bloomLevels: 4, lights: 3, rain: 1500, taa: false, motionBlur: false },
-  medium: { renderScale: 0.67, maxPixels: 1.3e6, shadowMap: 2048, shadowFar: 240, pcss: [6, 8], aoSlices: 1, aoSteps: 4, contactSteps: 8, ssrSteps: 16, fogSteps: 12, bloomLevels: 5, lights: 5, rain: 4000, taa: true, motionBlur: false },
-  high: { renderScale: 0.75, maxPixels: 2.4e6, shadowMap: 2048, shadowFar: 300, pcss: [8, 12], aoSlices: 2, aoSteps: 5, contactSteps: 10, ssrSteps: 24, fogSteps: 16, bloomLevels: 6, lights: 8, rain: 7000, taa: true, motionBlur: true },
+  low: { renderScale: 0.67, maxPixels: 0.8e6, shadowMap: 1024, shadowFar: 160, pcss: [4, 6], aoSlices: 0, aoSteps: 0, contactSteps: 0, ssrSteps: 0, fogSteps: 8, bloomLevels: 4, lights: 3, rain: 1500, taa: false, motionBlur: false },
+  medium: { renderScale: 0.8, maxPixels: 1.3e6, shadowMap: 2048, shadowFar: 240, pcss: [6, 8], aoSlices: 1, aoSteps: 4, contactSteps: 8, ssrSteps: 16, fogSteps: 12, bloomLevels: 5, lights: 5, rain: 4000, taa: true, motionBlur: false },
+  high: { renderScale: 0.9, maxPixels: 2.4e6, shadowMap: 2048, shadowFar: 300, pcss: [8, 12], aoSlices: 2, aoSteps: 5, contactSteps: 10, ssrSteps: 24, fogSteps: 16, bloomLevels: 6, lights: 8, rain: 7000, taa: true, motionBlur: true },
   ultra: { renderScale: 1, maxPixels: 5e6, shadowMap: 4096, shadowFar: 400, pcss: [8, 14], aoSlices: 3, aoSteps: 6, contactSteps: 14, ssrSteps: 32, fogSteps: 24, bloomLevels: 6, lights: 12, rain: 12000, taa: true, motionBlur: true },
 };
 
@@ -42,7 +42,7 @@ export function detectQuality(params: URLSearchParams): { quality: Quality; gpu:
   const software = /swiftshader|llvmpipe|softpipe|software|basic render/.test(g);
   const forced = params.get('quality');
   let saved: string | null = null;
-  try { saved = localStorage.getItem('coh.quality'); } catch { /* ignore */ }
+  try { saved = JSON.parse(localStorage.getItem('superhuman.settings.v1') ?? '{}')?.quality ?? localStorage.getItem('coh.quality'); } catch { /* ignore */ }
   if (isQuality(forced)) return { quality: forced, gpu, software };
   if (isQuality(saved)) return { quality: saved, gpu, software };
 

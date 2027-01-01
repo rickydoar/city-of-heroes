@@ -628,3 +628,46 @@ export interface GameContext { missions?: MissionSystem; bosses?: BossSystem }
    src/nature/index.ts     export async function createNature(ctx: GameContext): Promise<GameModule>
    src/citylight/index.ts  export async function createCityLight(ctx: GameContext): Promise<GameModule>
 */
+
+// Optional fields read by the game/UI module (see internal/game-notes.md).
+export interface TalentNode { enhances?: string }
+export interface PowerDef { perk?: { name: string; description: string; enhances?: string }; previewDistance?: number; previewHeight?: number; previewWithHero?: boolean }
+export interface AbilityDef { energyPerSecond?: number; maxDuration?: number; maxCharge?: number }
+export interface MissionSystem { skip?(): void; reset?(): void }
+
+// Engine conventions (see internal/engine-notes.md).
+// RenderSystem.light intensity is artistic: 1-4 is the useful range; larger values are compressed. Bloom starts near 1.2.
+// setWeather({}) returns to default weather. `weather` reads the current weather so a power can restore it.
+export interface RenderSystem { readonly weather?: { fog: number; overcast: number; storm: number; tint?: THREE.ColorRepresentation } }
+// True while a prop is still fixed in place (lamppost, tree, sign) and has not been torn loose.
+export interface Prop { anchored?: boolean }
+
+// ---------- Building access for destruction and facade detail ----------
+export interface BuildingInfo {
+  id: number;
+  /** Outer ring in world x/z, counter-clockwise seen from above, not closed. */
+  footprint: [number, number][];
+  baseY: number; // world y of the ground floor
+  topY: number; // world y of the roof
+  surface: SurfaceKind; // dominant facade material
+  style?: string; // 'glass' 'office' 'brick' 'stone' 'victorian' 'stucco' 'industrial' ...
+  color?: number; // representative facade color, 0xrrggbb
+  floorHeight?: number; // meters per storey
+  groundFloorHeight?: number;
+  bayWidth?: number; // window spacing in meters
+  /** Per footprint edge i (footprint[i] -> footprint[i+1]). */
+  edges?: ('street' | 'shop' | 'side' | 'party')[];
+}
+export interface BuildingAccess {
+  near(p: Vec3, r: number): BuildingInfo[];
+  at(x: number, z: number): BuildingInfo | null;
+  /** Hide or show one building's visuals and collision. */
+  setHidden(id: number, hidden: boolean): void;
+  /** Standalone copy of the building's meshes in world space, with the world's materials. */
+  extract(id: number): THREE.Object3D | null;
+}
+export interface WorldSystem { buildings?: BuildingAccess }
+/* src/destruction/index.ts  export async function createDestruction(ctx: GameContext): Promise<GameModule & Partial<Pick<LandmarkSystem, 'raycast' | 'collide' | 'floorHeight'>>>
+   Owns building damage, collapse, rubble and ground craters. Emits 'building:damaged' {id, collapsed} and 'building:restored' {id} via emitAny.
+   src/detail/index.ts  export async function createDetail(ctx: GameContext): Promise<GameModule>
+   Additive streamed facade and rooftop geometry. Both load after the city module. */

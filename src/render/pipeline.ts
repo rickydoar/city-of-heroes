@@ -57,7 +57,7 @@ export class Pipeline {
   width = 1;
   height = 1;
   /** Tunables. */
-  settings = { ao: 1, contact: 0.8, ssr: 1, motionBlur: 0.35, sharpen: 0.8, exposureKey: 0.1, adaptRange: [Math.log2(0.6), Math.log2(1.8)] };
+  settings = { ao: 1, contact: 0.8, ssr: 1, motionBlur: 0.25, sharpen: 1, exposureKey: 0.1, adaptRange: [Math.log2(0.55), Math.log2(1.5)] };
   /** Optional external reflection source (premultiplied rgb + coverage) used where SSR misses. */
   fallbackReflections: THREE.Texture | null = null;
   wetness = 0;
@@ -126,7 +126,7 @@ export class Pipeline {
     a.blendDst = THREE.OneMinusSrcAlphaFactor;
     a.blendSrcAlpha = THREE.ZeroFactor;
     a.blendDstAlpha = THREE.OneFactor;
-    if (q.taa) mk('taa', S.TAA, { ...C, tSrc: u(null), tHist: u(null), uReset: u(1) });
+    if (q.taa) mk('taa', S.TAA, { ...C, uInvProjU: u(new THREE.Matrix4()), tSrc: u(null), tHist: u(null), uReset: u(1) });
     else mk('resolve', S.RESOLVE, { tSrc: u(null) });
     const small = (n: number) => new THREE.WebGLRenderTarget(n, n, { type: THREE.HalfFloatType, depthBuffer: false });
     this.lumRT = small(16);
@@ -340,6 +340,7 @@ export class Pipeline {
     let out: THREE.WebGLRenderTarget;
     if (this.mats.taa) {
       const t = this.mats.taa.uniforms;
+      t.uInvProjU.value.copy(cam.projectionMatrixInverse);
       t.tSrc.value = this.sceneRT.texture; t.tHist.value = this.hist[ping ^ 1].texture; t.uReset.value = this.reset ? 1 : 0;
       out = this.hist[ping];
       this.pass('taa', out);

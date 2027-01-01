@@ -59,6 +59,7 @@ export class Input implements InputState {
   private accWheel = 0;
   private dragging = false;
   private lockFailed = false;
+  private lockErrors = 0;
   private padHeld = new Set<Action>();
   private lastMenu = -1e9;
 
@@ -117,6 +118,7 @@ export class Input implements InputState {
     document.addEventListener('pointerlockchange', () => {
       const was = this.locked;
       this.locked = document.pointerLockElement === canvas;
+      if (this.locked) { this.lockErrors = 0; this.lockFailed = false; }
       if (was && !this.locked) {
         this.clear();
         // The browser swallows Escape when it releases pointer lock.
@@ -128,7 +130,8 @@ export class Input implements InputState {
       this.onLockChange?.(this.locked);
     });
     document.addEventListener('pointerlockerror', () => {
-      this.lockFailed = true;
+      // Browsers refuse a re-lock for about a second after Esc; only repeated refusals mean it is unavailable.
+      if (++this.lockErrors > 2) this.lockFailed = true;
     });
   }
 
@@ -153,7 +156,7 @@ export class Input implements InputState {
       const r = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
       r?.catch?.((err: Error) => {
         // SecurityError right after Esc is transient; anything else means drag-to-look.
-        if (err?.name !== 'SecurityError') this.lockFailed = true;
+        if (err?.name !== 'SecurityError' && err?.name !== 'NotAllowedError') this.lockFailed = true;
       });
     } catch {
       this.lockFailed = true;

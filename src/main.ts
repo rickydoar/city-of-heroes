@@ -6,7 +6,7 @@ import { Registry } from '@/core/entities';
 import { Combat } from '@/core/combat';
 import { Destruction } from '@/core/destruction';
 import { Sparks } from '@/core/sparks';
-import { mergeBosses, mergeLandmarks, mergePacks } from '@/core/compose';
+import { mergeBosses, mergeCollision, mergeLandmarks, mergePacks } from '@/core/compose';
 import { errorCounts, makeRng, reportError, smoothstep } from '@/core/util';
 import { createStubWorld } from '@/core/stubs/world';
 import { createStubHero } from '@/core/stubs/hero';
@@ -17,7 +17,7 @@ import { Rig } from '@/player/camera';
 import { PlayerController } from '@/player/player';
 import { Kit } from '@/player/kit';
 
-const modules = import.meta.glob<Record<string, any>>(['./audio/index.ts', './world/index.ts', './landmarks*/index.ts', './nature/index.ts', './citylight/index.ts', './city/index.ts', './hero/index.ts', './monsters/index.ts', './bosses/index.ts', './game/index.ts', './missions/index.ts', './ui/index.ts']);
+const modules = import.meta.glob<Record<string, any>>(['./audio/index.ts', './world/index.ts', './landmarks*/index.ts', './nature/index.ts', './citylight/index.ts', './city/index.ts', './destruction/index.ts', './detail/index.ts', './hero/index.ts', './monsters/index.ts', './bosses/index.ts', './game/index.ts', './missions/index.ts', './ui/index.ts']);
 const packLoaders = import.meta.glob<Record<string, any>>('./powers/*/index.ts');
 
 const params = new URLSearchParams(location.search);
@@ -60,6 +60,7 @@ async function start() {
   if (software || params.has('fixedres')) render.autoResolution = false;
   const events = new Bus();
   const input = new Input(render.renderer.domElement);
+  if (params.has('nolock')) input.capturePointer = false;
   const entities = new Registry(events);
   const rig = new Rig(camera);
   const sparks = new Sparks(render.scene, quality === 'low' ? 0.5 : 1);
@@ -108,6 +109,10 @@ async function start() {
   const city = (await load<any>('city', 'createCity', [ctx], () => createStubCity(ctx)))!;
   ctx.city = city.city; ctx.props = city.props;
   track(sim, 'city', city);
+  const wreck = await load<any>('destruction', 'createDestruction', [ctx]);
+  if (wreck) { (ctx.world as any).dropFallback?.(); mergeCollision(ctx.world, wreck, true); track(sim, 'destruction', wreck); }
+  const detail = await load<GameModule>('detail', 'createDetail', [ctx]);
+  track(sim, 'detail', detail);
 
   progress(0.78, 'Suiting up');
   const avatar = (await load('hero', 'createHero', [ctx], createStubHero))!;
@@ -128,6 +133,8 @@ async function start() {
   const packs = mergePacks((await packsP).filter((p): p is PowerPack => !!p));
   ctx.powers = (await load('game', 'createPowerSystem', [ctx, packs], () => createStubPowers(ctx, packs)))!;
   track(sim, 'powers', ctx.powers);
+  // The power system fires base.melee and base.throw from the ability bar, including hold-to-repeat.
+  kit.holdRepeat = loaded.createPowerSystem !== 'module';
 
   progress(0.9, 'Releasing monsters');
   ctx.monsters = (await load('monsters', 'createMonsters', [ctx], () => createStubMonsters(ctx)))!;
@@ -137,9 +144,12 @@ async function start() {
 
   ctx.game = (await load('game', 'createGame', [ctx], () => createStubGame(ctx)))!;
   track(always, 'game', ctx.game);
+  const managed = loaded.createGame === 'module';
+  if (managed) { player.managed = true; player.autoRespawn = 0; }
   const missions = await load<any>('missions', 'createMissions', [ctx]);
   if (missions) { ctx.missions = missions; track(sim, 'missions', missions); }
-  const ui = await load<GameModule>('ui', 'createUI', [ctx], () => createStubUI(ctx));
+  // The real UI drives the real game module, so it only loads alongside it.
+  const ui = managed ? await load<GameModule>('ui', 'createUI', [ctx], () => createStubUI(ctx)) : ((loaded.ui = 'stub'), createStubUI(ctx));
   track(always, 'ui', ui);
   if (params.has('nohud')) ctx.uiRoot.style.display = 'none';
 
@@ -152,11 +162,12 @@ async function start() {
   if (params.has('freeze')) render.daySpeed = 0;
   const wx: Record<string, number> = {};
   for (const k of ['fog', 'overcast', 'storm']) if (params.has(k)) wx[k] = Number(params.get(k));
-  render.onWeather = (t) => events.emitAny('audio:weather', { storm: t.storm });
+  const audioWeather = (t: { storm: number }) => events.emitAny('audio:weather', { rain: smoothstep(0.2, 0.9, t.storm), storm: t.storm });
+  render.onWeather = audioWeather;
   if (Object.keys(wx).length) render.setWeather(wx, 0);
 
   render.onThunder = (s) => setTimeout(() => ctx.audio.play('thunder', { volume: 0.5 + s * 0.5 }), 400 + Math.random() * 1500);
-  events.on('level:up', ({ level }) => {
+  if (!managed) events.on('level:up', ({ level }) => {
     // The game module normally owns player stats; cover for it if it doesn't.
     queueMicrotask(() => { if (player.level !== level) player.setLevel(level); });
   });
@@ -168,8 +179,9 @@ async function start() {
     if (e?.reload) location.reload();
   });
   events.onAny('settings:input', (e) => {
-    if (e?.sensitivity !== undefined) input.sensitivity = e.sensitivity;
-    if (e?.invertY !== undefined) input.invertY = !!e.invertY;
+    if (e?.sensitivity !== undefined) rig.sensitivity = e.sensitivity;
+    if (e?.invertY !== undefined) rig.invertY = !!e.invertY;
+    if (e?.fov !== undefined) rig.baseFov = e.fov;
     if (e?.shake !== undefined) rig.shakeScale = e.shake;
   });
   events.onAny('render:daySpeed', (e) => { render.daySpeed = Number(e?.speed ?? e) || 0; });
@@ -182,12 +194,15 @@ async function start() {
   };
   const guard = (name: string, fn: () => void) => { try { fn(); } catch (err) { reportError(name, err); } };
 
+  let weatherT = 1;
   const step = (realDt: number) => {
     input.update(realDt);
     const paused = ctx.game.state?.phase === 'paused';
     const dt = paused ? 0 : render.fx.step(realDt);
     ctx.dt = dt;
     ctx.time += dt;
+    // Audio drops weather sent before its first unlock, so keep it informed.
+    if ((weatherT -= realDt) <= 0) { weatherT = 2; audioWeather(render.weather); }
     entities.invalidate();
     if (!paused) {
       guard('kit', () => kit.update(dt));
@@ -205,7 +220,7 @@ async function start() {
   };
 
   const handle = {
-    ctx, render, player, kit, rig, input, loaded, gpu, landmarks, citylight, nature,
+    ctx, render, player, kit, rig, input, loaded, gpu, landmarks, citylight, nature, destruction: wreck, detail,
     manual: params.has('manual'),
     fps: 0,
     errors: errorCounts,
