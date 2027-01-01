@@ -57,10 +57,17 @@ export interface SkinLook {
   coat?: number; // triplanar scanned overgrowth amount (moss, barnacle, frost)
   coatCol?: number;
   double?: boolean;
+  emit?: number; // strength of the baked emissive map
+  emitCol?: number; // recolors the baked emissive map
+  pulse?: number; // 0..1 breathing of the emissive map
+  irid?: number; // iridescence, masked by the metalness channel
+  coatRough?: number; // clearcoat roughness
+  baked?: boolean; // set once the look already includes the model's baked look
 }
 
 export interface SkinMaps {
   map: THREE.Texture | null; normalMap: THREE.Texture | null; roughnessMap: THREE.Texture | null;
+  emissiveMap?: THREE.Texture | null; metal?: boolean;
   /** Set for imported glTF meshes: maps object space into normalized model space. */
   imported?: { xf: THREE.Matrix4; color: THREE.Color; roughness: number; metalness: number; alphaTest: number; side: THREE.Side; aoMap: THREE.Texture | null };
 }
@@ -85,12 +92,13 @@ export interface SkinUniforms {
   uCoat: { value: THREE.Vector4 };
   uWet: { value: THREE.Vector2 };
   uXf: { value: THREE.Matrix4 };
+  uEmit: { value: THREE.Vector4 }; // recolor rgb, pulse
 }
 
 const VERT_PARS = '#ifndef IMPORTED\nattribute vec3 aOcc;\n#endif\nuniform mat4 uXf; varying vec3 vOP; varying vec3 vON; varying vec3 vOcc;';
 const FRAG_PARS = /* glsl */ `
 uniform sampler2D uNoise; uniform float uTime; uniform vec4 uGrade; uniform vec3 uTint; uniform vec3 uGlow; uniform float uGlowAmt; uniform vec4 uSss;
-uniform vec4 uFlash; uniform vec4 uStatus; uniform vec4 uRim; uniform float uFade; uniform float uSeed; uniform vec3 uDissolveCol; uniform vec4 uAura; uniform sampler2D uDetail; uniform vec4 uDet; uniform vec4 uBruise; uniform vec4 uExt; uniform vec4 uCoat; uniform vec2 uWet;
+uniform vec4 uFlash; uniform vec4 uStatus; uniform vec4 uRim; uniform float uFade; uniform float uSeed; uniform vec3 uDissolveCol; uniform vec4 uAura; uniform sampler2D uDetail; uniform vec4 uDet; uniform vec4 uBruise; uniform vec4 uExt; uniform vec4 uCoat; uniform vec2 uWet; uniform vec4 uEmit;
 varying vec3 vOP; varying vec3 vON; varying vec3 vOcc;
 vec4 nz(vec3 p) { vec3 w = abs(normalize(vON)) + 0.001; w *= w; w /= w.x + w.y + w.z; return texture2D(uNoise, p.zy) * w.x + texture2D(uNoise, p.xz) * w.y + texture2D(uNoise, p.xy) * w.z; }
 vec3 hueRot(vec3 c, float a) { const vec3 k = vec3(0.57735); float s = sin(a), co = cos(a); return c * co + cross(k, c) * s + k * dot(k, c) * (1.0 - co); }
@@ -187,6 +195,10 @@ const FRAG_LIGHT = /* glsl */ `
   }
   #endif
   reflectedLight.indirectDiffuse += reflectedLight.indirectDiffuse * uSss.rgb * uSss.a * 0.12;
+  #ifdef USE_EMISSIVEMAP
+  if (uEmit.r + uEmit.g + uEmit.b > 0.0) totalEmissiveRadiance = uEmit.rgb * max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b));
+  totalEmissiveRadiance *= (1.0 - uEmit.a * (0.5 + 0.5 * sin(uTime * 2.4 + n1.r * 9.0 + uSeed))) * (1.0 - uStatus.y * 0.7) * (1.0 - uStatus.x * 0.5);
+  #endif
   totalEmissiveRadiance += emis;
   totalEmissiveRadiance += uRim.rgb * uRim.a * fres;
   if (uAura.a > 0.0) totalEmissiveRadiance += uAura.rgb * uAura.a * (fres * 1.6 + 0.25 * smoothstep(0.5, 0.9, n1.b) * (0.6 + 0.4 * sin(uTime * 3.0 + vOP.y * 6.0)));
@@ -233,12 +245,17 @@ export function makeSkin(maps: SkinMaps, look: SkinLook, low = false, height = 2
     uCoat: { value: v4(look.coatCol ?? 0x4a5a28, look.coat ?? 0) },
     uWet: { value: new THREE.Vector2(look.wet ?? 0, look.wetPatch ?? 0.7) },
     uXf: { value: maps.imported?.xf ?? new THREE.Matrix4() },
+    uEmit: { value: v4(look.emitCol ?? 0, look.pulse ?? 0.2) },
   };
   const im = maps.imported;
   const base: THREE.MeshStandardMaterialParameters = { map: maps.map, normalMap: maps.normalMap, roughnessMap: maps.roughnessMap, roughness: look.rough ?? 1, metalness: 0, side: look.double ? THREE.DoubleSide : THREE.FrontSide };
   if (im) Object.assign(base, { color: im.color, roughness: Math.max(0.3, im.roughness) * (look.rough ?? 1), metalness: Math.min(im.metalness, 0.5), metalnessMap: maps.roughnessMap, alphaTest: im.alphaTest, side: im.side, aoMap: im.aoMap });
-  const wet = look.wet ?? 0;
-  const mat: THREE.MeshStandardMaterial = !low && wet > 0 ? new THREE.MeshPhysicalMaterial({ ...base, clearcoat: wet, clearcoatRoughness: 0.16 }) : new THREE.MeshStandardMaterial(base);
+  if (maps.metal) Object.assign(base, { metalness: 1, metalnessMap: maps.roughnessMap });
+  if (maps.emissiveMap) Object.assign(base, { emissive: 0xffffff, emissiveMap: maps.emissiveMap, emissiveIntensity: look.emit ?? 2 });
+  const wet = look.wet ?? 0, irid = look.irid ?? 0;
+  const mat: THREE.MeshStandardMaterial = !low && (wet > 0 || irid > 0)
+    ? new THREE.MeshPhysicalMaterial({ ...base, clearcoat: wet, clearcoatRoughness: look.coatRough ?? 0.16, ...(irid > 0 ? { iridescence: irid, iridescenceIOR: 1.6, iridescenceThicknessMinimum: 200, iridescenceThicknessMaximum: 600, iridescenceMap: maps.roughnessMap } : {}) })
+    : new THREE.MeshStandardMaterial(base);
   if (im) mat.defines = { ...(mat.defines || {}), IMPORTED: '' };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u, sharedUniforms);

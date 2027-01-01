@@ -19,11 +19,9 @@ AI-assisted sculpts by [Grab3D](https://grab3d.com/), released under CC0 1.0. Th
 
 | File in `public/monsters/models/` | Sculpt | Obtained from |
 |---|---|---|
-| `stalker` | [Horror Monster](https://grab3d.com/models/creatures/horror-monster/) | [oosawak/cc0-monsters](https://github.com/oosawak/cc0-monsters) |
 | `kraken` | [Kraken](https://grab3d.com/models/creatures/kraken/) | [oosawak/cc0-monsters](https://github.com/oosawak/cc0-monsters) |
 | `trike` | [Triceratops](https://grab3d.com/models/creatures/triceratops/) | [oosawak/cc0-monsters](https://github.com/oosawak/cc0-monsters) |
 | `golem` | [Stone Golem (rigged), with added crystals](https://grab3d.com/models/creatures/stone-golem/) | [oosawak/cc0-monsters](https://github.com/oosawak/cc0-monsters) |
-| `hound` | [Arctic Wolf (rigged, recolored), with added spines](https://grab3d.com/dl/arctic-wolf-rigged/) | [KoundinyaG-7313/Dead_Reckoning](https://github.com/KoundinyaG-7313/Dead_Reckoning) |
 | `ursine` | [Grizzly Bear (rigged), with added crystals](https://grab3d.com/dl/grizzly-bear-rigged/) | [KoundinyaG-7313/Dead_Reckoning](https://github.com/KoundinyaG-7313/Dead_Reckoning) |
 | `rotstag` | [Red Deer Stag (rigged), with added fungal growths](https://grab3d.com/dl/red-deer-stag-rigged/) | [KoundinyaG-7313/Dead_Reckoning](https://github.com/KoundinyaG-7313/Dead_Reckoning) |
 | `crab` | [Crab](https://grab3d.com/) | [Guffy-dk/Ironhaven](https://github.com/Guffy-dk/Ironhaven) |
@@ -38,3 +36,11 @@ AI-assisted sculpts by [Grab3D](https://grab3d.com/), released under CC0 1.0. Th
 
 - `boom.webp` and `fireball.webp`: [Unity Labs VFX flipbooks](https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks).
 - `dust.webp`, `ring.webp`, `fire.webp`, `puffs.webp`, `crack.webp`, `scorch.webp`: generated for this project.
+
+## Remade creatures
+
+The creatures in `public/monsters/creatures/` were sculpted procedurally for this project.
+
+- Humanoid bodies start from the [MakeHuman](https://static.makehumancommunity.org/) base mesh and targets and the MPFB2 rig, CC0 1.0.
+- [ambientCG](https://ambientcg.com/): `Bark001`, `Bark014`, `Moss002`, `Rock020`, `Lava001`, `Onyx013`, CC0 1.0.
+- Muscle, hide, chitin and bone surface textures were generated for this project.

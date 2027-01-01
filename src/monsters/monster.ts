@@ -4,6 +4,7 @@ import { BURST, monsterDamage, monsterHealth, softenBurst } from '@/core/balance
 import { Animator, type AnimInput, type Pose } from './anim';
 import { CLIPS, ClipCreature, clipsLoaded, loadClips } from './clips';
 import type { Decal } from './fx';
+import { CREATURES, creatureLook } from './creatures';
 import { LOOKS } from './looks';
 import type { SkinUniforms } from './material';
 import { CreatureModel, loadModel, loaded } from './model';
@@ -17,10 +18,11 @@ let nextId = 5_000_000;
 const eliteHealth = (d: Def) => Math.max(2.8, 4.6 - d.cost * 0.3);
 const frac = (m: number) => (m > 3 ? m / 100 : Math.max(0, m));
 
-interface Body { root: THREE.Group; u: SkinUniforms; setLod(on: boolean): void; socket(n: string, out: THREE.Vector3): THREE.Vector3; dispose(): void }
+interface Body { root: THREE.Group; u: SkinUniforms; setLod(on: boolean): void; lodAt?(rel: number): void; socket(n: string, out: THREE.Vector3): THREE.Vector3; dispose(): void }
 interface Driver { hit(x: number, z: number, s: number): void; die(kind: number): void; update(dt: number, I: AnimInput): void; onStep?: () => void; deathSide: number }
-export const preload = (kind: string): Promise<unknown> => (CLIPS[kind] ? loadClips(kind) : loadModel(kind));
-export const isLoaded = (kind: string) => (CLIPS[kind] ? clipsLoaded.has(kind) : loaded.has(kind));
+const clipped = (kind: string) => !!CLIPS[kind] && !CREATURES[kind];
+export const preload = (kind: string): Promise<unknown> => (clipped(kind) ? loadClips(kind) : loadModel(kind));
+export const isLoaded = (kind: string) => (clipped(kind) ? clipsLoaded.has(kind) : loaded.has(kind));
 
 export interface Running { a: Attack; t: number; windup: number; total: number; fired: boolean; target: Entity; aim: THREE.Vector3; from: THREE.Vector3; dir: THREE.Vector3; decal?: Decal; tick: number; hitSet: Set<Entity>; travel: number }
 
@@ -81,9 +83,9 @@ export class Monster implements Entity {
   }
 
   private attach() {
-    const look = { ...LOOKS[this.kind], ...this.variant?.look, ...this.affix?.look };
+    const look = CREATURES[this.kind] ? creatureLook(this.def, loaded.get(this.kind)!.meta.look, this.variant, this.affix) : { ...LOOKS[this.kind], ...this.variant?.look, ...this.affix?.look };
     look.gain = (look.gain ?? 1) * (0.92 + Math.random() * 0.16);
-    const ca = clipsLoaded.get(this.kind);
+    const ca = clipped(this.kind) ? clipsLoaded.get(this.kind) : undefined;
     if (ca) { const c = new ClipCreature(ca, look, this.sys.low); this.model = this.anim = c; }
     else { const m = new CreatureModel(loaded.get(this.kind)!, look, this.sys.low); this.model = m; this.anim = new Animator(m); }
     this.model.root.scale.setScalar(this.scale); this.object.add(this.model.root); this.inp.scale = this.scale;

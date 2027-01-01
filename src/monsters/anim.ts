@@ -164,7 +164,12 @@ export class Animator {
       case 'throw': lean = 0.4 * wind * (1 - sm(I.windup * 0.4, I.windup, I.actT)) - 0.35 * sm(I.windup * 0.4, I.windup, I.actT) * (1 - hit) * hold + 0.5 * hit; twist = -0.4 * wind + 0.4 * hit; break;
       case 'stomp': lean = -0.2 * wind + 0.3 * hit; crouch = 0.2 * hit; rise = 0.06 * wind; break;
       case 'grab': lean = -0.2 * wind + 0.4 * hit; lunge = 0.4 * hit; break;
-      case 'spin': body.rotation.y = sm(I.windup, 0.9, I.actT) * PI * 4; crouch = 0.15 * hold; break;
+      case 'spin': {
+        const a = sm(I.windup, 0.9, I.actT) * PI * 4; crouch = 0.15 * hold;
+        if (m.asset.meta.roll) { body.rotation.z = a; body.position.set(sin(a) * this.hipY, this.hipY * (1 - cos(a)) + hold * this.hipY * 0.3, 0); }
+        else body.rotation.y = a;
+        break;
+      }
       case 'channel': lean = -0.15 * hold; rise = 0.04 * hold + sin(t * 30) * 0.005 * hold; break;
     }
     const S = this.st; const alive = 1 - W.down; const thero = !!m.asset.meta.thero;
@@ -200,6 +205,11 @@ export class Animator {
       const headDown = W.stun * 0.5 + W.cower * 0.4;
       for (const n of ['neck', 'neck2']) this.R(n, (this.lookP * 0.4 - headDown * 0.5 + (quad || thero ? lean * 0.3 : lean * 0.55) + hx * 0.5 + (A === 'roar' ? hit * 0.1 : 0)) * nk, (this.lookY * 0.3 + (S.headYaw ?? 0) * 0.4) * nk + tw, 0);
       this.R('head', this.lookP * 0.5 + (quad || thero ? 0 : lean * 0.3) - headDown * 0.5 + hx * 0.6 + (A === 'cast' || A === 'breath' ? wind * 0.3 : 0) + sin(ph * 2) * 0.03 * mv, this.lookY * 0.35 + (S.headYaw ?? 0) * 0.6 + sin(t * 0.7) * 0.12 * (1 - mv) + (A === 'roar' ? sin(t * 25) * 0.06 * hit : 0), W.stun * sin(t * 3) * 0.3 + tw);
+
+      if (this.b.head2) {
+        this.R('neckB', (this.lookP * 0.4 - headDown * 0.5 + lean * 0.5 + hx * 0.5), this.lookY * 0.3 - tw, 0);
+        this.R('head2', this.lookP * 0.5 + lean * 0.3 - headDown * 0.5 + hx * 0.6, this.lookY * 0.35 + sin(t * 0.9 + 2) * 0.2 * (1 - mv), W.stun * sin(t * 3 + 1) * 0.3 - tw);
+      }
 
       for (let s = 0; s < 2; s++) {
         const N = s ? 'R' : 'L', sx = s ? 1 : -1; // sx: outward x sign
@@ -243,6 +253,7 @@ export class Animator {
     } else if (this.rig === 'crawler') {
       if (hips) { hips.position.y += sin(ph * 2) * 0.02 * H * mv + breath * 0.015 * H - crouch * H * 0.5 + rise * H * 2; hips.position.z -= lunge * H * 0.6; }
       const rear = (A === 'roar' || A === 'cast' || A === 'summon' || A === 'nova' ? hold * 0.25 : 0) + wind * 0.25;
+      if (this.air > 0.001 && hips) { hips.position.y += this.air * (m.asset.meta.lift ?? H); this.R('hips', -0.15 * this.air); }
       this.R('hips', rear - hit * lean * 0.5 + this.hitX * 0.5, twist * 0.4, this.hitZ * 0.5 + sin(ph) * 0.04 * mv);
       this.R('chest', this.hitX * 0.4 - lean * 0.3, twist * 0.4 + this.lookY * 0.3, 0);
       this.R('head', this.lookP * 0.5 + wind * 0.3, this.lookY * 0.4 + tw, 0);
@@ -286,7 +297,8 @@ export class Animator {
     // multi legs
     for (const l of this.legs) {
       const p = ph * 1.3 + l.i * 2.4 + (l.sx > 0 ? PI : 0);
-      const sw = sin(p) * 0.22 * mv, lf = max(0, cos(p)) * 0.2 * mv;
+      const gait = m.asset.meta.gait ?? 1;
+      const sw = sin(p) * 0.22 * mv * gait, lf = max(0, cos(p)) * 0.2 * mv * gait - this.air * 0.3;
       const fl = sin(t * 16 + l.i * 1.3 + l.sx) * (flail + W.stun * 0.15);
       const front = l.i === 0 ? (A === 'roar' || A === 'grab' || A === 'leap' || A === 'summon' ? hold : wind * 0.5) : 0;
       const dd = D >= 0 ? sm(0, 0.8, D) : 0;
@@ -295,8 +307,20 @@ export class Animator {
       this.R(l.b, 0, 0, l.sx * (-lf * 0.5 + fl * 0.3 - dd * 0.8 + front * 0.2));
       this.R(l.c, 0, 0, l.sx * (-dd * 0.6 + fl * 0.2));
     }
+    // wing cases of ground insects open when they take off
+    if (this.b.shellL || (this.b.wingL && this.rig !== 'flyer')) {
+      this.air = damp(this.air, D < 0 && (A === 'leap' || A === 'charge') ? (I.actT > I.windup * 0.6 && I.actT < 0.85 ? 1 : 0) : 0, 12, dt);
+      for (let s = 0; s < 2; s++) { const sx = s ? 1 : -1; this.R(s ? 'shellR' : 'shellL', -0.5 * this.air, sx * 0.6 * this.air, sx * 0.3 * this.air); }
+    }
     // wings
-    if (this.b.wingL) {
+    if (this.b.wingL && m.asset.meta.tuck) {
+      const f = t * this.flapRate(); const amp = (m.asset.meta.flap ?? 0.6) * this.air;
+      for (let s = 0; s < 2; s++) {
+        const N = s ? 'R' : 'L', sx = s ? 1 : -1;
+        for (const w of ['wing', 'wfore', 'whand']) this.b[w + N]?.scale.setScalar(w === 'wing' ? max(0.05, this.air) : 1);
+        this.R('wing' + N, 0, 0, sx * sin(f) * amp); this.R('wfore' + N, 0, 0, sx * sin(f - 0.9) * amp * 0.5);
+      }
+    } else if (this.b.wingL) {
       const rate = this.flapRate(); const f = t * rate; const glide = this.rig === 'flyer' ? 1 : 0.25 + hold * 0.75;
       const amp = (this.m.asset.meta.flap ?? 0.7) * glide * (D >= 0 ? 0 : 1);
       for (let s = 0; s < 2; s++) {
@@ -390,6 +414,7 @@ export class Animator {
     _q2.setFromAxisAngle(_b.set(1, 0, 0), pitch); _q.invert().multiply(_q2); l.end.quaternion.slerp(_q, w);
   }
   private segCache?: THREE.Bone[];
+  private air = 0;
   private flapRate() { return this.m.asset.meta.flapRate ?? 9; }
 
   private deathFall(d: number) {

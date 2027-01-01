@@ -56,7 +56,8 @@ export function familyOf(m: MonsterInfo): FamilyId | null {
 /** Secondary affinities so themed encounters find bodies: winged reptiles roost, crystal-backed beasts guard geodes. */
 function fits(m: MonsterInfo, f: FamilyId) {
   if (familyOf(m) === f) return true;
-  const t = `${m.kind} ${m.name} ${m.description ?? ''}`;
+  const o = (m as any).origin as { name: string; desc: string } | undefined;
+  const t = `${m.kind} ${o?.name ?? m.name} ${o?.desc ?? m.description ?? ''}`;
   if (f === 'avian') return !!m.tags?.includes('flying');
   if (f === 'crystal') return /crystal|shard|geode/i.test(t);
   return false;

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { type DamageInfo, type DamageType, type Entity, type GameContext, type GameModule, type MonsterInfo, type MonsterSystem, type PowerId, type SpawnOpts, type StatusEffect, type StatusId } from '@/contracts';
 import { MonsterFx, STYLES, type Decal } from './fx';
 import { assetUrl, sharedUniforms } from './material';
+import { ORIGIN } from './creatures';
 import { Monster, isLoaded, preload, type Running } from './monster';
 import { AFFIXES, DEFS, ROSTER, type Affix, type Attack, type Def } from './roster';
 
@@ -25,7 +26,7 @@ export function catalog(): MonsterInfo[] {
     const tags = [...d.tags]; if (d.attacks.some((a) => a.air && a.range > 20) && !tags.includes('antiAir')) tags.push('antiAir');
     return { kind: d.kind, name: d.name, description: d.desc, tier: d.tier, minLevel: d.min, maxLevel: d.max,
       weaknesses: r.filter(([, v]) => v > 1.1).sort((x, y) => y[1] - x[1]).map(([k]) => k), resistances: r.filter(([, v]) => v < 0.9).sort((x, y) => x[1] - y[1]).map(([k]) => k),
-      tags, xp: Math.round(10 + d.cost * 10), family: d.family, cost: d.cost, portrait: assetUrl(`portraits/${d.kind}.webp`) } as MonsterInfo;
+      tags, xp: Math.round(10 + d.cost * 10), family: d.family, cost: d.cost, portrait: assetUrl(`portraits/${d.kind}.webp`), origin: ORIGIN[d.kind] } as MonsterInfo;
   });
 }
 
@@ -856,7 +857,7 @@ export class Monsters implements MonsterSystem, GameModule {
     const vis = camD < 400 + size * 30 && this.frustum.intersectsSphere(this.sph);
     body.root.visible = vis;
     const rel = camD / Math.max(1, size * 0.6);
-    body.setLod(rel > (this.low ? 12 : 28));
+    if (body.lodAt) body.lodAt(rel); else body.setLod(rel > (this.low ? 12 : 28));
     const u = body.u;
     m.fade = Math.min(1, m.fade + dt * 3); u.uFade.value = m.fade;
     m.flash = Math.max(0, m.flash - dt * 6); u.uFlash.value.set(1, 0.85, 0.75, m.flash * 0.5);

@@ -12,6 +12,7 @@ Regular and elite monsters, their AI, animation and attack effects. Bosses live 
 - `clips.ts`: pre-animated glTF creatures with procedural layering.
 - `material.ts`, `looks.ts`: skin shader and per-creature tuning.
 - `fx.ts`: particles, projectiles and ground telegraphs.
+- `creatures.ts`, `creatures/<kind>.ts`: remade models in `public/monsters/creatures/`, which take precedence over the older ones. See `dev/monsters/sculpt/README.md`.
 
 ## Roster
 | Kind | Name | Tier | Levels | Family | Cost | Weak to | Resists | Counters |
