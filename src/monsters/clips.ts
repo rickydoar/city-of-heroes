@@ -3,7 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Act, AnimInput } from './anim';
-import { assetUrl, makeSkin, type SkinLook, type SkinMaps, type SkinUniforms } from './material';
+import { assetUrl, makeSkin, measureAlbedo, type SkinLook, type SkinMaps, type SkinUniforms } from './material';
 
 /** A clip name, optionally trimmed to [start, end] seconds with the strike landing at `hit`. */
 type ClipRef = string | [string, number, number, number?];
@@ -48,6 +48,8 @@ function seg(g: GLTF, r: ClipRef): Seg {
   return { clip, a, b: e, hit: h ?? a + (e - a) * 0.5 };
 }
 
+const DETAIL_PART = /eye(?!lid)|cornea|tongue|tooth|teeth|membrane/i;
+
 function prepare(kind: string, gltf: GLTF): ClipAsset {
   const spec = CLIPS[kind]; const segs = new Map<ClipRef, Seg>();
   for (const r of [spec.idle, spec.walk, spec.run, spec.attack, spec.hit, spec.death, spec.held, ...Object.values(spec.acts || {})]) if (r) segs.set(r, seg(gltf, r));
@@ -69,14 +71,21 @@ function prepare(kind: string, gltf: GLTF): ClipAsset {
   // Object-space -> model-space for the skin shader (bind pose).
   gltf.scene.updateMatrixWorld(true);
   const maps = new Map<THREE.Material, SkinMaps>(); const xf = new THREE.Matrix4();
+  const body: { map: THREE.Texture; geo: THREE.BufferGeometry; color: THREE.Color; skin: SkinMaps }[] = [];
   gltf.scene.traverse((o) => {
     const m = o as THREE.SkinnedMesh; if (!m.isMesh) return;
-    const src = m.material as THREE.MeshStandardMaterial; if (maps.has(src)) return;
+    const src = m.material as THREE.MeshStandardMaterial;
+    const known = maps.get(src);
+    if (known) { if (src.map && !DETAIL_PART.test(src.name)) body.push({ map: src.map, geo: m.geometry, color: src.color, skin: known }); return; }
     const w = m.isSkinnedMesh ? new THREE.Matrix4().multiplyMatrices(m.skeleton.bones[0].matrixWorld, m.skeleton.boneInverses[0]).multiply(m.bindMatrix) : m.matrixWorld.clone();
     xf.multiplyMatrices(offset, w);
     for (const t of [src.map, src.normalMap]) if (t) t.anisotropy = 4;
     maps.set(src, { map: src.map, normalMap: src.normalMap, roughnessMap: src.roughnessMap, imported: { xf: xf.clone(), color: src.color.clone(), roughness: src.roughness, metalness: src.metalness, alphaTest: src.transparent ? 0.4 : src.alphaTest, side: src.side, aoMap: src.aoMap } });
+    if (src.map && !DETAIL_PART.test(src.name)) body.push({ map: src.map, geo: m.geometry, color: src.color, skin: maps.get(src)! });
   });
+  // One measurement for the whole body keeps the balance between its parts.
+  const stats = measureAlbedo(body);
+  for (const b of body) b.skin.stats = stats;
   return { kind, gltf, spec, xf, size, maps, segs, offset };
 }
 
@@ -102,7 +111,7 @@ export class ClipCreature {
       const src = m.material as THREE.Material; let mat = made.get(src);
       if (!mat) {
         const maps = asset.maps.get(src)!; const s = makeSkin(maps, maps.map ? look : { ...look, detailAmt: 0, bruiseAmt: 0, coat: 0 }, low, asset.size.y);
-        if (shared) { const xf = s.u.uXf; Object.assign(s.u, shared, { uXf: xf }); } else shared = s.u;
+        if (shared) { const { uXf, uNorm } = s.u; Object.assign(s.u, shared, { uXf, uNorm }); } else shared = s.u;
         mat = s.mat; made.set(src, mat); this.mats.push(mat);
       }
       m.material = mat; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; this.meshes.push(m);
