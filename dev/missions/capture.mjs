@@ -1,7 +1,7 @@
 // Records an edited cut of the origin sequence from the full game (engine + world checked out).
 // usage: node dev/missions/capture.mjs <baseUrl> <outDir> [width] [height] [fps] [quality]
 // Needs playwright-core resolvable (set PLAYWRIGHT=/path/to/playwright-core/index.mjs) and Chrome (CHROME=...).
-// STILLS=1 saves one frame per segment; ONLY=beat,beat limits the segments.
+// STILLS=1 saves one frame per segment; ONLY=beat,beat (or segment indices) limits the segments.
 // Writes numbered frames plus cut.json (segment starts and the sounds the sequence asked for).
 // Encode with: ffmpeg -framerate 24 -i <outDir>/%05d.jpg -pix_fmt yuv420p out.mp4
 import fs from 'fs';
@@ -37,13 +37,18 @@ const cut = [['establish', 0.8, 4.6], ['walk', 1.5, 2.6], ['countdown', 0.4, 3.2
 const only = process.env.ONLY?.split(',');
 const segs = [];
 let n = 0, cur = '';
-for (const [beat, from, len] of cut) {
-  const on = !only || only.includes(beat);
+for (const [k, [beat, from, len]] of cut.entries()) {
+  const on = !only || only.includes(beat) || only.includes(String(k));
   if (!on) { cur = beat; continue; }
   await p.evaluate(([beat, from, fresh, t]) => {
     const s = __game.ctx.missions.origin; if (!s) return;
+    window.rec = -1;
+    if (fresh) { s.ui.hush(); if (beat === 'brink') s.helped = true; }
+    // only the target beat's own opening sounds belong in the cut
+    const names = s.beats.map((b) => b.name), prev = names[names.indexOf(beat) - 1];
+    if (fresh && prev && names.indexOf(s.beat) < names.indexOf(prev)) s.goto(prev);
     window.rec = from < 0.5 ? t : -1;
-    if (fresh) { s.ui.hush(); if (beat === 'brink') s.helped = true; if (s.beat !== beat) s.goto(beat); }
+    if (fresh && s.beat !== beat) s.goto(beat);
     for (let i = 0; i < 400 && s.beat === beat && s.t < from - 1e-3; i++) { pilot(); __game.step(1, 0.05, false); }
     window.rec = t;
   }, [beat, from, beat !== cur, n / fps]);

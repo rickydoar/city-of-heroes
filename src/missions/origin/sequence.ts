@@ -385,7 +385,7 @@ export class OriginSequence {
         }
         const a = (t - 4.5) / 3.5;
         pos.copy(h).addScaledVector(to, lerp(-4.5, -3.6, a)).addScaledVector(rt, 1.6); pos.y = h.y + lerp(0.6, 1.0, a);
-        look.lerpVectors(h, core, 0.3); look.y = h.y + 2.2;
+        look.lerpVectors(h, core, 0.15); look.y = h.y + 1.8;
         return 50;
       },
     });
