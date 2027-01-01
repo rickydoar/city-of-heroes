@@ -6,6 +6,9 @@ const SURF: Record<SurfaceKind, number> = {
   dirt: 0x6a5440, grass: 0x4d6a30, foliage: 0x3f5f2a, water: 0xbcd4e0, flesh: 0x6a2a24,
 };
 
+/** Opaque scene depth, filled in before transparent geometry draws. */
+export interface SceneDepth { tDepth: THREE.IUniform; uNearFar: THREE.IUniform }
+
 /** Instanced camera-facing quads. Streak mode stretches along velocity; dust mode plays a lit flipbook. */
 class Quads {
   mesh: THREE.Mesh;
@@ -16,7 +19,7 @@ class Quads {
   private live = 0;
   private static S = 8;
 
-  constructor(private n: number, private streak: boolean, private grav: number, private drag: number, flip: THREE.Texture | null) {
+  constructor(private n: number, private streak: boolean, private grav: number, private drag: number, flip: THREE.Texture | null, depth?: SceneDepth) {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -26,12 +29,12 @@ class Quads {
     g.instanceCount = n;
     this.st = new Float32Array(n * Quads.S);
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { tN: { value: flip }, uLight: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.4, 0.4, 0.45) }, uSun: { value: new THREE.Vector3(0, 1, 0) } },
-      defines: streak ? { STREAK: 1 } : {},
+      uniforms: { tN: { value: flip }, uLight: { value: new THREE.Color(1, 1, 1) }, uAmb: { value: new THREE.Color(0.4, 0.4, 0.45) }, uSun: { value: new THREE.Vector3(0, 1, 0) }, ...(depth ? { tDepth: depth.tDepth, uNearFar: depth.uNearFar } : {}) },
+      defines: streak ? { STREAK: 1 } : depth ? { SOFT: 1 } : {},
       transparent: true, depthWrite: false, blending: streak ? THREE.AdditiveBlending : THREE.NormalBlending,
       vertexShader: /* glsl */ `
         attribute vec3 iPos, iVel, iMisc; attribute vec4 iCol; uniform vec3 uSun;
-        varying vec2 vU; varying vec4 vC; varying vec3 vM; varying vec3 vL;
+        varying vec2 vU; varying vec4 vC; varying vec3 vM; varying vec3 vL; varying float vZ;
         void main() {
           vU = position.xy; vC = iCol; vM = iMisc;
           vec4 mv = viewMatrix * vec4(iPos, 1.0);
@@ -46,12 +49,21 @@ class Quads {
             mat2 R = mat2(cos(an), sin(an), -sin(an), cos(an));
             mv.xy += R * position.xy * iMisc.x;
             vL.xy = vL.xy * R;
+            #ifdef SOFT
+              // Slide the quad toward the camera so the fade below straddles the puff's center.
+              float z = max(-mv.z, 0.01);
+              mv.xyz *= max(z - iMisc.x * 0.35, min(z, 0.5)) / z;
+            #endif
           #endif
+          vZ = -mv.z;
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
         uniform sampler2D tN; uniform vec3 uLight, uAmb;
-        varying vec2 vU; varying vec4 vC; varying vec3 vM; varying vec3 vL;
+        varying vec2 vU; varying vec4 vC; varying vec3 vM; varying vec3 vL; varying float vZ;
+        #ifdef SOFT
+          uniform sampler2D tDepth; uniform vec2 uNearFar;
+        #endif
         void main() {
           #ifdef STREAK
             float a = (1.0 - abs(vU.x)) * smoothstep(-1.0, 0.6, vU.y) * smoothstep(1.0, 0.7, vU.y);
@@ -66,7 +78,13 @@ class Quads {
             vec3 N = normalize(vec3(vU * 0.8, 0.7));
             float lit = clamp(dot(N, vL) * 0.5 + 0.5, 0.0, 1.0);
             float shade = 0.45 + s.r * 1.4;
-            gl_FragColor = vec4(vC.rgb * (uAmb + uLight * lit) * shade, s.a * vC.a);
+            float a = s.a * vC.a;
+            #ifdef SOFT
+              float d = texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).r;
+              float sceneZ = (uNearFar.x * uNearFar.y) / (uNearFar.y - d * (uNearFar.y - uNearFar.x));
+              a *= smoothstep(0.0, vM.x * 0.9, sceneZ - vZ) * smoothstep(0.4, 1.5, vZ);
+            #endif
+            gl_FragColor = vec4(vC.rgb * (uAmb + uLight * lit) * shade, a);
           #endif
         }`,
     });
@@ -125,15 +143,15 @@ export class Sparks {
   private chunks: THREE.InstancedMesh;
   private cp: { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; s: number; life: number; floor: number }[] = [];
   private ci = 0;
-  private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private sc = new THREE.Vector3(); private c = new THREE.Color();
+  private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private sc = new THREE.Vector3(); private lift = new THREE.Vector3(); private c = new THREE.Color();
   floor: (x: number, z: number, y: number) => number = () => 0;
 
-  constructor(scene: THREE.Scene, budget = 1) {
+  constructor(scene: THREE.Scene, budget = 1, depth?: SceneDepth) {
     const tl = new THREE.TextureLoader(), tex = import.meta.env.BASE_URL + 'engine/tex/';
     const flip = tl.load(tex + 'dust.webp');
     flip.generateMipmaps = false; flip.minFilter = THREE.LinearFilter;
     this.glow = new Quads(Math.floor(500 * budget), true, 9.8, 1.5, null);
-    this.dust = new Quads(Math.floor(220 * budget), false, -0.3, 2.5, flip);
+    this.dust = new Quads(Math.floor(220 * budget), false, -0.3, 2.5, flip, depth);
     const n = Math.floor(160 * budget);
     const url = tex + 'rubble_';
     const map = tl.load(url + 'c.jpg'), normalMap = tl.load(url + 'n.jpg');
@@ -182,9 +200,11 @@ export class Sparks {
   puff(p: Vec3, count: number, speed: number, color: THREE.ColorRepresentation = 0x8c847a, size = 0.6, weight = 1) {
     this.c.set(color);
     count = Math.ceil(count * 0.6);
+    // Keep most of each puff above the ground it rises from.
+    this.lift.set(p.x, p.y + size * 0.6, p.z);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2, s = speed * (0.4 + Math.random() * 0.6);
-      this.dust.emit(p, Math.cos(a) * s, (Math.random() * s * 0.35 + 0.3) * weight, Math.sin(a) * s, this.c, size * (0.6 + Math.random() * 0.8), (1.0 + Math.random() * 1.0) * (0.4 + 0.6 * weight), 0.5 * weight);
+      this.dust.emit(this.lift, Math.cos(a) * s, (Math.random() * s * 0.35 + 0.3) * weight, Math.sin(a) * s, this.c, size * (0.6 + Math.random() * 0.8), (1.0 + Math.random() * 1.0) * (0.4 + 0.6 * weight), 0.5 * weight);
     }
   }
   debris = (p: Vec3, kind: SurfaceKind, amount: number, speed: number, dir?: Vec3) => {
