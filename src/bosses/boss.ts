@@ -157,7 +157,7 @@ export class Boss implements Entity {
     const p = at ?? this.ahead(this.radius + 6, this.rand(-1, 1) * this.radius);
     let out: Entity[] = []; const lvl = Math.max(1, this.level - 3);
     if (!kinds && this.def.kin) {
-      const fit = (this.ctx.monsters?.catalog ?? []).filter((m) => !m.tags?.includes('boss') && !m.tags?.includes('elite') && lvl >= m.minLevel - 5 && lvl <= m.maxLevel + 8 && this.def.kin!.test(`${m.kind} ${m.name} ${(m.tags ?? []).join(' ')}`));
+      const fit = (this.ctx.monsters?.catalog ?? []).filter((m) => !m.tags?.includes('boss') && !m.tags?.includes('elite') && lvl >= m.minLevel - 5 && lvl <= m.maxLevel + 8 && this.def.kin!.test(`${m.kind} ${(m as any).origin?.name ?? m.name} ${(m.tags ?? []).join(' ')}`));
       if (fit.length) kinds = fit.map((m) => m.kind);
     }
     try { out = this.ctx.monsters?.spawnGroup(p, lvl, budget, { group: this.group, alert: true, kinds }) ?? []; } catch (e) { console.warn('boss adds failed', e); }

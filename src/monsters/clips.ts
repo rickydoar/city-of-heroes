@@ -18,14 +18,12 @@ interface ClipSpec {
 }
 
 export const CLIPS: Record<string, ClipSpec> = {
-  tarantula: { size: 2, idle: 'idle', walk: 'run', attack: 'attack', hit: 'hit', death: 'death', walkSpeed: 2.2 },
   weaver: { size: 2.4, idle: 'idle', walk: 'walk', attack: ['leap', 0.3, 1.6, 1.1], hit: 'hit', death: 'death', walkSpeed: 3 },
   werewolf: { size: 2.2, idle: 'idle', walk: 'walk', run: 'gallop', attack: ['attack', 0, 1.2, 0.35], acts: { leap: ['leap', 0.2, 0.9, 0.5], roar: ['idle', 0, 1.5, 0.6] }, walkSpeed: 2, runSpeed: 6, fall: 'side' },
   brute: { size: 2.2, idle: 'idle', walk: 'walk', attack: ['attack', 0.3, 1.4, 1.3], hit: 'hit', death: 'death', walkSpeed: 2.2 },
   rex: { size: 4, idle: 'Idle', walk: 'Walk', run: 'Run', attack: ['Attack', 0.3, 2.6, 1.4], walkSpeed: 1.2, runSpeed: 3.5, fall: 'side' },
   pteranodon: { size: 3, idle: 'Flapping_Flight', walk: 'Flapping_Flight', attack: ['Aerial_Bite_Attack', 0.7, 2.6, 1.5], walkSpeed: 5, fall: 'side', fly: true },
   croc: { size: 3, idle: 'Idle_Bask_Gape', walk: 'Walk_HighWalk', attack: ['Bite_Lunge', 0.2, 1.7, 0.8], acts: { spin: 'Death_Roll' }, walkSpeed: 1, fall: 'back' },
-  beetle: { size: 2, idle: 'Idle_Sensing', walk: 'Walk_Tripod', run: 'Run_Tripod', attack: ['Feed_Galea', 0, 1.5, 0.7], acts: { leap: 'Fly', charge: 'Fly' }, walkSpeed: 1, runSpeed: 2, fall: 'back' },
 };
 
 interface Seg { clip: THREE.AnimationClip; a: number; b: number; hit: number }

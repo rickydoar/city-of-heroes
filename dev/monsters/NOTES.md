@@ -12,13 +12,14 @@ Regular and elite monsters, their AI, animation and attack effects. Bosses live 
 - `clips.ts`: pre-animated glTF creatures with procedural layering.
 - `material.ts`, `looks.ts`: skin shader and per-creature tuning.
 - `fx.ts`: particles, projectiles and ground telegraphs.
+- `creatures.ts`, `creatures/<kind>.ts`: remade models in `public/monsters/creatures/`, which take precedence over the older ones. See `dev/monsters/sculpt/README.md`.
 
 ## Roster
 | Kind | Name | Tier | Levels | Family | Cost | Weak to | Resists | Counters |
 |---|---|---|---|---|---|---|---|---|
 | `stalker` | Flayed Stalker | 1 | 1-22 | parasitic | 1 | fire, radiation | shadow | shadow |
 | `hound` | Spineback Hound | 1 | 1-25 | mammal | 0.8 | cold, electric | kinetic | speed, energy, fire |
-| `tarantula` | Sewer Tarantula | 1 | 3-28 | arachnid | 1.1 | fire, physical | radiation | speed, flight |
+| `tarantula` | Bramble Tarantula | 1 | 3-28 | arachnid | 1.1 | fire, physical | radiation | speed, flight |
 | `crab` | Wharf Crusher | 2 | 8-35 | crustacean | 1.6 | electric, force | physical, kinetic | strength, speed |
 | `beetle` | Bombardier Scarab | 2 | 9-36 | insect | 1.5 | force, kinetic, cold | energy, fire | energy, fire, ice |
 | `werewolf` | Lycan Alpha | 3 | 16-45 | mammal | 3 | fire, energy | physical, shadow | flight, shadow, strength |
@@ -87,4 +88,4 @@ Run `npx vite` and open `/dev/monsters/index.html?k=stalker,hound&level=10`. Key
 - Pre-animated creatures have no reduced mesh LOD (they only drop shadows) and reuse a few clips across attacks. Five of them die with a procedural topple.
 - Stalkers, hounds, crocodiles and hornbacks have no base answer to a flier; the spawner compensates by mixing in anti-air kinds.
 - Balance and frame rate were checked under software rendering only.
-- Eight models are CC BY 4.0, so the credits in `CREDITS.md` must be shown to players.
+- Six models are CC BY 4.0, so the credits in `CREDITS.md` must be shown to players.
