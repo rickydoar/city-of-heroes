@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { powerScale, type BaseMove, type PowerDef, type PowerPack, type SynergyDef } from '@/contracts';
 import { talentLog } from '@/powers/f/core';
 import { getFx } from '@/powers/f/vfx/fx';
+import { syncSynFx } from '@/powers/f/syn/kit';
 import { createStubs, type Stubs } from './stubs';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const MOVES: BaseMove[] = ['punch', 'punch', 'kick', 'finisher', 'sprintAttack', 'airAttack'];
 
 export function makeStubs(pack: PowerPack) {
-  const s = createStubs({ pack, quality: 'low', updateFx: (ctx, dt) => getFx(ctx).sync(dt) });
+  const s = createStubs({ pack, quality: 'low', updateFx: (ctx, dt) => { getFx(ctx).sync(dt); syncSynFx(ctx, dt); } });
   s.config.freeCasts = true;
   return s;
 }
