@@ -11,8 +11,16 @@ CC0 PBR textures from [Poly Haven](https://polyhaven.com), resized and recompres
 | `concrete_*` | concrete_floor_worn_02 |
 | `rubble_*` | concrete_debris |
 | `rust_*` | rust_coarse_01 |
+| `debris_*` | rubble |
+| `rock_*` | rock_face_03 |
+| `chipped_*` | chipped_concrete |
 
-`smoke_a.jpg`, `smoke_b.jpg` and `crack*` were generated for this project (`dev/powers-a/tools/`).
+`ice_*` is Ice003 from [ambientCG](https://ambientcg.com), CC0.
+
+## Effects (`public/powers/a/vfx/`)
+- `smoke_atlas`, `boom*`, `flame`, `fireball`: [Unity Labs VFX flipbooks](https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks), CC0, repacked by `dev/powers-a/tools/pack_vfx.py`.
+- `scorch*`: generated for this project's shared library, CC0.
+- `crack*` was generated for this pack (`dev/powers-a/tools/bake_cracks.py`).
 
 ## Test harness only (`dev/powers-a/assets/`)
 - Props `concrete_road_barrier`, `covered_car`, `barrel_03`, `old_tyre`: Poly Haven, CC0.

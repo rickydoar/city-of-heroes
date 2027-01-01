@@ -73,50 +73,7 @@ function dataTex(n: number, fn: (u: number, v: number, o: number[]) => void, srg
 
 const stretch = (v: number, k = 2) => Math.max(0, Math.min(1, (v - 0.5) * k + 0.5));
 
-function canvas(n: number) {
-  const c = document.createElement('canvas'); c.width = c.height = n;
-  return [c, c.getContext('2d')!] as const;
-}
-
-/** Radial fracture mask: R = cracks, G = crater shading, B = radial delay. */
-function crackTexture(seed: number) {
-  const n = 512, [c, g] = canvas(n), r = rng(seed);
-  g.fillStyle = '#000'; g.fillRect(0, 0, n, n);
-  g.globalCompositeOperation = 'lighter';
-  const cx = n / 2;
-  const grad = g.createRadialGradient(cx, cx, 0, cx, cx, n * 0.42);
-  grad.addColorStop(0, 'rgb(0,230,0)'); grad.addColorStop(0.35, 'rgb(0,150,0)'); grad.addColorStop(1, 'rgb(0,0,0)');
-  g.fillStyle = grad; g.fillRect(0, 0, n, n);
-  g.strokeStyle = 'rgb(255,0,0)'; g.lineCap = 'round'; g.lineJoin = 'round';
-  const branch = (x: number, y: number, a: number, len: number, w: number, depth: number) => {
-    const steps = Math.max(3, Math.floor(len / 9));
-    for (let i = 0; i < steps; i++) {
-      a += (r() - 0.5) * 0.7;
-      const nx = x + Math.cos(a) * 9, ny = y + Math.sin(a) * 9;
-      g.lineWidth = Math.max(0.8, w * (1 - i / steps));
-      g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke();
-      x = nx; y = ny;
-      if (depth < 2 && r() < 0.13) branch(x, y, a + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.6), len * 0.4, w * 0.6, depth + 1);
-    }
-  };
-  for (let i = 0; i < 13; i++) {
-    const a = (i / 13) * Math.PI * 2 + r() * 0.3;
-    branch(cx + Math.cos(a) * 14, cx + Math.sin(a) * 14, a, 150 + r() * 90, 7 + r() * 4, 0);
-  }
-  for (let ring = 0; ring < 3; ring++) {
-    const rad = 45 + ring * 42;
-    for (let i = 0; i < 12; i++) {
-      if (r() < 0.35) continue;
-      const a = (i / 12) * Math.PI * 2 + r() * 0.2;
-      branch(cx + Math.cos(a) * rad, cx + Math.sin(a) * rad, a + Math.PI / 2, 30 + r() * 40, 3.5 - ring, 2);
-    }
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.NoColorSpace;
-  return t;
-}
-
-export interface Textures { noise: THREE.Texture; cracks: THREE.Texture[] }
+export interface Textures { noise: THREE.Texture }
 let cache: Textures | null = null;
 
 export function textures(): Textures {
@@ -128,6 +85,6 @@ export function textures(): Textures {
     const c = w(u, v); o[2] = 1 - Math.min(1, c.d1);
     const e = w2(u, v); o[3] = Math.max(0, 1 - (e.d2 - e.d1) * 6);
   });
-  cache = { noise, cracks: [crackTexture(3), crackTexture(8)] };
+  cache = { noise };
   return cache;
 }

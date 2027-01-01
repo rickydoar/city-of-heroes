@@ -20,7 +20,7 @@ const send = (method, params = {}) => new Promise((r) => { pend.set(++id, r); ws
 const ev = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? r.result.exceptionDetails.text); return r.result?.result?.value; };
 await send('Runtime.enable'); await send('Page.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: +w, height: +h, deviceScaleFactor: 1, mobile: false });
-await send('Page.navigate', { url: `${process.env.URL ?? 'http://127.0.0.1:5181'}/dev/powers-a/index.html?${query}` });
+await send('Page.navigate', { url: `${process.env.URL ?? 'http://127.0.0.1:5181'}${process.env.PAGE ?? "/dev/powers-a/index.html?"}${query}` });
 for (let i = 0; i < 300; i++) { await sleep(300); if (await ev('!!window.__game').catch(() => false)) break; if (logs.some((l) => l.startsWith('EXC'))) break; }
 const shot = async (file) => { await ev('__game.draw()'); const r = await send('Page.captureScreenshot', { format: file.endsWith('jpg') ? 'jpeg' : 'png', quality: file.endsWith('jpg') ? 92 : undefined }); writeFileSync(file, Buffer.from(r.result.data, 'base64')); };
 const key = (type, code, k = code) => send('Input.dispatchKeyEvent', { type, code, key: k });

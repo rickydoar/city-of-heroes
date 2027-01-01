@@ -20,7 +20,7 @@ export function tex(name: string, srgb = false, repeat = true): THREE.Texture {
 /** Resolves once every texture requested so far has loaded. */
 export const assetsReady = () => Promise.all(pending);
 
-export type Surface = 'asphalt' | 'gravel' | 'dirt' | 'concrete' | 'rubble' | 'rust';
+export type Surface = 'asphalt' | 'gravel' | 'dirt' | 'concrete' | 'rubble' | 'rust' | 'debris' | 'rock' | 'chipped' | 'ice';
 const mats = new Map<string, THREE.MeshStandardMaterial>();
 
 export function surfaceMat(s: Surface, tint = 0xffffff, o: { vc?: boolean } = {}) {

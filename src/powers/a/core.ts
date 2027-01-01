@@ -19,11 +19,11 @@ export const around = (c: Vec3, r: number, a: number, h = 0) => V(c.x + Math.cos
 export const isProp = (o: Prop | Entity): o is Prop => 'launch' in o;
 
 /** Shared cross-power state for one game context. */
-export interface Shared { moveLock: number; scaleBy: Map<string, number>; speedLines: Map<string, number>; carried: Set<Entity>; fired: Set<string> }
+export interface Shared { moveLock: number; scaleBy: Map<string, number>; speedLines: Map<string, number>; carried: Set<Entity>; fired: Set<string>; flying: boolean; seq: number }
 const sharedMap = new WeakMap<object, Shared>();
 export function shared(ctx: GameContext): Shared {
   let s = sharedMap.get(ctx);
-  if (!s) sharedMap.set(ctx, (s = { moveLock: 0, scaleBy: new Map(), speedLines: new Map(), carried: new Set(), fired: new Set() }));
+  if (!s) sharedMap.set(ctx, (s = { moveLock: 0, scaleBy: new Map(), speedLines: new Map(), carried: new Set(), fired: new Set(), flying: false, seq: 0 }));
   return s;
 }
 
@@ -50,7 +50,7 @@ export class K {
     this.ctx = rt.ctx; this.p = rt.player; this.fx = getFx(this.ctx); this.sh = shared(this.ctx);
     this.m = clamp(rt.mastery || 0, 0, 1);
     rt.state.powersA = this;
-    rt.run((dt) => { this.fx.sync(); this.pollMoves(); void dt; });
+    rt.run(() => { this.fx.sync(); this.pollMoves(); });
     rt.onDispose(() => { this.dead = true; for (const f of [...this.cleanups]) f(); this.cleanups.clear(); this.unmod?.(); this.lines(0); this.scale(1); });
   }
   private cleanups = new Set<() => void>();
@@ -105,7 +105,12 @@ export class K {
     const list = moves === 'melee' || moves === 'hit' ? ['punch', 'kick', 'finisher', 'airAttack', 'sprintAttack'] : Array.isArray(moves) ? moves : [moves];
     for (const m of list) { if (!map.has(m)) map.set(m, []); if (first) map.get(m)!.unshift(f); else map.get(m)!.push(f); }
   }
-  private dispatch(map: Map<string, MoveFn[]>, e: BaseMoveEvent) { const l = map.get(e.move); if (l) for (const f of l) f(e); }
+  private dispatch(map: Map<string, MoveFn[]>, e: BaseMoveEvent) {
+    const l = map.get(e.move); if (!l) return;
+    // The engine still runs `after` for replaced moves; only dodges keep their riders.
+    if (map === this.after && e.cancelled && e.move !== 'dodge') return;
+    for (const f of l) f(e);
+  }
   commit() {
     this.unmod?.();
     const mod: BaseKitModifier = {
@@ -129,17 +134,11 @@ export class K {
     if (this.dedupe(move, 'b')) this.dispatch(this.before, e);
     if (this.dedupe(move, 'a')) this.dispatch(this.after, e);
   }
-  private wasGround = true; private airT = 0;
+  /** The engine ignores dodge input while an override drives, so raise the hook ourselves. */
   private pollMoves() {
     const inp = this.ctx.input, p = this.p;
-    if (!p.alive) return;
-    if (inp.enabled !== false && p.controlEnabled !== false) {
-      if (inp.pressed('dodge') && (this.after.has('dodge') || this.before.has('dodge'))) this.wait(0.03, () => this.moved('dodge', this.wishOrFace()));
-      if (inp.pressed('jump') && this.wasGround && (this.after.has('jump') || this.before.has('jump'))) this.wait(0.03, () => this.moved('jump'));
-    }
-    if (!p.onGround) this.airT += this.ctx.dt;
-    else { if (!this.wasGround && this.airT > 0.35 && this.after.has('land')) this.wait(0.03, () => this.moved('land')); this.airT = 0; }
-    this.wasGround = p.onGround;
+    if (!p.alive || inp.enabled === false || p.controlEnabled === false) return;
+    if (inp.pressed('dodge') && this.after.has('dodge')) this.wait(0.03, () => this.moved('dodge', this.wishOrFace()));
   }
 
   // ---------- events & modifiers ----------
@@ -151,10 +150,19 @@ export class K {
   /** Incoming damage hook. Return a multiplier, null to negate, or undefined. */
   guard(fn: (info: DamageInfo) => number | null | void) {
     this.rt.onDispose(this.ctx.combat.addModifier((target, info) => {
-      if (target !== this.p) return info;
+      if (target !== this.p || this.evading(info)) return info;
       const r = fn(info);
       if (r === null) return null;
       return typeof r === 'number' ? { ...info, amount: info.amount * r } : info;
+    }));
+  }
+  /** True when the engine will discard this hit anyway. */
+  private evading(i: DamageInfo) { return !!this.p.invulnerable || this.p.statuses.has('invulnerable') || (((this.p as { iframes?: number }).iframes ?? 0) > 0 && !i.tags?.includes('dot')); }
+  /** Scale incoming knockback; `fn` returns the fraction kept. */
+  brace(fn: () => number) {
+    this.rt.onDispose(this.ctx.combat.addModifier((target, info) => {
+      if (target !== this.p || !info.knockback) return info;
+      const f = fn(); return f === 1 ? info : { ...info, knockback: info.knockback.clone().multiplyScalar(f) };
     }));
   }
   /** Outgoing damage multiplier. */
@@ -217,8 +225,12 @@ export class K {
     const scaled = id === 'burn' || id === 'regen' || id === 'irradiated' || id === 'shield';
     return { id, duration, magnitude: scaled ? this.rt.dmg(magnitude) : magnitude, source: this.p, powerId: this.powerId };
   }
-  st(e: Entity, id: StatusId, dur: number, mag = 1) { if (e.alive) e.addStatus(this.status(id, dur, mag)); }
-  buff(id: StatusId, dur: number, mag = 1) { this.p.addStatus(this.status(id, dur, mag)); }
+  st(e: Entity, id: StatusId, dur: number, mag = 1) {
+    if (!e.alive) return;
+    const s = this.status(id, dur, mag), c = this.ctx.combat as { applyStatus?: (t: Entity, s: StatusEffect) => void };
+    if (c.applyStatus) c.applyStatus(e, s); else e.addStatus(s);
+  }
+  buff(id: StatusId, dur: number, mag = 1) { this.st(this.p, id, dur, mag); }
   heal(frac: number) { this.p.heal(this.p.maxHealth * frac); }
   energy(n: number) { this.p.energy = Math.min(this.p.maxEnergy, this.p.energy + n); }
   info(base: number, h: Hit = {}): DamageInfo {
@@ -233,7 +245,7 @@ export class K {
   }
   aoe(at: Vec3, r: number, base: number, h: Aoe = {}) {
     const i = this.info(base, { ...h, tags: h.tags ?? ['aoe', 'proc'] });
-    const hitList = this.ctx.combat.damageArea({ ...i, center: at.clone(), radius: r, knockback: h.kb ?? 6, lift: h.up ?? 4, falloff: h.fall ?? 0.3, destruction: h.d ?? clamp(base * 0.4, 0, 100) });
+    const hitList = this.ctx.combat.damageArea({ ...i, center: at.clone(), radius: r, knockback: (h.kb ?? 6) < 0.5 ? 0 : h.kb ?? 6, lift: h.up ?? 4, falloff: h.fall ?? 0.3, destruction: h.d ?? clamp(base * 0.4, 0, 100) });
     for (const e of hitList) this.applySt(e, h);
     return hitList;
   }
@@ -244,12 +256,6 @@ export class K {
   }
   inCone(range: number, half: number, o = this.chest(), dir = this.aimFlat()) {
     return this.foes(o, range).filter((e) => { const to = mid(e).sub(o); return to.length() < 2.5 || to.normalize().angleTo(dir) <= half; });
-  }
-  /** True on the frame the player asks to grab (F or whichever slot holds base throw). */
-  grabPressed() {
-    const inp = this.ctx.input;
-    if (inp.pressed('interact')) return true;
-    return !!this.ctx.powers?.slots?.().some((s) => s.ability?.id === 'base.throw' && inp.pressed(s.slot));
   }
   cone(range: number, half: number, base: number, h: Hit & { d?: number } = {}, o = this.chest(), dir = this.aimFlat()) {
     const out = this.inCone(range, half, o, dir);
@@ -365,7 +371,7 @@ export class K {
       if (callEnd) end?.();
     };
     const off = this.p.addOverride({
-      id: `powersA.${id}`, priority: 60,
+      id: `powersA.${id}.${++this.sh.seq}`, priority: 60,
       update: (dt) => {
         if (over) return false;
         t += dt; if (anim) this.p.avatar.setLocomotion(anim, this.p.velocity.length());
@@ -414,11 +420,13 @@ export class K {
     this.s.tough[key] = { until: this.t + sec, mult };
   }
   airborne(e: Entity) { return e.tags.has('flying') || e.position.y - this.ctx.world.floorHeight(e.position.x, e.position.z, e.position.y + 0.5) > 2; }
-  isRanged(i: DamageInfo) { return !!i.source && i.source !== this.p && !i.tags?.includes('melee') && !i.tags?.includes('dot') && (i.tags?.includes('projectile') || i.tags?.includes('thrown') || i.source.position.distanceTo(this.pos) > 6); }
+  isRanged(i: DamageInfo) { return !!i.source && i.source !== this.p && !!i.tags && (i.tags.includes('projectile') || i.tags.includes('thrown')); }
 }
 
 // ---------- definition helpers ----------
 export interface TalentSpec { id: string; name: string; desc: string; icon?: string; on?: (k: K) => void; grants?: string; cap?: boolean; req?: string[]; pts?: number }
+/** What each talent builds on, shown in the talent screen. */
+export type Enhances = Record<string, string>;
 export interface BranchSpec { id: string; name: string; desc: string; icon: string; nodes: TalentSpec[] }
 export const T = (id: string, name: string, desc: string, on?: (k: K) => void, x: Partial<TalentSpec> = {}): TalentSpec => ({ id, name, desc, on, ...x });
 
@@ -439,7 +447,8 @@ export function ability(id: string, name: string, description: string, ic: strin
   };
 }
 
-export function definePower(d: Omit<PowerDef, 'talents' | 'branches' | 'install' | 'icon'> & { icon: string; pal: Pal; tree: BranchSpec[]; base: (k: K) => void; post?: (k: K) => void }): PowerDef {
+export function definePower(d: Omit<PowerDef, 'talents' | 'branches' | 'install' | 'icon'> & { icon: string; pal: Pal; tree: BranchSpec[]; enh: Enhances; base: (k: K) => void; post?: (k: K) => void }): PowerDef {
+  const enhOf = (id: string) => { for (const [what, ids] of Object.entries(d.enh)) if (ids.split(' ').includes(id)) return what === 'melee' || what === 'throw' || what === 'jump' || what === 'dodge' || what === 'sprint' || what === 'defense' || what === 'passive' ? what : `${d.id}.${what}`; return 'passive'; };
   const talents = d.tree.flatMap((b, bi) => b.nodes.map((n, i) => {
     // 10 nodes per branch: root, then two interleaved lanes that merge into a capstone.
     const full = (s: string) => `${d.id}.${s}`;
@@ -450,9 +459,10 @@ export function definePower(d: Omit<PowerDef, 'talents' | 'branches' | 'install'
       id: full(n.id), name: n.name, description: n.desc, branch: b.id, tier, col: bi * 2 + (lane > 0 ? 1 : 0), maxRank: 1,
       requires: req.map(full), requiresPoints: n.pts ?? [0, 0, 4, 10, 16, 24][tier] ?? 0,
       grants: n.grants ? full(n.grants) : undefined, icon: icon(n.icon ?? (n.cap || i === 9 ? 'crown' : b.icon)), capstone: i === 9 || undefined,
+      enhances: n.grants ? undefined : enhOf(n.id),
     };
   }));
-  const { tree, base, post, pal, ...rest } = d;
+  const { tree, enh: _e, base, post, pal, ...rest } = d;
   return {
     ...rest, icon: icon(d.icon), talents, branches: tree.map((b) => ({ id: b.id, name: b.name, description: b.desc })),
     install(rt) {

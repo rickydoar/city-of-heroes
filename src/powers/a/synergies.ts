@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { DamageType, Entity, HeroAnim, PowerId, SynergyDef, Vec3 } from '@/contracts';
 import { K, V, ability, above, around, flat, kitOf, mid, rand } from './core';
-import { chunkObj, fissure } from './constructs';
+import { fissure } from './constructs';
 import { zip, type FlightState } from './flight';
 import { PAL, P, type Pal } from './fx/fx';
 import { icon } from './icons';
@@ -26,7 +26,7 @@ function syn(id: string, name: string, powers: PowerId[], ic: string, type: Dama
     id: full, name, description: desc, powers, icon: icon(ic), requiresPoints: powers.length > 2 ? 10 : 5,
     ability: ability(full, name, desc, ic, act.cd, act.en, act.fn, { power: 'synergy', anim: act.anim, range: act.range ?? 60 }),
     // Hooks attach a tick later so the base powers' runtimes exist whatever the install order.
-    install(rt) { const k = new K(rt, full, type, pal); if (passive) k.wait(0, () => { passive(k); k.commit(); }); },
+    install(rt) { const k = new K(rt, full, type, pal); if (type === 'fire') k.ph.flip.warm('boom', 'boom2', 'flame', 'fireball'); if (passive) k.wait(0, () => { passive(k); k.commit(); }); },
   };
 }
 
@@ -42,12 +42,12 @@ function burnZone(k: K, at: Vec3, r: number, dur: number, dmg = 6) {
   let a = 0, b = 0;
   k.during(dur, (dt) => {
     a += dt; b += dt;
-    if (a > 0.1) { a = 0; for (let i = 0; i < 2; i++) k.ph.flames(around(at, r * Math.sqrt(Math.random()), rand(0, 6.28), 0.3), 1.2 + r * 0.08, 2); }
+    if (a > 0.15) { a = 0; for (let i = 0; i < 1 + r / 8; i++) k.ph.flames(k.ground(around(at, r * Math.sqrt(Math.random()), rand(0, 6.28))), 1 + r * 0.08, 2, 1.8); }
     if (b > 0.5) { b = 0; k.aoe(at, r, dmg, { kb: 0.1, up: 0, d: 0, type: 'fire', st: ['burn', 2, 4] }); }
   });
 }
 
-const FROST = new THREE.Color(0.75, 0.82, 0.9), STORM = new THREE.Color(0.16, 0.17, 0.2), GAMMA = new THREE.Color(0.25, 0.4, 0.2);
+const FROST = new THREE.Color(0.75, 0.82, 0.9), STORM = new THREE.Color(0.1, 0.105, 0.12), GAMMA = new THREE.Color(0.25, 0.4, 0.2);
 const iceMat = (k: K) => k.fx.crystalMat(0xbcd8e8);
 
 function iceSpikes(k: K, at: Vec3, n: number, r: number, h: number) {
@@ -55,10 +55,10 @@ function iceSpikes(k: K, at: Vec3, n: number, r: number, h: number) {
 }
 function skyBolt(k: K, at: Vec3, dmg: number, r = 5) {
   const g = k.ground(at);
-  k.fx.bolt(g.clone().add(V(rand(-8, 8), 70, rand(-8, 8))), g, PAL.storm.c, { width: 0.6, life: 0.5, branches: 4, i: 5 });
-  k.fx.light(above(g, 4), PAL.storm.glow, 60, 40, 0.3); k.fx.impact(above(g, 0.5), V(0, 1, 0), PAL.storm, 1.5, 1);
+  k.fx.bolt(g.clone().add(V(rand(-8, 8), 70, rand(-8, 8))), g, PAL.storm.c, { width: 0.6, life: 0.5, branches: 7, i: 5 });
+  k.fx.light(above(g, 4), PAL.storm.glow, 3.5, 35, 0.35); k.fx.impact(above(g, 0.5), V(0, 1, 0), PAL.storm, 1.5, 1);
   k.fx.decal(g, r * 0.7, { mode: 1, col: PAL.storm.glow, heat: 0.5, life: 5 });
-  k.aoe(g, r, dmg, { type: 'electric', kb: 6, up: 6, d: 12, st: ['shock', 1.5] }); k.fx.sfx('thunder', g, 0.6, 1.2);
+  k.aoe(g, r, dmg, { type: 'electric', kb: 6, up: 6, d: 12, st: ['shock', 1.5], st2: ['stun', 0.8] }); k.fx.sfx('thunder', g, 0.6, 1.2);
 }
 
 export const synergies: SynergyDef[] = [
@@ -80,13 +80,13 @@ export const synergies: SynergyDef[] = [
       k.s.hot = true; const g = k.ground(k.pos);
       k.fx.quake(g, 10, PAL.fire, 1); k.blast(g, 10, 35, { kb: 14, up: 8, st: ['burn', 4, 6] });
       let a = 0;
-      k.during(10, (dt) => { a += dt; if (a > 0.06) { a = 0; k.ph.flames(k.sock('handL'), 0.35, 1); k.ph.flames(k.sock('handR'), 0.35, 1); } if (k.cd('ml', 0.3)) k.fx.light(k.chest(), PAL.fire.glow, 15, 12, 0.4); }, () => { k.s.hot = false; });
+      k.during(10, (dt) => { a += dt; if (a > 0.05) { a = 0; for (const s of ['handL', 'handR'] as const) k.ph.flip.play('fireball', k.sock(s), 0.4, { life: 0.3, grow: 0.5, i: 1.5, v: V(0, 1.5, 0) }); } if (k.cd('ml', 0.3)) k.fx.light(k.chest(), PAL.fire.glow, 1.5, 10, 0.4); }, () => { k.s.hot = false; });
     } },
     (k) => {
       k.pre('melee', (e) => { if (k.s.hot) e.damage.type = 'fire'; });
       k.on('hit', (e) => {
         for (const t of e.targets) k.st(t, 'burn', 3, 4);
-        const at = mid(e.targets[0]); k.ph.flames(at, 0.6, 3);
+        const at = mid(e.targets[0]); k.ph.flip.play('fireball', at, 1, { life: 0.4, grow: 1.4, i: 1.8 });
         if (k.s.hot && k.cd('mb', 0.3)) { k.fx.explosion(at, 4); k.aoe(at, 7, 25, { kb: 14, up: 8, d: 20, st: ['burn', 4, 6] }); if (k.cd('mz', 1.5)) burnZone(k, k.ground(at), 5, 4); }
       });
       tap(k, 'strength', 'onSlam', (at: Vec3, r: number) => { if (k.cd('ms', 1)) { k.ph.fireball(above(at, 2), r * 0.5); burnZone(k, at, r * 0.7, 4); } });
@@ -98,20 +98,17 @@ export const synergies: SynergyDef[] = [
       const g = k.ground(k.pos), S = 3;
       k.s.titan = true; k.scale(S); k.toughen('titan', 12, 0.4); k.buff('empower', 12, 0.4);
       k.fx.quake(g, 18, PAL.earth, 1); k.blast(g, 18, 60, { kb: 20, up: 14, d: 60 });
-      const mat = k.fx.rockMat(0xa89888), plates: THREE.Object3D[] = [];
-      for (const [s, r] of [['handL', 0.7], ['handR', 0.7], ['back', 1.3], ['chest', 1.0]] as const) {
-        const m = k.own(chunkObj(k, r, mat)); m.userData.s = s; plates.push(m);
-      }
+      k.p.avatar.setAura('earth', 0x8a7058, 0.8);
       let step = 0;
       k.during(12, (dt) => {
-        for (const m of plates) m.position.copy(k.sock(m.userData.s));
+        if (Math.random() < dt * 6) k.ph.grit(above(k.pos, rand(2, 4.5)), 4, 2);
         step += dt;
         if (step > 0.5 && k.p.velocity.length() > 3) { step = 0; const p = k.ground(k.pos); k.ph.tremor(p, 8); k.ph.cracks(p, 5, 6); k.fx.shake(0.25); k.aoe(p, 8, 15, { kb: 12, up: 8, d: 30 }); }
-      }, () => { k.s.titan = false; k.scale(1); for (const m of plates) k.drop(m); if (!k.dead) { k.ph.chunks(above(k.pos, 3), 60, 12, 0.6, { r: 2 }); k.ph.dustBurst(above(k.pos, 2), 4, 10); } });
+      }, () => { k.s.titan = false; k.scale(1); k.p.avatar.setAura(null, 0, 0); if (!k.dead) { k.ph.chunks(above(k.pos, 3), 60, 12, 0.6, { r: 2 }); k.ph.dustBurst(above(k.pos, 2), 4, 10); } });
     } },
     (k) => k.on('melee', (e) => {
       if (!k.s.titan || !k.cd('tt', 0.4)) return;
-      const d = flat(e.dir), mat = k.fx.rockMat(0xa89888);
+      const d = flat(e.dir), mat = k.fx.rockMat(0xd8d0c8);
       fissure(k, k.pos, d, 28, { dmg: 40, w: 3.5, h: 3, d: 50, onStep: (p, i) => { if (i % 2) k.fx.erupt(p, 2.5, rand(4, 7), { kind: 'spike', mat, tilt: d.clone().multiplyScalar(0.4), life: 2.5 }); } });
     })),
 
@@ -121,12 +118,12 @@ export const synergies: SynergyDef[] = [
       flyer(k)?.takeoff(); let a = 0.4, c = 0;
       k.during(8, (dt) => {
         a += dt; c += dt;
-        if (c > 0.08) { c = 0; k.ph.wake(around(k.pos, rand(0, 14), rand(0, 6.28), 14), 6, { c: STORM, a: 0.5, life: 2.5, v: k.p.velocity.clone().multiplyScalar(0.6) }); }
+        if (c > 0.06) { c = 0; const q = around(k.pos, 22 * Math.sqrt(Math.random()), rand(0, 6.28), rand(16, 22)); k.ph.smoke.emit({ x: q.x, y: q.y, z: q.z, vx: k.p.velocity.x * 0.5, vz: k.p.velocity.z * 0.5, s0: 8, s1: 14, life: 3, a: 0.45, aspect: 1.8, rot: rand(-0.2, 0.2), spin: 0, drag: 1, rise: 0, ...k.ph.dustRGB(1, STORM) }); }
         if (Math.random() < dt * 8) k.fx.bolt(k.chest(), k.chest().add(V(rand(-3, 3), rand(-3, 3), rand(-3, 3))), PAL.storm.c, { width: 0.06, life: 0.1 });
         if (a > 0.45) { a = 0; const fs = k.foes(k.ground(k.pos), 40); const e = fs[(Math.random() * fs.length) | 0]; skyBolt(k, e ? e.position : around(k.pos, rand(5, 25), rand(0, 6.28)), 30, 7); }
       });
     } },
-    (k) => onFly(k, 0.5, (f) => { if (f.speed < 20) return; for (const e of k.foes(k.pos, 25).slice(0, 2)) { k.fx.bolt(k.chest(), mid(e), PAL.storm.c, { width: 0.12 }); k.hit(e, 10, { st: ['shock', 0.6] }); } })),
+    (k) => onFly(k, 0.5, (f) => { if (f.speed < 20) return; for (const e of k.foes(k.pos, 25).slice(0, 2)) { k.fx.bolt(k.chest(), mid(e), PAL.storm.c, { width: 0.12 }); k.hit(e, 10, { st: ['shock', 0.6], st2: ['slow', 1, 0.3] }); } })),
 
   syn('blizzardFront', 'Blizzard Front', ['flight', 'ice'], 'snow', 'cold', PAL.ice,
     'Fly forward at the head of a freezing gale. Everything in a wide path is frozen solid and left among spikes of ice.',
@@ -137,9 +134,9 @@ export const synergies: SynergyDef[] = [
       zip(k, to, 80, () => { k.p.velocity.copy(d).multiplyScalar(20); }, { tick: (dt) => {
         a += dt; if (a < 0.05) return; a = 0; n++;
         const g = k.ground(k.pos), side = V(-d.z, 0, d.x);
-        for (let i = 0; i < 3; i++) k.ph.wake(g.clone().addScaledVector(side, rand(-12, 12)).setY(g.y + rand(1, 5)), 3.5, { c: FROST, a: 0.25, life: 1.8, v: d.clone().multiplyScalar(25) });
+        for (let i = 0; i < 3; i++) k.ph.wake(g.clone().addScaledVector(side, rand(-12, 12)).setY(g.y + rand(1, 5)), 3.5, { c: FROST, a: 0.2, life: 1.8, v: d.clone().multiplyScalar(25) });
         k.fx.burst(above(g, 3), { n: 30, kind: P.GLOW, col: 0xe8f4ff, i: 1.5, r: 10, dir: d, spread: 0.4, speed: 30, size: 0.06, grow: 1, life: 0.8, drag: 1 });
-        if (n % 3 === 0) { k.fx.decal(g, 10, { mode: 2, col: 0x304050, dark: 0xa8b8c4, heat: 0.2, life: 7 }); iceSpikes(k, g, 3, 9, 4); k.smash(g, 10, 20, d); }
+        if (n % 3 === 0) { k.fx.decal(g, 10, { mode: 2, col: 0x304050, heat: 0.2, life: 7 }); iceSpikes(k, g, 3, 9, 4); k.smash(g, 10, 20, d); }
         for (const e of k.foes(above(g, 3), 14)) if (!seen.has(e)) { seen.add(e); k.hit(e, 45, { tags: ['aoe'], st: ['freeze', 4] }); }
       } });
     } },
@@ -155,7 +152,7 @@ export const synergies: SynergyDef[] = [
       k.during(12, (dt) => {
         a += dt;
         if (Math.random() < dt * 15) k.ph.wake(above(k.pos, rand(1, 4)), 1.2, { c: GAMMA, a: 0.25, life: 1.2, v: V(0, 2, 0) });
-        if (a > 0.5) { a = 0; k.fx.light(above(k.pos, 3), PAL.gamma.glow, 25, 20, 0.6); k.aoe(k.pos, 12, 8, { kb: 0.1, up: 0, d: 0, st: ['irradiated', 3, 6] }); }
+        if (a > 0.5) { a = 0; k.fx.light(above(k.pos, 3), PAL.gamma.glow, 1.5, 16, 0.6); k.aoe(k.pos, 12, 8, { kb: 0.1, up: 0, d: 0, st: ['irradiated', 3, 6] }); }
       }, () => { k.s.gamma = false; k.scale(1); k.p.avatar.setAura(null, 0, 0); });
     } },
     (k) => k.on('melee', (e) => {
@@ -169,12 +166,12 @@ export const synergies: SynergyDef[] = [
     { cd: 25, en: 40, anim: 'castUp', range: 80, fn: (k) => {
       flyer(k)?.takeoff(); const c = k.aimGround(80);
       zip(k, above(k.pos, 25), 70, () => {
-        k.fx.one(k.chest(), P.GLOW, PAL.energy.c, 8, 0.6, 3); k.fx.light(k.chest(), PAL.energy.glow, 60, 60, 1.5);
+        k.fx.one(k.chest(), P.GLOW, PAL.energy.c, 8, 0.6, 3); k.fx.light(k.chest(), PAL.energy.glow, 3, 40, 1.5);
         const fs = k.foes(c, 35);
         for (let i = 0; i < 12; i++) k.wait(i * 0.1, () => {
           const e = fs[i % Math.max(1, fs.length)], g = k.ground(e && e.alive ? e.position : around(c, rand(3, 20), rand(0, 6.28)));
           let prev = k.chest();
-          k.shoot(prev, g, { speed: 90, arc: 10, col: PAL.energy.c, w: 0.4, r: 0.5, tick: (p) => { k.fx.one(p, P.GLOW, PAL.energy.c2, 1.2, 0.08, 3); k.ph.wakeLine(prev, p, 0.4, { a: 0.12, life: 0.7 }); prev = p.clone(); },
+          k.shoot(prev, g, { speed: 90, arc: 10, col: PAL.energy.c, w: 0.4, r: 0.5, tick: (p) => { k.fx.one(p, P.GLOW, PAL.energy.c2, 1.2, 0.08, 3); k.ph.wakeLine(prev, p, 0.6, { a: 0.06, life: 0.7 }); prev = p.clone(); },
             onHit: (at) => { k.fx.explosion(above(at, 1), 4, PAL.energy); k.ph.tremor(at, 6); k.blast(at, 8, 30, { kb: 10, up: 10, d: 25 }); } });
         });
       });
@@ -187,12 +184,12 @@ export const synergies: SynergyDef[] = [
       dive(k, g, 130, () => {
         k.scr.flash(0xffd8b0, 0.25, 0.5); k.scr.slowMo(0.3, 0.8);
         k.fx.quake(g, 45, PAL.fire, 1, { power: 1 });
-        k.ph.fireball(above(g, 8), 16); k.wait(0.3, () => k.ph.fireball(above(g, 20), 11));
+        k.ph.fireball(above(g, 10), 16); k.wait(0.35, () => k.ph.fireball(above(g, 26), 12));
         for (let i = 0; i < 8; i++) k.wait(0.1 + i * 0.08, () => k.ph.fireball(around(g, 20, i * 0.785, 3), 7));
-        k.ph.dustRing(g, 60, 50, { a: 0.5, life: 5 }); k.fx.light(above(g, 15), PAL.fire.glow, 60, 150, 3);
+        k.ph.dustRing(g, 45, 40, { a: 0.4, life: 5 }); k.fx.light(above(g, 15), PAL.fire.glow, 4, 45, 3);
         k.blast(g, 50, 250, { kb: 40, up: 25, d: 100, st: ['burn', 6, 12], tags: ['ultimate'] }); k.scatter(g, 55, 40, 14);
         burnZone(k, g, 25, 8, 10);
         flyer(k)?.land(); k.p.onGround = true;
-      }, (a, b) => { k.ph.wakeLine(a, b, 2, { c: new THREE.Color(0.1, 0.09, 0.08), a: 0.45, life: 1.8, heat: 0.9, burn: 3 }); k.fx.one(b, P.GLOW, PAL.fire.c, 4, 0.1, 3); });
+      }, (a, b) => { k.ph.fireTrail(a, b, 3); });
     } }),
 ];

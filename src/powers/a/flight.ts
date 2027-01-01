@@ -11,7 +11,7 @@ export interface FlightState { speed: number; boost: number; sonic: boolean; dir
 export const flightOf = (k: K) => k.s.flight as FlightState;
 
 function locomotion(k: K) {
-  const L = k.p.locomotion; L.noFallDamage = true; L.canHover = true;
+  const L = k.p.locomotion, prevFall = L.noFallDamage; L.noFallDamage = true;
   let lastTap = -9, groundT = 0, trails: Trail[] = [], puffT = 0, rollV = V(), prevYaw = 0, bank = 0;
   const f: FlightState = {
     speed: 0, boost: 0, sonic: false, dir: V(0, 0, -1), roll: 0, airT: 0, mult: 1, hooks: [],
@@ -32,8 +32,13 @@ function locomotion(k: K) {
     },
   };
   k.s.flight = f;
+  // transonic condensation collar around the body
+  k.keep(k.ph.vaporCone(k.pos, V(0, 0, -1), 2.2 + k.m, { life: Infinity, a: 0.6, follow: (p, d) => { if (!k.p.flying || f.speed < 60) return 0; d.copy(f.dir); p.copy(k.chest()).addScaledVector(d, -1.2); return clamp((f.speed - 60) / 30, 0, 1) * (f.sonic ? 0.6 : 1); } }));
   const stopFx = () => { trails.forEach((t) => t.end()); trails = []; f.sonic = false; f.boost = 0; };
-  k.cleanup(() => { stopFx(); k.p.flying = false; });
+  // Learning a talent reinstalls the power; pick flight back up if that happened in mid-air.
+  const resume = k.sh.flying; k.sh.flying = false;
+  if (resume && !k.p.onGround) { k.p.flying = true; f.airT = 1; }
+  k.cleanup(() => { k.sh.flying = k.p.flying && !k.p.onGround; stopFx(); k.p.flying = false; L.noFallDamage = prevFall; });
 
   // Toggle detection runs outside the override so it works while other overrides drive.
   let airJumpQueued = false;
@@ -45,10 +50,12 @@ function locomotion(k: K) {
       const dbl = k.t - lastTap < 0.32;
       lastTap = dbl ? -9 : k.t;
       if (k.p.flying) { if (dbl) f.land(); }
-      else if (dbl || (!k.p.onGround && k.alt() > 1.2 && !k.sh.moveLock)) airJumpQueued = true;
+      else if (!k.sh.moveLock && (dbl || (!k.p.onGround && k.alt() > 1.2) || (k.p as { swimming?: boolean }).swimming)) airJumpQueued = true;
     }
     if (airJumpQueued) { airJumpQueued = false; f.takeoff(); }
   });
+  // Claim the mid-air press so the base kit doesn't also spend an air jump on it.
+  k.pre('jump', (e) => { if (e.step > 0 && !k.sh.moveLock) { e.cancelled = true; airJumpQueued = true; } }, false, true);
 
   k.override('flight.fly', 25, (dt) => {
     const p = k.p, inp = k.ctx.input;
@@ -102,7 +109,7 @@ function locomotion(k: K) {
     if (p.onGround && f.airT > 0.4) {
       if (pre.y < -25 && k.s.onCrash) { k.s.onCrash(k.pos.clone(), pre.length()); }
       groundT += dt;
-      if (upIn < 0 || groundT > 0.25) { f.land(); k.play('land', 0.4); k.fx.dust(k.pos, 3, 8); k.ctx.events.emit('player:landed', { speed: -pre.y, point: k.pos.clone() }); k.moved('land'); return true; }
+      if (upIn < 0 || groundT > 0.25) { f.land(); k.play('land', 0.4); k.fx.dust(k.pos, 3, 8); return true; }
     } else groundT = 0;
 
     f.speed = p.velocity.length();
@@ -138,12 +145,10 @@ function locomotion(k: K) {
     if (puffT > 0.05 && fast) {
       puffT = 0;
       k.fx.burst(k.chest().addScaledVector(f.dir, 12 + f.speed * 0.2), { n: 1 + f.boost * 3, kind: P.WISP, col: 0xdde2e6, i: 0.8, a: 0.35, r: 7, dir: f.dir.clone().negate(), spread: 0.02, speed: 10, size: 0.025, stretch: 0.5, life: 0.5, drag: 0 });
-      // transonic condensation collar around the body
-      if (f.speed > 65) k.ph.vaporRing(k.chest().addScaledVector(f.dir, 1), f.dir, 1.6 + k.m, { n: 8, a: f.sonic ? 0.22 : 0.14, life: 0.25, drift: f.speed * 0.85 });
       if (alt < 10 && f.speed > 25) {
         const g = k.ground(k.pos), wet = k.ctx.world.isWater(g.x, g.z);
         if (wet) g.y = Math.max(g.y, k.ctx.world.seaLevel);
-        k.ph.dustBurst(g, 1.6, 2, { c: wet ? VAPOR : undefined, a: wet ? 0.55 : 0.35, up: wet ? 7 : 1.5, speed: 6, life: 1.6, floor: g.y });
+        k.ph.dustBurst(g, 1.6, 2, { c: wet ? VAPOR : undefined, a: wet ? 0.5 : 0.25, up: wet ? 7 : 1.5, speed: 6, life: 1.6, floor: g.y });
       }
     } else if (!fast && alt < 6 && k.cd('hoverDust', 0.4)) k.ph.dustRing(k.ground(k.pos), 3, 4, { a: 0.18, life: 1.6 });
     for (const h of f.hooks) h(dt, f);
@@ -159,7 +164,7 @@ export function zip(k: K, to: Vec3, speed: number, end?: () => void, o: { tick?:
   let prev = k.chest();
   return k.dashTo(to, speed, { anim: o.anim ?? 'flyFast', arc: o.arc, tick: (dt) => {
     const c = k.chest(); a.push(c.clone().add(side)); b.push(c.clone().sub(side));
-    k.ph.wakeLine(prev, c, 0.6, { a: 0.08, life: 0.5 }); prev = c; o.tick?.(dt);
+    k.ph.wakeLine(prev, c, 0.8, { a: 0.06, life: 0.5 }); prev = c; o.tick?.(dt);
   }, end: () => { a.end(); b.end(); end?.(); } });
 }
 
@@ -262,7 +267,7 @@ const skyfall = ability('flight.dive', 'Skyfall Strike', 'Fly straight up and di
       const entry = k.ground(tgt.clone().addScaledVector(d, -24)); const seen = new Set<Entity>(); let acc = 0;
       zip(k, above(entry, 0.5), 140, () => zip(k, tgt, 90, land, { tick: (dt) => {
         acc += dt; const g = k.ground(k.pos);
-        if (acc > 0.05) { acc = 0; k.ph.dustBurst(g, 1.8, 3, { up: 3 }); k.ph.chunks(g, 6, 10, 0.2); k.ph.cracks(g, 3, 6); k.smash(g, 4, 15, d); k.scatter(g, 4, 16, 2); }
+        if (acc > 0.06) { acc = 0; k.ph.dustBurst(g, 1.6, 1, { up: 3, a: 0.4, life: 1.6 }); k.ph.chunks(g, 6, 10, 0.2); k.ph.cracks(g, 3, 6); k.smash(g, 4, 15, d); k.scatter(g, 4, 16, 2); }
         for (const e of k.foes(g, 4)) if (!seen.has(e)) { seen.add(e); blow(k, e, d, 22, { up: 14 }); }
       } }));
     } else zip(k, tgt, huge ? 220 : 130, land);
@@ -298,7 +303,7 @@ const flyby = ability('flight.flyby', 'Fly-By Strike', 'Rocket forward through e
         blow(k, e, dir, wide ? 30 : 26, { kb: 16, up: 10, main: true, s: 1.3 });
         if (!held && e.alive && k.use('dragAlong')) { const rel = carry(k, e, 2); if (rel) held = { e, rel }; }
       }
-      if (k.alt() < 5) k.ph.dustBurst(k.ground(k.pos), 1.4, 2, { a: 0.35 });
+      if (k.alt() < 5 && k.cd('fbDust', 0.05)) k.ph.dustBurst(k.ground(k.pos), 1.4, 1, { a: 0.3, life: 1.4 });
       k.smash(c, 3, 10 + k.m * 15, dir); prev = c;
     } });
   };
@@ -341,6 +346,13 @@ const hyper = ability('flight.hypersonic', 'Hypersonic Barrage', 'Fly from enemy
 export const flight = definePower({
   id: 'flight', name: 'Flight', tagline: 'Own the sky.', color: '#7fb4d8', color2: '#eaf2f8', damageType: 'kinetic', icon: 'wing', pal,
   description: 'Jump again in mid-air to take flight, and hold sprint to accelerate. Your attacks in the air carry you to the target. In time you break the sound barrier and turn your own speed into a weapon.',
+  perk: { name: 'Take Flight', description: 'Jump again in mid-air to fly. Hold sprint to accelerate. Attacks in the air carry you to your target.', enhances: 'jump' },
+  enh: {
+    sprint: 'ram burstStart supersonic wake lowPass drill airBrake boomCarpet nearMiss', dodge: 'barrelRoll interceptor',
+    jump: 'risingTackle crashLand', melee: 'chainStrike abduct nextTarget wingover spinKick skyMaster groundFliers',
+    throw: 'airlift heavyHaul', defense: 'evasion hardTarget secondBreath', passive: 'tailwind',
+    flyby: 'clothesline returnPass dragAlong multiPass', cyclone: 'wideSpiral hurricane', dive: 'skim rebound skipDive terminal',
+  },
   baseAbility: '', abilities: [flyby, skyfall, twister, hyper],
   base(k) {
     locomotion(k);
@@ -389,12 +401,14 @@ export const flight = definePower({
       T('airlift', 'Airlift', 'While flying, press grab to swoop down and pick up an enemy or a car below you. The higher you drop it from, the harder it hits.', (k) => {
         k.stats((s) => { s.canGrabEnemies = true; s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 1500); s.maxLiftMass = Math.max(s.maxLiftMass, 3000); s.throwSpeed *= 1.5; });
         const tr = k.trig(0.5);
-        k.run(() => {
-          if (!k.p.flying || k.sh.moveLock || k.ctx.kit.held() || !k.grabPressed()) return;
-          const g = k.aimGround(50), o = k.nearest(g, 10) ?? k.props(g, 10, k.ctx.kit.stats.maxLiftMass)[0];
+        k.pre('grab', (e) => {
+          if (!k.p.flying || k.sh.moveLock || e.cancelled || e.prop || e.targets.length) return;
+          const st = k.ctx.kit.stats, g = k.aim(50);
+          const o = k.foes(g, 10).find((x) => x.mass <= st.maxGrabEnemyMass && !x.tags.has('boss')) ?? k.props(g, 10, st.maxLiftMass)[0];
           if (!o || o.position.distanceTo(k.pos) < 3 || !tr()) return;
-          zip(k, above(o.position, isProp(o) ? o.radius : o.height * 0.6), 100, () => { if (!k.ctx.kit.held()) k.ctx.kit.perform('grabOrThrow'); k.p.velocity.set(0, 18, 0); });
-        });
+          e.cancelled = true;
+          zip(k, above(o.position, isProp(o) ? o.radius * 0.5 : 0.5), 100, () => k.wait(0.05, () => { if (!k.ctx.kit.held()) k.ctx.kit.perform('grabOrThrow'); k.p.velocity.set(0, 18, 0); }));
+        }, false, true);
         k.on('throw', (e) => { const o = e.prop ?? e.targets[0]; if (!o) return; const h = clamp(k.alt() / 30, 0.3, 1.5); trackThrown(k, o, (at) => { k.fx.quake(at, 5 + h * 6, pal, k.m); k.aoe(at, 6 + h * 6, 20 + h * 30, { kb: 14, up: 10, d: 15 + h * 25 }); }); });
       }),
       T('skim', 'Skimming Approach', 'Skyfall Strike comes in low and plows along the ground to the target, hitting everyone on the way.'),

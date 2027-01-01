@@ -1,110 +1,96 @@
 import * as THREE from 'three';
 import { textures } from './textures';
 import { tex } from './assets';
+import { env, ENV_GLSL, keepAlpha } from './env';
 
 const OUT = `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 `;
-const HEAD = `
-uniform float uT; uniform float uTime; uniform float uA; uniform float uSeed; uniform float uK; uniform float uMode;
-uniform vec3 uC; uniform vec3 uC2; uniform sampler2D uNoise; uniform sampler2D uMap;
-varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vP;
-float sq(float x){return x*x;}
-`;
-const VERT = `
-uniform float uT; uniform float uTime; uniform float uSeed; uniform float uK; uniform float uMode; uniform sampler2D uNoise;
-varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vP;
-void main(){
-  vUv = uv; vec3 p = position;
-  #ifdef WOBBLE
-  float h = uv.y;
-  float n = texture2D(uNoise, vec2(uv.x*2.+uSeed, h*0.8-uTime*0.6)).r;
-  p.xz *= 1. + (n-0.5)*0.45*uK;
-  p.x += sin(h*4.+uTime*3.+uSeed*9.)*0.18*h*uK; p.z += cos(h*3.3+uTime*2.4)*0.18*h*uK;
-  #endif
-  vP = p;
-  vec4 mv = modelViewMatrix*vec4(p,1.);
-  vN = normalize(normalMatrix*normal); vV = -mv.xyz;
-  gl_Position = projectionMatrix*mv;
-}`;
+const RIBBON_V = `attribute float alpha; varying vec2 vUv; varying float vA; varying vec3 vW; varying float vZ;
+  void main(){ vUv=uv; vA=alpha; vW=position; vec4 mv=viewMatrix*vec4(position,1.); vZ=-mv.z; gl_Position=projectionMatrix*mv; }`;
 
-/** Ground decal: dark fractures + fading emissive glow. mode 0 cracks, 1 scorch, 2 frost. */
+/** Ground mark: mode 1 scorch with cooling embers, mode 2 frost. */
 export function decalMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: {
-      uT: { value: 0 }, uTime: { value: 0 }, uA: { value: 1 }, uSeed: { value: 0 }, uK: { value: 1 }, uMode: { value: 0 },
-      uC: { value: new THREE.Color() }, uC2: { value: new THREE.Color(0.03, 0.025, 0.02) }, uNoise: { value: textures().noise }, uMap: { value: textures().cracks[0] },
-    },
-    vertexShader: VERT,
-    fragmentShader: `${HEAD}
+    uniforms: { ...env, uT: { value: 0 }, uTime: { value: 0 }, uSeed: { value: 0 }, uK: { value: 1 }, uMode: { value: 1 }, uC: { value: new THREE.Color() }, uNoise: { value: textures().noise }, tMap: { value: tex('vfx/scorch.webp', true, false) }, tEm: { value: tex('vfx/scorch_em.webp', true, false) }, tIce: { value: tex('ice_diff.jpg', true) } },
+    vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: `${ENV_GLSL}
+uniform float uT,uTime,uSeed,uK,uMode; uniform vec3 uC; uniform sampler2D uNoise,tMap,tEm,tIce; varying vec2 vUv; varying vec3 vW;
 void main(){
-  vec2 q = vUv*2.-1.; float r = length(q); if (r>1.) discard;
-  vec4 n = texture2D(uNoise, q*0.6+uSeed);
-  float n2 = texture2D(uNoise, q*1.7+uSeed*1.3).g;
-  float grow = smoothstep(uTime*6., uTime*6.-0.15, r);
-  float fade = 1.-smoothstep(0.7,1.,uT);
-  float heat = uK*(1.-smoothstep(0.,0.45,uT));
-  vec3 col = uC2; float a = 0.; vec3 em = vec3(0.);
-  if (uMode < 0.5) {
-    vec4 c = texture2D(uMap, vUv);
-    float halo = texture2D(uMap, vUv, 3.).r;
-    float dark = c.g*(0.55+0.6*n.r);
-    a = max(c.r*0.95, dark*0.75);
-    em = uC*(c.r*1.6 + halo*1.5)*heat*(1.2-r);
-  } else if (uMode < 1.5) {
-    float m = smoothstep(1.,0.3,r+(n.r-0.5)*0.6);
-    a = m*0.85;
-    float cr = texture2D(uMap, vUv).r; float veins = (cr*1.2 + smoothstep(0.75,1.,n.a)*0.5*smoothstep(0.4,0.7,n.r))*m + smoothstep(0.7,0.95,n2)*m*0.3;
-    em = uC*veins*heat*1.2*(0.7+0.3*sin(uTime*4.+n.r*20.));
+  vec2 q=vUv*2.-1.; float r=length(q);
+  vec4 s=texture2D(tMap,vUv);
+  float fade=(1.-smoothstep(0.7,1.,uT))*smoothstep(uTime*5.,uTime*5.-0.3,r);
+  vec3 light=uSunC*max(uSun.y,0.)*0.8+uSky;
+  vec3 col; float a; vec3 em=vec3(0.);
+  if(uMode<1.5){
+    a=s.a*0.9; col=s.rgb*light*0.5;
+    float e=texture2D(tEm,vUv).r;
+    float fl=0.75+0.25*sin(uTime*5.+texture2D(uNoise,vUv*2.).r*30.);
+    em=uC*e*uK*fl*(1.-smoothstep(0.,0.6,uT))*uGain;
   } else {
-    float m = smoothstep(1.,0.5,r+(n.r-0.5)*0.7);
-    a = m*(0.12+0.3*n.a+0.25*n2);
-    em = uC*(n.a*0.8+step(0.82,n2)*0.8)*m*(0.3+heat);
+    vec4 n=texture2D(uNoise,vW.xz*0.08+uSeed);
+    float m=smoothstep(1.,0.35,r+(n.r-0.5)*0.8);
+    vec3 ice=texture2D(tIce,vW.xz*0.25).rgb;
+    a=m*(0.15+0.35*n.g*n.a+0.2*n.g); col=mix(vec3(0.75,0.8,0.85),ice,0.3)*light;
   }
-  a *= grow*fade*uA; em *= grow*fade*uA;
-  gl_FragColor = vec4(col*a + em, a);
+  a*=fade; em*=fade;
+  gl_FragColor=vec4(col*a+em,a);
 }`,
     transparent: true, depthWrite: false, premultipliedAlpha: true,
-    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
   });
 }
 
-/** Ribbon material for trails and lightning: uv.x across, uv.y along, vertex alpha in color. */
+/** Ribbon for trails and lightning: uv.x across, uv.y along. */
 export function ribbonMaterial(bolt: boolean) {
-  return new THREE.ShaderMaterial({
-    uniforms: { uC: { value: new THREE.Color() }, uA: { value: 1 }, uTime: { value: 0 }, uNoise: { value: textures().noise } },
-    vertexShader: `attribute float alpha; varying vec2 vUv; varying float vA;
-      void main(){ vUv=uv; vA=alpha; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
-    fragmentShader: `uniform vec3 uC; uniform float uA; uniform float uTime; uniform sampler2D uNoise; varying vec2 vUv; varying float vA;
-      void main(){ float x = 1.-abs(vUv.x*2.-1.);
+  return keepAlpha(new THREE.ShaderMaterial({
+    uniforms: { uGain: env.uGain, uC: { value: new THREE.Color() }, uA: { value: 1 }, uTime: { value: 0 }, uNoise: { value: textures().noise } },
+    vertexShader: RIBBON_V,
+    fragmentShader: `uniform vec3 uC; uniform float uA; uniform float uTime; uniform float uGain; uniform sampler2D uNoise; varying vec2 vUv; varying float vA;
+      void main(){ float d=abs(vUv.x*2.-1.), x=1.-d;
       ${bolt
-        ? 'float core = smoothstep(0.72,0.95,x); float g = x*x*x; vec3 c = uC*g*1.2 + vec3(1.)*core*3.; float a = vA*uA;'
-        : 'float n = texture2D(uNoise, vec2(vUv.y*2.-uTime*3., vUv.x*0.5)).r; float g = x*x*(0.45+n); vec3 c = mix(uC, uC+vec3(1.5), pow(x,6.)*vA)*g; float a = vA*uA;'}
-      gl_FragColor = vec4(c*a,1.);
+        ? 'float core=exp(-d*d*160.); float g=exp(-d*7.)*(1.-d); vec3 c=uC*g*1.4+mix(uC,vec3(1.),0.7)*core*9.; float a=vA*uA;'
+        : 'float n=texture2D(uNoise, vec2(vUv.y*2.-uTime*3., vUv.x*0.5)).r; float g=x*x*(0.45+n); vec3 c=mix(uC,uC+vec3(1.),pow(x,6.)*vA)*g; float a=vA*uA;'}
+      gl_FragColor=vec4(c*a*uGain,1.);
       ${OUT}}`,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true,
-  });
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
+  }), true);
 }
 
 /** Soft, noise-torn condensation trail. */
 export function vaporMaterial() {
-  return new THREE.ShaderMaterial({
-    uniforms: { uC: { value: new THREE.Color(1, 1, 1) }, uA: { value: 0.4 }, uTime: { value: 0 }, uNoise: { value: textures().noise } },
-    vertexShader: `attribute float alpha; varying vec2 vUv; varying float vA; varying vec3 vW;
-      void main(){ vUv=uv; vA=alpha; vW=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
-    fragmentShader: `uniform vec3 uC; uniform float uA; uniform sampler2D uNoise; varying vec2 vUv; varying float vA; varying vec3 vW;
+  return keepAlpha(new THREE.ShaderMaterial({
+    uniforms: { ...env, uC: { value: new THREE.Color(1, 1, 1) }, uA: { value: 0.4 }, uTime: { value: 0 }, uNoise: { value: textures().noise } },
+    vertexShader: RIBBON_V,
+    fragmentShader: `${ENV_GLSL}
+      uniform vec3 uC; uniform float uA; uniform sampler2D uNoise; varying vec2 vUv; varying float vA; varying vec3 vW; varying float vZ;
       void main(){ float x=1.-abs(vUv.x*2.-1.);
       float n=texture2D(uNoise,vW.xz*0.13+vW.y*0.11).r*0.7+texture2D(uNoise,vW.zy*0.5).g*0.4;
-      float a=smoothstep(0.,0.8,x*1.1-(1.-vA)*0.5-(n-0.4))*vA*uA;
-      gl_FragColor=vec4(uC,a);
+      float a=smoothstep(0.,0.8,x*1.1-(1.-vA)*0.5-(n-0.4))*vA*uA*smoothstep(1.,5.,vZ);
+      gl_FragColor=vec4(fogged(uC*(uSunC*0.7+uSky*1.2),vZ),a);
       ${OUT}}`,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
-  });
+  }));
 }
 
-/** Lit broken rock. */
-export function rockMaterial(tint: THREE.ColorRepresentation = 0xffffff) {
-  return new THREE.MeshStandardMaterial({ map: tex('rubble_diff.jpg', true), normalMap: tex('rubble_nor.jpg'), roughnessMap: tex('rubble_rough.jpg'), vertexColors: true, color: tint, roughness: 1, metalness: 0 });
+/** Transonic condensation collar: a soft bell of mist with a crisp trailing edge. Geometry runs from y=0 (rear) to y=1 (nose). */
+export function coneMaterial() {
+  return keepAlpha(new THREE.ShaderMaterial({
+    uniforms: { ...env, uA: { value: 0.6 }, uTime: { value: 0 }, uC: { value: new THREE.Color(0.9, 0.92, 0.95) }, uNoise: { value: textures().noise } },
+    vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vWN;
+      void main(){ vUv=uv; vec4 mv=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vWN=normalize(mat3(modelMatrix)*normal); vV=-mv.xyz; gl_Position=projectionMatrix*mv; }`,
+    fragmentShader: `${ENV_GLSL}
+      uniform float uA,uTime; uniform vec3 uC; uniform sampler2D uNoise; varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vWN;
+      void main(){
+        float f=abs(dot(normalize(vN),normalize(vV)));
+        float n=texture2D(uNoise,vec2(vUv.x*3.,vUv.y*0.6+uTime*1.5)).r;
+        float body=smoothstep(0.,0.25+n*0.2,vUv.y)*smoothstep(1.,0.3,vUv.y);
+        float a=body*f*f*(0.6+0.8*n)*uA*1.3*softZ(length(vV),1.5)*smoothstep(1.,6.,length(vV));
+        float l=dot(normalize(vWN),uSun)*0.5+0.5;
+        gl_FragColor=vec4(fogged(uC*(uSunC*(0.35+l*0.6)+uSky*1.1),length(vV)),min(a,1.));
+        ${OUT}}`,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
+  }));
 }

@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import type { GameContext, Vec3 } from '@/contracts';
 import { Particles, P, type Emit } from './particles';
 import { geos } from './geo';
-import { decalMaterial, ribbonMaterial, rockMaterial, vaporMaterial } from './shaders';
-import { textures } from './textures';
+import { decalMaterial, ribbonMaterial, vaporMaterial } from './shaders';
+import { surfaceMat } from './assets';
+import { env, syncEnv } from './env';
 import { Physical, VAPOR } from './physical';
 
 export type Col = THREE.ColorRepresentation;
@@ -15,9 +16,9 @@ export const PAL = {
   earth: { c: 0xb09a80, c2: 0xe0d4c4, dust: 0x7d6650, glow: 0xff8c2a, phys: true },
   fire: { c: 0xff4a10, c2: 0xffc860, dust: 0x2e2826, glow: 0xff5a14 },
   ice: { c: 0x70d8ff, c2: 0xf0fcff, dust: 0xcfe6f2, glow: 0x60c8ff },
-  storm: { c: 0x9fb4ff, c2: 0xf0f4ff, dust: 0x4a5060, glow: 0xa8bcff },
-  gamma: { c: 0x7cff50, c2: 0xe0ffc0, dust: 0x4a5040, glow: 0x70ff40 },
-  energy: { c: 0xffb070, c2: 0xfff4e0, dust: 0x6a5a50, glow: 0xffb070 },
+  storm: { c: 0x8c9cff, c2: 0xe8ecff, dust: 0x4a5060, glow: 0xa0b0ff },
+  gamma: { c: 0x50ff20, c2: 0xd0ffb0, dust: 0x4a5040, glow: 0x60ff30 },
+  energy: { c: 0xff8a30, c2: 0xffe0b0, dust: 0x6a5a50, glow: 0xff9a40 },
 } satisfies Record<string, Pal>;
 
 /** Global HDR gain for additive effects. */
@@ -51,7 +52,7 @@ export class Trail {
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('alpha', new THREE.BufferAttribute(this.al, 1).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); this.geo.setIndex(idx);
-    if (vapor) { this.mat = vaporMaterial(); this.mat.uniforms.uC.value.set(col).multiplyScalar(1.3); this.mat.uniforms.uA.value = i; }
+    if (vapor) { this.mat = vaporMaterial(); this.mat.uniforms.uC.value.set(col); this.mat.uniforms.uA.value = i; }
     else { this.mat = ribbonMaterial(false); this.mat.uniforms.uC.value.set(col).multiplyScalar(i * GAIN); }
     this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 18;
     fx.root.add(this.mesh); fx.trails.push(this);
@@ -108,7 +109,7 @@ export class Fx {
     this.root.add(this.add.mesh, this.smoke.mesh);
     this.phys = new Physical(this);
     // Fallback clock in case no runtime is ticking us.
-    this.add.mesh.onBeforeRender = () => { if (this.ctx.time - this.lastCtx > 0.25 && this.lastCtx >= 0) this.sync(); };
+    this.phys.smoke.mesh.onBeforeRender = () => { if (this.ctx.time - this.lastCtx > 0.25 && this.lastCtx >= 0) this.sync(); };
     ctx.scene.add(this.root);
   }
 
@@ -124,11 +125,8 @@ export class Fx {
 
   update(dt: number) {
     this.time += dt;
-    const night = this.ctx.render?.uniforms?.night?.value ?? 0;
-    const sun = this.ctx.render?.uniforms?.sunColor?.value;
-    const L = this.smoke.uniforms.uLight.value as THREE.Color;
-    L.setRGB(1, 0.95, 0.9); if (sun) L.lerp(tmpC.copy(sun).multiplyScalar(1 / Math.max(1, sun.r, sun.g, sun.b)), 0.35);
-    L.multiplyScalar(0.8 - night * 0.6);
+    syncEnv(this.ctx);
+    (this.smoke.uniforms.uLight.value as THREE.Color).copy(env.uSunC.value).multiplyScalar(0.5).add(env.uSky.value);
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       it.t += dt;
@@ -207,23 +205,18 @@ export class Fx {
   dust(at: Vec3, r: number, n = 14, _col?: Col, a = 0.55) { this.phys.dustRing(at, r, n, { a: Math.min(0.9, a * 1.3) }); }
 
   // ---------- decals ----------
-  private decalPool: THREE.Mesh[] = [];
-  decal(at: Vec3, r: number, o: { col?: Col; heat?: number; life?: number; mode?: number; dark?: Col; normal?: Vec3 } = {}) {
-    if (!o.mode && !o.heat) return this.phys.cracks(at, r * 1.2, o.life ?? 8, o.normal);
-    const max = Math.floor(28 * Math.max(0.5, this.q));
+  decal(at: Vec3, r: number, o: { col?: Col; heat?: number; life?: number; mode?: number } = {}) {
+    const max = Math.floor(20 * Math.max(0.5, this.q));
     if (this.decals.length >= max) this.kill(this.decals[0]);
-    const mesh = this.decalPool.pop() ?? new THREE.Mesh(geos().flat, decalMaterial());
-    const u = (mesh.material as THREE.ShaderMaterial).uniforms;
-    u.uC.value.set(o.col ?? 0xff7020).multiplyScalar(2.2); u.uC2.value.set(o.dark ?? 0x0c0a08);
-    u.uK.value = o.heat ?? 0.6; u.uMode.value = o.mode ?? 0; u.uSeed.value = rnd() * 5; u.uT.value = 0; u.uTime.value = 0; u.uA.value = 1;
-    u.uMap.value = textures().cracks[rnd() < 0.5 ? 0 : 1];
-    mesh.position.copy(at); mesh.quaternion.identity();
-    if (o.normal) { mesh.quaternion.setFromUnitVectors(UP, o.normal); mesh.position.addScaledVector(o.normal, 0.06); }
-    else mesh.position.y += 0.05 + rnd() * 0.03;
-    mesh.rotateY(rnd() * 6.28); mesh.scale.setScalar(r); mesh.renderOrder = 5;
+    const d = this.phys.drape(at, r, 0.06), mesh = new THREE.Mesh(d.geo, decalMaterial());
+    const u = mesh.material.uniforms;
+    u.uC.value.set(o.col ?? 0xff7020).multiplyScalar(4);
+    u.uK.value = o.heat ?? 0.6; u.uMode.value = o.mode ?? 1; u.uSeed.value = rnd() * 5;
+    mesh.position.copy(at); mesh.position.y += 0.05 + rnd() * 0.03;
+    mesh.rotateY(d.rot); mesh.scale.setScalar(d.scale); mesh.renderOrder = 5;
     this.root.add(mesh);
     const it = this.anim(o.life ?? 7, (t, _dt, s) => { u.uT.value = t; u.uTime.value = s; }, () => {
-      this.root.remove(mesh); this.decalPool.push(mesh); this.decals.splice(this.decals.indexOf(it), 1);
+      this.root.remove(mesh); mesh.material.dispose(); this.phys.dropDrape(d.geo); this.decals.splice(this.decals.indexOf(it), 1);
     });
     this.decals.push(it);
     return it;
@@ -232,43 +225,48 @@ export class Fx {
   // ---------- lightning ----------
   bolt(a: Vec3, b: Vec3, col: Col, o: { width?: number; life?: number; jag?: number; branches?: number; i?: number } = {}) {
     const len = a.distanceTo(b); if (len < 0.05) return;
-    const width = o.width ?? Math.min(0.6, 0.08 + len * 0.02), jag = o.jag ?? 0.12;
-    const segs: THREE.Vector3[][] = [];
-    const path = (s: Vec3, e: Vec3, depth: number) => {
+    const width = (o.width ?? Math.min(0.6, 0.08 + len * 0.02)) * 2.6, jag = o.jag ?? 0.1;
+    const segs: { pts: THREE.Vector3[]; w: number; al: number }[] = [];
+    const path = (s: Vec3, e: Vec3, depth: number, w: number, al: number) => {
       let pts = [s.clone(), e.clone()]; let amp = s.distanceTo(e) * jag;
       for (let d = 0; d < depth; d++) {
         const nx = [pts[0]];
-        for (let i = 0; i < pts.length - 1; i++) nx.push(pts[i].clone().lerp(pts[i + 1], 0.5).add(tv.set(rr(-amp, amp), rr(-amp, amp), rr(-amp, amp))), pts[i + 1]);
-        pts = nx; amp *= 0.55;
+        for (let i = 0; i < pts.length - 1; i++) nx.push(pts[i].clone().lerp(pts[i + 1], rr(0.4, 0.6)).add(tv.set(rr(-amp, amp), rr(-amp, amp) * 0.5, rr(-amp, amp))), pts[i + 1]);
+        pts = nx; amp *= 0.56;
       }
-      segs.push(pts); return pts;
+      segs.push({ pts, w, al }); return pts;
     };
-    const main = path(a, b, len > 20 ? 6 : 4);
+    const main = path(a, b, len > 20 ? 7 : 5, 1, 1), dir = b.clone().sub(a).normalize();
     const nb = this.n(o.branches ?? 2);
     for (let i = 0; i < nb; i++) {
-      const s = main[Math.floor(rr(0.15, 0.7) * main.length)];
-      const d = b.clone().sub(a).multiplyScalar(rr(0.2, 0.4)).add(tv.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(len * 0.2));
-      path(s, s.clone().add(d), 3);
+      const s = main[Math.floor(rr(0.05, 0.75) * main.length)];
+      const d = dir.clone().add(tv.set(rr(-1, 1), rr(-0.3, 0.5), rr(-1, 1))).normalize().multiplyScalar(len * rr(0.12, 0.35));
+      const br = path(s, s.clone().add(d), 5, 0.45, 0.55);
+      if (len > 20 && i % 2 === 0) { const s2 = br[12]; path(s2, s2.clone().add(d.clone().multiplyScalar(0.4).add(tv.set(rr(-1, 1), 0, rr(-1, 1)).multiplyScalar(len * 0.08))), 4, 0.3, 0.35); }
     }
     const cam = this.ctx.camera.position;
     const pos: number[] = [], uv: number[] = [], al: number[] = [], idx: number[] = [];
-    segs.forEach((pts, si) => {
+    segs.forEach(({ pts, w, al: A }, si) => {
       const base = pos.length / 3;
       pts.forEach((p, j) => {
         const t = j / (pts.length - 1);
         tv.subVectors(pts[Math.min(pts.length - 1, j + 1)], pts[Math.max(0, j - 1)]);
-        tv3.crossVectors(tv, tv2.subVectors(cam, p)).normalize().multiplyScalar(width * (si ? 0.5 * (1 - t) : 1));
+        // keep distant bolts at least a few pixels wide
+        const dist = tv2.subVectors(cam, p).length();
+        tv3.crossVectors(tv, tv2).normalize().multiplyScalar(Math.max(width, dist * 0.012) * w * (si ? 1 - t * 0.7 : 1));
         pos.push(p.x + tv3.x, p.y + tv3.y, p.z + tv3.z, p.x - tv3.x, p.y - tv3.y, p.z - tv3.z);
-        uv.push(0, t, 1, t); al.push(si ? 0.7 : 1, si ? 0.7 : 1);
-        if (j < pts.length - 1) { const k = base + j * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+        const k = si ? A * (1 - t * 0.8) : A;
+        uv.push(0, t, 1, t); al.push(k, k);
+        if (j < pts.length - 1) { const q = base + j * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
       });
     });
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setAttribute('alpha', new THREE.Float32BufferAttribute(al, 1)); g.setIndex(idx);
-    const m = ribbonMaterial(true); m.uniforms.uC.value.set(col).multiplyScalar((o.i ?? 4) * 0.7);
+    const m = ribbonMaterial(true); m.uniforms.uC.value.set(col).multiplyScalar((o.i ?? 4) * 0.6);
     const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 19; this.root.add(mesh);
-    this.anim(o.life ?? 0.25, (t) => { m.uniforms.uA.value = (1 - t) * (rnd() < 0.25 ? 0.35 : 1); }, () => { this.root.remove(mesh); g.dispose(); m.dispose(); });
+    // return strokes: a few sharp pulses along the same channel
+    this.anim(o.life ?? 0.25, (t) => { const pulse = Math.exp(-((t * 3) % 1) * 4); m.uniforms.uA.value = (0.25 + pulse) * (1 - t * t); }, () => { this.root.remove(mesh); g.dispose(); m.dispose(); });
   }
   vaporTrail(width = 0.15, life = 0.6, a = 0.45) { return new Trail(this, 0xdde3e8, width, life, a, 48, true); }
   trail(col: Col, width = 0.3, life = 0.4, i = 3) { return new Trail(this, col, width, life, i); }
@@ -278,15 +276,11 @@ export class Fx {
   debris(at: Vec3, n: number, speed = 10, size = 0.25, o: { col?: Col; dir?: Vec3; r?: number; up?: number } = {}) { this.phys.chunks(at, n * 1.5, speed, size * 0.8, o); }
 
   // ---------- rock constructs ----------
-  rockMat(tint: number = 0xffffff) {
-    const key = `r${tint}`;
-    let m = this.mats.get(key); if (!m) this.mats.set(key, (m = rockMaterial(tint)));
-    return m;
-  }
+  rockMat(tint: number = 0xffffff): THREE.Material { return surfaceMat('rock', tint, { vc: true }); }
   crystalMat(col: number) {
     const key = `c${col}`;
     let m = this.mats.get(key);
-    if (!m) this.mats.set(key, (m = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.12, roughness: 0.15, metalness: 0.1, flatShading: true, vertexColors: true, transparent: true, opacity: 0.8 })));
+    if (!m) { const c = surfaceMat('ice', col, { vc: true }).clone(); c.roughness = 0.35; c.emissive.set(col); c.emissiveIntensity = 0.08; this.mats.set(key, (m = c)); }
     return m;
   }
   mesh(geo: THREE.BufferGeometry, mat: THREE.Material = this.rockMat()) {
@@ -311,11 +305,14 @@ export class Fx {
   // ---------- feedback ----------
   light(at: Vec3, col: Col, intensity: number, range: number, dur: number) {
     if (!this.ctx.render?.light) return null;
-    return this.ctx.render.light(at, col, intensity * this.lightScale, range, dur);
+    // The engine's useful intensity range is 0.5-4 and wide lights flood the street.
+    const p = at.clone(); p.y = Math.max(p.y, this.floorAt(p) + 1.5);
+    return this.ctx.render.light(p, col, Math.min(4, intensity * this.lightScale), Math.min(45, range), dur);
   }
   shake(k: number, d = 0.3) { if (!this.quiet) this.ctx.cam?.shake(Math.min(1, k), d); }
   sfx(name: string, at?: Vec3, volume = 1, pitch = 1) { if (!this.quiet) this.ctx.audio?.play(name, { at, volume, pitch }); }
   get screen() { return this.quiet ? null : this.ctx.render?.fx; }
+  wave(at: Vec3, k: number, d: number, r: number) { this.screen?.shockwave(at, Math.min(0.5, k), d, r); }
 
   // ---------- composite recipes ----------
   /** Melee/projectile impact. m = mastery 0..1, s = scale. */
@@ -323,10 +320,10 @@ export class Fx {
     const k = s * (0.7 + m * 1.1);
     this.phys.strike(at, dir, s, m);
     if (pal.phys) return;
-    if (pal === PAL.fire) this.phys.flames(at, 0.6 * k, 6);
+    if (pal === PAL.fire) this.phys.flip.play('fireball', at, 1.2 * k, { life: 0.4, grow: 1.5, i: 1.8 });
     else this.one(at, P.GLOW, pal.c, 1.2 * k, 0.2, 2.5, 1.3);
     this.sparks(at, pal.c, 12 + m * 20 * s, 10 + 8 * k, dir, 0.02 + 0.01 * k);
-    this.light(at, pal.glow, 12 * k, 8 + 6 * k, 0.2);
+    this.light(at, pal.glow, 1.2 * k, 8 + 4 * k, 0.2);
   }
   /** Ground slam. r in meters. */
   quake(at: Vec3, r: number, pal: Pal, m = 0.5, o: { rim?: boolean; silent?: boolean; power?: number } = {}) {
@@ -334,14 +331,14 @@ export class Fx {
     this.phys.slam(g, r, m, { crater: o.rim });
     const pw = o.power ?? Math.min(1, 0.2 + r / 20);
     if (!pal.phys) {
-      this.decal(g, r * 0.8, { col: pal.glow, heat: 0.5 + m * 0.6, life: 5 + r * 0.3, mode: pal === PAL.ice ? 2 : 1, dark: pal === PAL.ice ? 0xb8c8d4 : 0x0c0a08 });
-      this.light(g.clone().setY(g.y + 3), pal.glow, 20 + r * 2, r * 2.5 + 8, 0.6);
+      this.decal(g, r * 0.8, { col: pal.glow, heat: 0.5 + m * 0.6, life: 5 + r * 0.3, mode: pal === PAL.ice ? 2 : 1 });
+      this.light(g.clone().setY(g.y + 3), pal.glow, 2 + r * 0.08, r * 1.8 + 8, 0.8);
       this.burst(g, { n: 20 + r * 3, kind: P.STREAK, col: pal.c, i: 5, flat: true, up: 8 + r, speed: 6 + r, size: 0.03, life: [0.4, 1], grav: 20, drag: 1, r: r * 0.3 });
       if (pal === PAL.fire) this.phys.fireball(g.clone().setY(g.y + r * 0.2), r * 0.6);
       else { this.one(g.clone().setY(g.y + 1), P.GLOW, pal.c, r * 0.7, 0.35, 2.5); this.phys.dustRing(g, r * 0.7, 8 + r * 0.6, { c: new THREE.Color(pal.c).lerp(this.phys.dust, pal === PAL.ice ? 0 : 0.6), a: 0.3, life: 1.6 }); }
     }
     this.shake(pw, 0.25 + pw * 0.6);
-    this.screen?.shockwave(g, pw * 0.6, 0.45, r * 1.5);
+    this.wave(g, pw * 0.45, 0.45, r * 1.5);
     if (r > 10) this.screen?.hitStop(0.04 + pw * 0.05);
     if (!o.silent) this.sfx(r > 14 ? 'explosion.large' : r > 6 ? 'impact.heavy' : 'impact.medium', g, 0.6 + pw * 0.4);
   }
@@ -353,20 +350,19 @@ export class Fx {
       this.phys.pressure(at, r * 1.6, { k: 1.2 });
       this.phys.dustBurst(at, r * 0.6, 8 + r, { c: new THREE.Color(pal.c).lerp(this.phys.dust, 0.6), a: 0.35, speed: r * 3, life: 1.4 });
     }
-    this.light(at, pal.glow, 40 + r * 8, r * 4 + 10, 0.7);
+    this.light(at, pal.glow, 2 + r * 0.25, r * 3 + 10, 0.9);
     this.shake(Math.min(1, 0.15 + r / 15), 0.4);
-    this.screen?.shockwave(at, Math.min(1, r / 10), 0.45, r * 2);
+    this.wave(at, r / 20, 0.45, r * 2);
     this.sfx(r > 7 ? 'explosion.large' : 'explosion.small', at);
   }
   /** Condensation cloud and pressure front for breaking the sound barrier. */
   sonicBoom(at: Vec3, dir: Vec3, r: number, pal: Pal) {
     const c = pal.phys ? VAPOR : new THREE.Color(pal.c2);
-    this.phys.vaporRing(at, dir, r, { n: 44, a: 0.5, life: 0.8, c });
-    this.phys.vaporRing(at.clone().addScaledVector(dir, -r * 0.5), dir, r * 0.7, { n: 30, a: 0.35, life: 0.7, drift: -r, c });
-    this.phys.dustBurst(at, r * 0.5, 12, { c, a: 0.3, life: 0.8, speed: r * 3, up: 0 });
+    this.phys.vaporCone(at.clone().addScaledVector(dir, -r * 0.3), dir, r * 0.7, { c, life: 0.6, a: 0.75 });
+    this.phys.vaporRing(at, dir, r, { n: 36, a: 0.28, life: 0.8, c });
     this.phys.pressure(at, r * 1.8, { k: 1.6, life: 0.5 });
     this.phys.airStreaks(at, dir.clone().negate(), 40, r * 8, { spread: 0.6, r: r * 0.3 });
-    this.screen?.shockwave(at, 0.7, 0.5, r * 3); this.screen?.chromatic(0.3, 0.3);
+    this.wave(at, 0.45, 0.5, r * 3); this.screen?.chromatic(0.3, 0.3);
     if (!this.quiet) this.ctx.cam?.fovKick(12, 0.6);
     this.shake(0.4, 0.4); this.sfx('thunder', at, 0.8, 1.3);
   }

@@ -94,6 +94,7 @@ function build() {
     dome: new THREE.SphereGeometry(1, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2),
     spikes: [spikeGeo(4), spikeGeo(7)],
     crystal: crystalGeo(3),
+    bell: (() => { const pts = Array.from({ length: 13 }, (_, i) => { const y = i / 12; return new THREE.Vector2(Math.sqrt(Math.max(0, 1 - y * y)) * (1 - y * 0.15) + 0.001, y); }); const g = new THREE.LatheGeometry(pts, 40); return g; })(),
   };
 }
 export const geos = () => (shared ??= build());

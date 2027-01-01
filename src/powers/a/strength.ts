@@ -25,7 +25,7 @@ function lunge(k: K, t: Entity, end: (dir: Vec3) => void, speed = 60) {
 
 // ---------- Super leap ----------
 function superLeap(k: K) {
-  const L = k.p.locomotion; L.noFallDamage = true; L.jumpSpeed *= 1.5;
+  const L = k.p.locomotion, prevFall = L.noFallDamage; L.noFallDamage = true; k.cleanup(() => { L.noFallDamage = prevFall; });
   const G = 26;
   let state: 'idle' | 'air' = 'idle', charge = 0, airT = 0, apex = 0, charging = false, committed = false, kickT = 0, wallN: Vec3 | null = null, wallT = 0;
   const launch = (v: Vec3, c: number) => {
@@ -52,9 +52,8 @@ function superLeap(k: K) {
     k.ph.cracks(g, 2 + c * 3 + k.m * 2, 6); k.ph.chunks(g, 8 + c * 14, 8, 0.12); k.ph.grit(g, 20, 10);
     if (k.m > 0.4 || committed) k.ph.pressure(g, 6 + c * 6, { ground: true, k: 0.8 });
     k.s.onLeap?.(g, c);
-    k.moved('jump', flat(v));
   };
-  k.pre('jump', (e) => { if (!k.p.flying) e.cancelled = true; }, false);
+  k.pre('jump', (e) => { if (!k.p.flying && e.step === 0 && k.p.onGround) e.cancelled = true; }, false);
   const kick = (n: Vec3) => {
     k.use('wallKick'); kickT = k.t; wallN = null; committed = false;
     const w = k.p.wishDir(V()), out = flat(n);
@@ -90,12 +89,12 @@ function superLeap(k: K) {
     if (!committed) { const w = p.wishDir(V()); p.velocity.x += w.x * 8 * dt; p.velocity.z += w.z * 8 * dt; }
     p.velocity.y -= G * dt;
     apex = Math.max(apex, k.pos.y);
-    const vy = p.velocity.y;
-    const wall = k.step(dt);
+    const wall = k.step(dt, { water: true });
     k.lines(clamp((p.velocity.length() - 20) / 50, 0, 0.6));
     if (wall && !committed && k.has('wallKick') && k.t - kickT > 0.3 && airT > 0.15) { wallN = flat(wall); wallT = 0; k.face(wallN.clone().negate()); return true; }
     if (wall) k.smash(k.chest(), 2.5, committed ? 30 : 8);
     p.avatar.setLocomotion(p.velocity.y > 0 ? 'jump' : 'fall', p.velocity.length());
+    if (p.onGround && k.ctx.world.isWater(p.position.x, p.position.z) && k.pos.y <= k.ctx.world.seaLevel + 0.1) { state = 'idle'; k.lines(0); k.ph.splash(above(k.pos, k.ctx.world.seaLevel - k.pos.y), 5); return true; }
     if ((p.onGround && airT > 0.1) || airT > 8) {
       state = 'idle'; k.lines(0); p.velocity.multiplyScalar(0.2);
       const f = clamp((apex - k.pos.y) / 25, 0.2, 1.5) + (committed ? 0.8 : 0);
@@ -104,9 +103,7 @@ function superLeap(k: K) {
       k.ph.dustRing(g, 3 + f * 4, 12, { a: 0.5 }); k.fx.shake(0.2 + f * 0.3);
       if (committed) { committed = false; slam(k, g, k.lv(10, 16), 40, false, { d: 35 }); k.scatter(g, 16, 18); }
       else if (f > 0.5 && !k.has('craterMaker')) { k.fx.quake(g, 3 + f * 4 + k.m * 3, pal, k.m * 0.7); k.aoe(g, 4 + f * 4, 8 + f * 14, { kb: 10, up: 7, d: 6 + f * 14 }); }
-      k.ctx.events.emit('player:landed', { speed: -vy, point: g });
       k.s.onLand?.(g, f);
-      k.moved('land');
     }
     return true;
   });
@@ -142,10 +139,10 @@ const thunderclap = ability('strength.clap', 'Thunderclap', 'Clap your hands har
     const o = k.chest().addScaledVector(k.aimFlat(), 1), d = k.aimDir(); if (k.p.onGround) d.y = clamp(d.y, -0.1, 0.25); d.normalize();
     const len = k.lv(20, 38);
     k.ph.gust(o, d, len, 0.55, 1 + k.m * 0.6);
-    k.ph.vaporRing(o, d, 2 + k.m * 2, { n: 24, a: 0.45, life: 0.5, drift: 8 });
+    k.ph.vaporRing(o, d, 2 + k.m * 2, { n: 24, a: 0.25, life: 0.5, drift: 8 });
     const hit = k.cone(len, 0.6, 32, { kb: 26, up: 8, st: ['stun', 1.5], d: 15 + k.m * 25, tags: ['aoe'] }, o, d);
     for (const p of k.props(o.clone().addScaledVector(d, len / 2), len / 2).slice(0, 8)) if (p.position.clone().sub(o).normalize().dot(d) > 0.6) k.fling(p, d.clone().multiplyScalar(30).setY(10), 20);
-    k.scr.shockwave(o, 0.7, 0.5, len); k.fx.shake(0.6, 0.5); k.fx.sfx('thunder', o, 1, 1.2);
+    k.fx.wave(o, 0.45, 0.5, len); k.fx.shake(0.6, 0.5); k.fx.sfx('thunder', o, 1, 1.2);
     if (k.use('concussion')) for (const e of hit) { k.st(e, 'vulnerable', 6, 0.3); k.st(e, 'weaken', 6, 0.3); }
   });
 }, { slot: 'slot2', anim: 'clap' });
@@ -164,7 +161,7 @@ const charge = ability('strength.charge', 'Juggernaut Charge', 'Lower your shoul
     if (acc > 0.07) {
       acc = 0; n++; k.smash(ahead, 4, 30 + k.m * 30, d);
       const g = k.ground(k.pos);
-      k.ph.dustBurst(g, 1.3 + k.m, 2, { a: 0.45, dir: d.clone().negate(), up: 1.5 }); k.ph.chunks(g, 3, 7, 0.1);
+      k.ph.dustBurst(g, 1.2 + k.m * 0.6, 1, { a: 0.35, dir: d.clone().negate(), up: 1.5, life: 1.6 }); k.ph.chunks(g, 3, 7, 0.1);
       if (n % 2 === 0) k.ph.cracks(g, 2.5, 6);
       if (k.ctx.world.raycast(k.chest(), d, 4)) { k.ph.chunks(ahead, 24, 16, 0.45, { dir: d, kind: 2, r: 2 }); k.ph.dustBurst(ahead, 3.5, 6); k.fx.shake(0.4); k.fx.sfx('collapse', ahead, 0.6); }
       if (k.use('plow')) { k.ph.buckle(g, d, 1.8, 1.6, 6); if (n % 2 === 0) path.push(g); }
@@ -210,9 +207,17 @@ const rampage = ability('strength.rampage', 'All-Out Rampage', 'Stop holding bac
 export const strength = definePower({
   id: 'strength', name: 'Super Strength', tagline: 'Hit harder than physics allows.', color: '#d9894a', color2: '#f0dcc0', damageType: 'physical', icon: 'fist', pal,
   description: 'Raw muscle. Your punches and kicks hit far harder from the start. In time you leap over rooftops, hurl buses and tear up whole sections of street.',
+  perk: { name: 'Superhuman Blows', description: 'Your punches and kicks hit much harder, knock enemies farther and crack walls and cars.', enhances: 'melee' },
+  enh: {
+    melee: 'haymaker uppercut cleave airJuggle lunge comboQuake bodySlam onePunch punt pressOn',
+    throw: 'carToss ripSlab fastball bowling busToss shatter clubSwing blockToss',
+    jump: 'leap craterMaker wallKick plunge launchpad', dodge: 'shoulderCheck',
+    defense: 'catch ironSkin lastStand grounder', clap: 'concussion',
+    slam: 'doubleHammer faultline shrapnel blockBreaker', charge: 'bulldozer plow unstoppable',
+  },
   baseAbility: '', abilities: [groundSlam, thunderclap, charge, rampage],
   base(k) {
-    k.stats((s) => { s.meleeDamage *= 1.8 + k.m * 0.8; s.meleeKnockback *= 2 + k.m * 2; s.meleeRange += 0.6 + k.m; s.meleeDestruction = Math.max(s.meleeDestruction, 6 + k.m * 24); s.throwDamage *= 1.5; s.maxLiftMass = Math.max(s.maxLiftMass, 200); });
+    k.stats((s) => { s.meleeDamage *= 1.8 + k.m * 0.8; s.meleeKnockback *= 1.4 + k.m * 0.8; s.meleeRange += 0.6 + k.m; s.meleeDestruction = Math.max(s.meleeDestruction, 6 + k.m * 24); s.throwDamage *= 1.5; s.maxLiftMass = Math.max(s.maxLiftMass, 200); });
     k.pre('melee', (e) => { e.damage.powerId = 'strength'; if (k.s.rampage) e.damage.amount *= 1.5; });
     k.on('melee', (e) => {
       if (e.cancelled) return;
@@ -239,8 +244,8 @@ export const strength = definePower({
       T('haymaker', 'Haymaker', 'Combo finishers punch enemies so hard they fly back, bowling over anyone behind them and breaking the walls they hit.', (k) => k.on('finisher', (e) => { for (const t of e.targets) launchFoe(k, t, e.dir, 38); })),
       T('uppercut', 'Skyline Uppercut', 'Your kick becomes an uppercut that knocks enemies high into the air.', (k) => { k.animFor((m) => (m === 'kick' ? 'uppercut' : null)); k.on('kick', (e) => { for (const t of e.targets) { t.velocity.set(0, 0, 0); k.push(t, V(0, 20, 0)); k.st(t, 'stun', 1.5); k.ph.dustRing(k.ground(t.position), 3, 8, { a: 0.4, life: 1.5 }); k.ph.airStreaks(mid(t), V(0, 1, 0), 12, 25, { spread: 0.2 }); } }); }),
       T('cleave', 'Backhand Sweep', 'You swing in a wide arc, hitting every enemy within arm\'s reach in front of you.', (k) => { k.stats((s) => { s.meleeArc = Math.max(s.meleeArc, 1.5); }); k.on('melee', (e) => { for (const t of k.inCone(4.5, 1.6, k.chest(), flat(e.dir))) if (!e.targets.includes(t)) { k.hit(t, 12, { kb: 12 }); k.ph.strike(mid(t), e.dir, 0.7, k.m * 0.5); } }); }),
-      T('airJuggle', 'Hammer Fist', 'Attacking in mid-air hammers the enemy straight down, cratering the ground where they land.', (k) => k.on('airAttack', (e) => { for (const t of e.targets.slice(0, 2)) spikeDown(k, t, (g) => slam(k, g, 6, 18, false)); })),
-      T('lunge', 'Closing Lunge', 'Attacking an enemy who is out of reach makes you spring across the gap and hit them.', (k) => { const tr = k.trig(1.5); k.pre('melee', (e) => { if (e.targets.length || e.cancelled || k.sh.moveLock || k.p.flying) return; const t = k.target(18, 0.8); if (!t || t.position.distanceTo(k.pos) < 3.5 || !tr()) return; e.cancelled = true; lunge(k, t, (d) => { k.play('punch', 0.3); k.hit(t, 18, { kb: 14, up: 5, dir: d, tags: ['melee'] }); k.ph.strike(mid(t), d, 1.3, k.m); k.fx.shake(0.3); }); }, false); }),
+      T('airJuggle', 'Hammer Fist', 'Attacking in mid-air hammers the enemy straight down, cratering the ground where they land.', (k) => k.on('airAttack', (e) => { if (e.step === 1) { if (k.alt() < 1.5) slam(k, k.ground(k.pos), 7, 18, false); else if (!k.sh.moveLock) k.dashTo(k.ground(k.pos), 60, { anim: 'fall', end: () => slam(k, k.ground(k.pos), 7, 18, false) }); return; } for (const t of e.targets.slice(0, 2)) spikeDown(k, t, (g) => slam(k, g, 6, 18, false)); })),
+      T('lunge', 'Closing Lunge', 'Attacking an enemy who is out of reach makes you spring across the gap and hit them.', (k) => { const tr = k.trig(1.5); k.pre('melee', (e) => { if (e.targets.length || e.cancelled || k.sh.moveLock || k.p.flying) return; const t = k.target(25, 0.8); if (!t || t.position.distanceTo(k.pos) < 3.5 || !tr()) return; e.cancelled = true; lunge(k, t, (d) => { k.play('punch', 0.3); k.hit(t, 18, { kb: 14, up: 5, dir: d, tags: ['melee'] }); k.ph.strike(mid(t), d, 1.3, k.m); k.fx.shake(0.3); }); }, false); }),
       T('comboQuake', 'Heel Drop', 'Your finisher becomes a stomp that splits the pavement in a line ahead of you, tripping up enemies along it.', (k) => { k.animFor((m) => (m === 'finisher' ? 'stomp' : null)); k.on('finisher', (e) => fissure(k, k.pos, e.dir, 18, { dmg: 16, w: 1.8, h: 1.8, up: 10 })); }),
       T('clap', 'Thunderclap', 'New ability: clap your hands to blast a cone of air that knocks enemies and cars away.', undefined, { grants: 'clap', icon: 'clap' }),
       T('concussion', 'Rattled', 'Enemies caught in your Thunderclap are left dazed: they deal less damage and take more for several seconds.'),
@@ -259,15 +264,12 @@ export const strength = definePower({
       T('carToss', 'Heavy Lifter', 'Your grab can lift and throw cars, trees and lampposts.', (k) => { k.stats((s) => { s.maxLiftMass = Math.max(s.maxLiftMass, 4000); s.throwSpeed *= 1.6; s.throwDamage *= 1.8; s.grabRange += 1; }); k.on('throw', (e) => { if (e.prop) watchThrow(k, e.prop, e.dir); }); }),
       T('ripSlab', 'Street Ripper', 'Grabbing with nothing in reach tears a slab of pavement out of the ground for you to throw.', (k) => {
         const tr = k.trig(1);
-        const empty = () => k.p.onGround && !k.ctx.kit.held() && !k.props(k.pos, k.ctx.kit.stats.grabRange + 0.5, k.ctx.kit.stats.maxLiftMass).length && !(k.ctx.kit.stats.canGrabEnemies && k.foes(k.pos, k.ctx.kit.stats.grabRange + 1).length);
-        const block = () => { if (k.s.blockReady?.()) { heaveBlock(k); return true; } return false; };
         k.pre('grab', (e) => {
-          if (k.s.hauling || k.t - (k.s.hauledAt ?? -9) < 0.3) { e.cancelled = true; k.s.releaseBlock?.(); return; }
-          if (e.prop || e.targets.length || !empty() || !tr()) return;
-          if (block()) e.cancelled = true; else e.prop = spawnSlab(k);
+          if (k.s.hauling) { e.cancelled = true; k.s.releaseBlock?.(); return; }
+          if (e.cancelled || e.prop || e.targets.length || !k.p.onGround || !tr()) return;
+          if (k.s.blockReady?.()) { e.cancelled = true; heaveBlock(k); } else e.prop = spawnSlab(k);
         }, false);
-        k.pre('melee', (e) => { if (k.s.hauling) { e.cancelled = true; k.s.releaseBlock?.(); } }, false);
-        k.run(() => { if (k.grabPressed() && !k.s.hauling && k.t - (k.s.hauledAt ?? -9) > 0.3 && empty() && tr()) { if (block()) return; spawnSlab(k); k.wait(0.05, () => { if (!k.ctx.kit.held()) k.ctx.kit.perform('grabOrThrow'); }); } });
+        k.pre('melee', (e) => { if (k.s.hauling) { e.cancelled = true; k.s.releaseBlock?.(); } }, false, true);
       }),
       T('fastball', 'Human Projectile', 'Grab monsters with your bare hands and throw them at their friends.', (k) => { k.stats((s) => { s.canGrabEnemies = true; s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 1500); s.throwSpeed *= 1.2; }); k.on('throw', (e) => { const t = e.targets[0] ?? k.s.heldFoe; if (!e.prop && t) watchThrow(k, t, e.dir); k.s.heldFoe = null; }); k.run(() => { const h = k.ctx.kit.held(); if (h && !isProp(h)) k.s.heldFoe = h; }); }),
       T('bowling', 'Bowling Ball', 'You throw so hard that the object plows on through the first enemy it hits, crushing everyone in a line behind them.'),
@@ -275,7 +277,7 @@ export const strength = definePower({
       T('busToss', 'Titan\'s Grip', 'Lift buses, trucks and giant monsters. Anything that heavy crushes everything where it lands.', (k) => k.stats((s) => { s.maxLiftMass = Math.max(s.maxLiftMass, 40000); s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 8000); s.canGrabEnemies = true; s.throwDamage *= 1.4; })),
       T('punt', 'Punt', 'Punching or kicking a car or other loose object sends it flying forward into your enemies.', (k) => k.on('melee', (e) => { for (const p of k.props(k.chest().addScaledVector(e.dir, 2.5), 3, 20000).slice(0, 2)) { const t = k.target(50, 0.7); const d = t ? mid(t).sub(p.position).normalize() : flat(e.dir); k.fling(p, d.clone().multiplyScalar(45).add(V(0, 4, 0)), 35); k.ph.strike(p.position, d, 1.3, k.m); watchThrow(k, p, d); } })),
       T('shatter', 'Shatter Throw', 'Objects you throw break apart on impact, spraying fragments forward into the enemies behind.'),
-      T('clubSwing', 'Improvised Club', 'While holding something, your melee attack swings it through every enemy in front of you.', (k) => { const tr = k.trig(0.3); k.on('melee', (e) => { const h = k.ctx.kit.held(); if (!h || !tr()) return; const d = flat(e.dir), r = 4 + h.radius * 1.5; k.ph.airStreaks(k.chest(), d, 20, 20, { spread: 1 }); for (const t of k.cone(r, 1.5, 28, { kb: 22, up: 8, d: 25 }, k.chest(), d)) k.ph.strike(mid(t), d, 1, k.m); k.ph.chunks(k.chest().addScaledVector(d, 3), 10, 10, 0.2); k.fx.shake(0.4); }, false); }),
+      T('clubSwing', 'Improvised Club', 'Letting go of something you hold while enemies are close makes you smash it down through all of them first, then throw it.', (k) => { const tr = k.trig(1); k.pre('throw', (e) => { const h = e.prop ?? e.targets[0]; if (!h) return; const d = k.aimFlat(), r = 5 + h.radius * 1.5; const near = k.inCone(r, 1.5, k.chest(), d).filter((t) => t !== h); if (!near.length || !tr()) return; k.ph.airStreaks(k.chest(), d, 20, 20, { spread: 1 }); for (const t of near) { k.hit(t, 30, { kb: 22, up: 8, st: ['stun', 1] }); k.ph.strike(mid(t), d, 1.2, k.m); } const g = k.ground(k.pos.clone().addScaledVector(d, 3)); k.ph.tremor(g, 5); k.smash(g, r * 0.6, 25, d); k.fx.shake(0.4); }, false); }),
       T('blockToss', 'Tear Up the Block', 'Grab with nothing in reach to rip out a building-sized mass of roadbed, or a whole section of the building in front of you. Heave it overhead and throw it to flatten everything where it lands.', (k) => { k.s.blockReady = k.trig(8); }, { req: ['ripSlab', 'shatter'] }),
     ] },
     { id: 'breaker', name: 'Earthbreaker', desc: 'Leap across the skyline and break the ground.', icon: 'jump', nodes: [
@@ -291,14 +293,14 @@ export const strength = definePower({
       T('blockBreaker', 'Block Breaker', 'Ground Slam becomes a barrage of blows on the street. The last one caves in the whole block and brings down the buildings around you.'),
     ] },
     { id: 'juggernaut', name: 'Juggernaut', desc: 'Charge through anything and take the hits.', icon: 'shield', nodes: [
-      T('ironSkin', 'Unflinching', 'You take less damage, and enemies who hit you up close stagger back from the impact.', (k) => { const tr = k.trig(1.5); k.guard((i) => { const s = i.source; if (s && s !== k.p && s.position.distanceTo(k.pos) < 5 + s.radius && tr()) k.wait(0, () => { k.hit(s, 10, { kb: 14, up: 4, st: ['stun', 1] }); k.ph.strike(mid(s), flat(s.position.clone().sub(k.pos)), 1, k.m); }); return 0.85; }); }),
+      T('ironSkin', 'Unflinching', 'You take less damage, are much harder to knock back, and enemies who hit you up close stagger from the impact.', (k) => { const tr = k.trig(1.5); k.brace(() => 0.3); k.guard((i) => { const s = i.source; if (s && s !== k.p && s.position.distanceTo(k.pos) < 5 + s.radius && tr()) k.wait(0, () => { k.hit(s, 10, { kb: 14, up: 4, st: ['stun', 1] }); k.ph.strike(mid(s), flat(s.position.clone().sub(k.pos)), 1, k.m); }); return 0.85; }); }),
       T('charge', 'Juggernaut Charge', 'New ability: run straight through enemies, traffic and buildings.', undefined, { grants: 'charge', icon: 'charge' }),
       T('lastStand', 'Last Stand', 'When you are badly hurt you plant your feet, shrug off most damage for a few seconds, recover some health and shove everyone off you.', (k) => { const tr = k.trig(40); k.guard((i) => { if (k.p.health - i.amount < k.p.maxHealth * 0.35 && tr()) { k.wait(0, () => { k.heal(0.2); k.toughen('last', 5, 0.5); k.play('roar', 0.8); k.aoe(k.pos, 6, 15, { kb: 20, up: 6, st: ['stun', 1.5], d: 5 }); k.ph.tremor(k.ground(k.pos), 6); }); return 0.3; } }); }),
       T('bulldozer', 'Bulldozer', 'Juggernaut Charge scoops up the enemies you hit and carries them into a crushing pileup at the end.'),
       T('pressOn', 'Press the Attack', 'After a kill, your next melee attack lunges to the nearest enemy and hits harder. Each kill also restores a little health.', (k) => { k.onKill(() => { k.heal(0.04); k.s.press = k.t + 4; }); k.pre('melee', (e) => { if (!(k.s.press > k.t)) return; k.s.press = 0; e.damage.amount *= 1.6; if (e.targets.length || e.cancelled || k.sh.moveLock || k.p.flying) return; const t = k.nearest(k.pos, 25); if (!t) return; e.cancelled = true; lunge(k, t, (d) => { k.play('punch', 0.3); k.hit(t, 26, { kb: 16, up: 6, dir: d, tags: ['melee'] }); k.ph.strike(mid(t), d, 1.5, k.m); }); }, false); }),
       T('plow', 'Plow Through', 'Juggernaut Charge tears up the road behind you. The broken ground slows and hurts enemies who cross it.'),
       T('shoulderCheck', 'Shoulder Check', 'Your dodge becomes a body check that knocks down enemies and breaks walls in your way.', (k) => k.on('dodge', (e) => { const d = flat(e.dir); const a = k.chest(), b = a.clone().addScaledVector(d, 6); for (const t of k.line(a, b, 1.8, 16, { kb: 18, up: 6, dir: d, d: 15, st: ['stun', 0.8] })) k.ph.strike(mid(t), d, 1.1, k.m); k.ph.dustBurst(k.pos, 1, 4, { a: 0.4 }); })),
-      T('unstoppable', 'Unstoppable', 'You shrug off most damage while charging, and stay braced for a few seconds afterward, longer for each enemy you ran over.', (k) => k.guard(() => (k.s.charging ? 0.2 : undefined))),
+      T('unstoppable', 'Unstoppable', 'You shrug off most damage while charging, and stay braced for a few seconds afterward, longer for each enemy you ran over.', (k) => { k.guard(() => (k.s.charging ? 0.2 : undefined)); k.brace(() => (k.s.charging ? 0 : 1)); }),
       T('grounder', 'Bring Them Down', 'When a flying enemy attacks you, you tear a chunk out of the ground and throw it hard enough to knock them out of the sky.', (k) => { const tr = k.trig(3); const toss = (s: Entity) => { k.play('throw', 0.4); k.ph.dustBurst(k.pos, 1, 3); k.shoot(above(k.pos, 2), s, { obj: chunkObj(k, 0.6), speed: 80, onHit: (p, e) => { if (e) { k.hit(e, 30, { tags: ['antiAir', 'proc'], st: ['stun', 2.5] }); k.push(e, V(0, -40, 0)); } k.ph.strike(p, V(0, 1, 0), 1.6, k.m); k.ph.chunks(p, 10, 8, 0.2); } }); }; k.guard((i) => { const s = i.source; if (s && s !== k.p && k.airborne(s) && tr()) k.wait(0, () => toss(s)); }); k.on('melee', (e) => { if (e.targets.length) return; const t = k.target(60, 0.85); if (t && k.airborne(t) && tr()) toss(t); }, false); }),
       T('rampage', 'All-Out Rampage', 'Ultimate: stop holding back for 12 seconds. Every punch smashes through crowds and buildings.', undefined, { grants: 'rampage', icon: 'rage' }),
     ] },
@@ -312,7 +314,7 @@ function heaveBlock(k: K) {
   if (w) k.smash(w.point, 10, 90, k.facing());
   const R = 5, obj = k.own(blockObj(k, R)), from = w ? src.clone() : above(src, -R);
   obj.position.copy(from);
-  k.play('lift', 0.6); k.s.hauling = true;
+  k.play('carry', 0.6, true); k.s.hauling = true;
   k.fx.quake(k.ground(src), 10, pal, 0.4); k.ph.dustBurst(above(src, 1), 3.5, 8, { life: 2.5 });
   k.aoe(src, 12, 25, { kb: 14, up: 12, d: 50 });
   let thrown = false;
@@ -336,16 +338,13 @@ function heaveBlock(k: K) {
   const stop = k.during(8, (_dt, t) => {
     const u = Math.min(1, t / 0.6);
     obj.position.lerpVectors(from, above(k.pos, 2 + R * 0.7), u * u * (3 - 2 * u)); obj.rotation.y = k.p.yaw;
-    if (t > 0.6 && k.cd('carryAnim', 0.4)) k.play('carry', 0.5);
-    if (t > 0.5 && k.grabPressed()) { k.wait(0, release); return; }
     if (u < 1 && Math.random() < 0.5) k.ph.chunks(obj.position, 3, 5, 0.3, { r: 4 });
-  }, () => { k.s.hauling = false; k.s.hauledAt = k.t; if (!thrown && !k.dead) k.wait(0, release); else if (!thrown) k.drop(obj); });
-  k.s.releaseBlock = () => { if (!thrown && k.s.hauling) release(); };
+  }, () => { k.s.hauling = false; k.p.avatar.stop('carry'); if (!thrown && !k.dead) k.wait(0, release); else if (!thrown) k.drop(obj); });
+  const t0 = k.t; k.s.releaseBlock = () => { if (!thrown && k.s.hauling && k.t - t0 > 0.4) release(); };
 }
 
 function spawnSlab(k: K): Prop {
   const at = k.ground(k.pos.clone().addScaledVector(k.facing(), 1.5));
-  k.play('lift', 0.5);
   const p = k.ctx.props.spawn('slab', above(at, 1), 2.6, slabObj(k, 1.4, at));
   k.ph.cracks(at, 3, 8); k.ph.chunks(at, 12, 7, 0.15); k.ph.dustBurst(at, 1.5, 5);
   return p;

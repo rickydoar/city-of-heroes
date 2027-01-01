@@ -172,7 +172,7 @@ export async function makeStage(quality: string, withBlocks: boolean) {
     renderer, scene, timeOfDay: 17.5, setTimeOfDay() {}, sunDirection: dir, setWeather() {},
     uniforms: { time: { value: 0 }, night: { value: 0 }, fogColor: { value: hz }, sunDir: { value: dir }, sunColor: { value: new THREE.Color(0xffe2c4) } },
     light(p, c, i, range, d) {
-      const s = lights[li++ % lights.length]; s.l.color.set(c); s.l.position.copy(p); s.l.distance = range; i = Math.min(i, 60) * 0.5; s.i = i; s.t = 0; s.d = d; s.l.intensity = i;
+      const s = lights[li++ % lights.length]; s.l.color.set(c); s.l.position.copy(p); s.l.distance = range; i = Math.min(i, 4) * 8; s.i = i; s.t = 0; s.d = d; s.l.intensity = i;
       s.h = { position: s.l.position, intensity: i, release() { s.d = 0; s.l.intensity = 0; } }; return s.h;
     },
     fx: {

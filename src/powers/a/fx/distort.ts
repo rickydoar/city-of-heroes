@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { textures } from './textures';
+import { env, keepAlpha } from './env';
 
 /**
  * Screen-space refraction for pressure waves and heat haze. The frame is copied once per
@@ -44,12 +45,12 @@ export class Distortion {
 
   /** mode 0: spherical pressure front. mode 1: flat ground ring. mode 2: haze volume. */
   mesh(geo: THREE.BufferGeometry, mode: 0 | 1 | 2) {
-    const m = new THREE.ShaderMaterial({
-      uniforms: { tMap: this.uMap, uOk: this.uOk, uK: { value: 1 }, uT: { value: 0 }, uTime: { value: 0 }, uSeed: { value: Math.random() * 9 }, uNoise: { value: textures().noise }, uMode: { value: mode }, uHaze: { value: new THREE.Color(0, 0, 0) } },
+    const m = keepAlpha(new THREE.ShaderMaterial({
+      uniforms: { tMap: this.uMap, tDepth: env.tDepth, uDepthP: env.uDepthP, uOk: this.uOk, uK: { value: 1 }, uT: { value: 0 }, uTime: { value: 0 }, uSeed: { value: Math.random() * 9 }, uNoise: { value: textures().noise }, uMode: { value: mode }, uHaze: { value: new THREE.Color(0, 0, 0) } },
       vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec4 vC; varying vec4 vO;
         void main(){ vUv=uv; vec4 mv=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=-mv.xyz;
         vC=projectionMatrix*mv; vO=projectionMatrix*modelViewMatrix*vec4(0,0,0,1); gl_Position=vC; }`,
-      fragmentShader: `uniform sampler2D tMap; uniform sampler2D uNoise; uniform float uOk,uK,uT,uTime,uSeed,uMode; uniform vec3 uHaze;
+      fragmentShader: `uniform sampler2D tMap; uniform sampler2D uNoise; uniform float uOk,uK,uT,uTime,uSeed,uMode; uniform vec3 uHaze; uniform sampler2D tDepth; uniform vec4 uDepthP;
         varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec4 vC; varying vec4 vO;
         void main(){
           if(uOk<0.5) discard;
@@ -71,12 +72,14 @@ export class Distortion {
             vec2 w=vec2(texture2D(uNoise,vUv*2.+vec2(uSeed,-uTime*0.9)).r,texture2D(uNoise,vUv*2.3+vec2(0.4-uSeed,-uTime*1.1)).g)-0.5;
             m=f*f; off=w*m*2.;
           }
-          m=clamp(m,0.,1.5)*uK; off*=uK*0.03; off*=smoothstep(0.,0.08,min(min(suv.x,suv.y),min(1.-suv.x,1.-suv.y)));
+          m=clamp(m,0.,1.5)*uK; off*=uK*0.03;
+          // never smear foreground geometry into the wave
+          if(uDepthP.w>0. && texture2D(tDepth,suv-off).r<gl_FragCoord.z-0.0005) off*=0.; off*=smoothstep(0.,0.08,min(min(suv.x,suv.y),min(1.-suv.x,1.-suv.y)));
           vec3 c=vec3(texture2D(tMap,clamp(suv-off,0.002,0.998)).r,texture2D(tMap,clamp(suv-off*1.04,0.002,0.998)).g,texture2D(tMap,clamp(suv-off*1.08,0.002,0.998)).b);
           gl_FragColor=vec4(c+uHaze*m,clamp(m*4.,0.,1.));
         }`,
       transparent: true, depthWrite: false, side: mode === 1 ? THREE.DoubleSide : THREE.FrontSide, toneMapped: false,
-    });
+    }));
     const mesh = new THREE.Mesh(geo, m);
     mesh.renderOrder = 8; mesh.frustumCulled = false;
     mesh.onBeforeRender = (r) => this.grab(r);

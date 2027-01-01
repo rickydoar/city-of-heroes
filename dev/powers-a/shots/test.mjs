@@ -31,7 +31,7 @@ export default async ({ ev, logs }) => {
       'strength.bowling': () => { foe(0, 0, -15); toss(); }, 'strength.shatter': () => toss(),
       'strength.catch': () => { hurt(foe(0, 0, -20), 0.05, ['projectile']); run(1); },
       'strength.punt': () => { P.position.set(-5, 0, -3); s.melee('punch'); run(1); },
-      'strength.clubSwing': () => { s.grabOrThrow(); run(0.1); S.melee('punch'); },
+      'strength.clubSwing': () => { s.grabOrThrow(); run(0.1); foe(0, 0, -4); s.camState.aimAt = V(0, 1, -15); s.grabOrThrow(); run(1); },
       'strength.blockToss': () => { s.grabOrThrow(); run(1); s.camState.aimAt = V(0, 0, -30); s.grabOrThrow(); run(3); if (s.stats.maxPower < 100) fails.push('block did not land'); },
       'strength.leap': () => leap(), 'strength.craterMaker': () => leap(), 'strength.launchpad': () => leap(), 'strength.plunge': () => { s.camState.aimAt = V(0, 0, -40); leap(0.8); },
       'strength.wallKick': () => { P.position.set(0, 0, -78); s.press('forward'); tap('jump', 0.2); run(0.3); s.press('jump'); run(0.6); s.release('jump'); s.release('forward'); run(3); },
@@ -72,6 +72,7 @@ export default async ({ ev, logs }) => {
     let count = 0;
     for (const def of g.pack.powers) {
       const cost = def.talents.reduce((a, t) => a + t.maxRank, 0);
+      for (const t of def.talents) if (!t.grants && t.enhances === 'passive' && t.id !== 'flight.tailwind') fails.push(t.id + ' has no enhances');
       if (cost !== 40) fails.push(def.id + ' costs ' + cost);
       if (def.abilities.length < 3 || def.abilities.length > 5) fails.push(def.id + ' ability count');
       s.loadout({ [def.id]: 40 }, 60); if (s.ctx.powers.invested(def.id) !== 40) fails.push(def.id + ' tree cannot be completed');

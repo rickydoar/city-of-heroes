@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { textures } from './textures';
+import { env, keepAlpha } from './env';
 
 export const P = { GLOW: 0, STREAK: 1, FLARE: 2, SMOKE: 3, FLAME: 4, WISP: 5, SHARD: 6, EMBER: 7 } as const;
 
@@ -54,7 +55,7 @@ void main(){
 }`;
 
 const frag = /* glsl */`
-uniform sampler2D uNoise; uniform float uTime; uniform vec3 uLight; uniform float uAdd;
+uniform sampler2D uNoise; uniform float uTime; uniform vec3 uLight; uniform float uAdd; uniform float uGain;
 varying vec2 vUv; varying vec4 vCol; varying float vAge; varying float vKind; varying float vSeed; varying float vShade;
 void main(){
   float r = length(vUv);
@@ -99,7 +100,7 @@ void main(){
   }
   a *= vCol.a;
   if (a < 0.003) discard;
-  if (uAdd > 0.5) gl_FragColor = vec4(col*a, 1.);
+  if (uAdd > 0.5) gl_FragColor = vec4(col*a*uGain, 1.);
   else gl_FragColor = vec4(col, min(a,1.));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -125,11 +126,11 @@ export class Particles {
     const t = this.attrs[2].array as Float32Array;
     for (let i = 0; i < cap; i++) { t[i * 4] = -100; t[i * 4 + 1] = 1; }
     g.instanceCount = cap;
-    this.uniforms = { uTime: { value: 0 }, uNoise: { value: textures().noise }, uLight: { value: new THREE.Color(1, 1, 1) }, uAdd: { value: additive ? 1 : 0 } };
-    const m = new THREE.ShaderMaterial({
+    this.uniforms = { uTime: { value: 0 }, uNoise: { value: textures().noise }, uLight: { value: new THREE.Color(1, 1, 1) }, uAdd: { value: additive ? 1 : 0 }, uGain: env.uGain };
+    const m = keepAlpha(new THREE.ShaderMaterial({
       vertexShader: vert, fragmentShader: frag, uniforms: this.uniforms, transparent: true, depthWrite: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide,
-    });
+      side: THREE.DoubleSide, forceSinglePass: true,
+    }), additive);
     this.mesh = new THREE.Mesh(g, m);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = additive ? 20 : 10;
