@@ -13,6 +13,7 @@ import { Geo } from './mesh';
 import { GLASS_TINTS, setShops } from './buildings';
 
 const SPANS = new Set(['bay-bridge', 'golden-gate-bridge']);
+const STARTER = 'rincon-waterfront';
 const WHITE = new THREE.Color(1, 1, 1);
 const KINDS: RoadPath['kind'][] = ['highway', 'major', 'street', 'path', 'cablecar', 'rail', 'street', 'path', 'path'];
 
@@ -53,6 +54,9 @@ export class World implements WorldSystem, GameModule {
     this.startYaw = Math.atan2(-(1000 - m.start[0]), -(-560 - m.start[2]));
     this.exclusions = m.exclusions.map((e) => ({ id: e.id, x: e.x, z: e.z, radius: e.r }));
     this.originSite = at(m.origin_site[0], m.origin_site[2]);
+    // The baked districts put the start on Rincon Hill (level 4+), so carve out level 1 shoreline around it.
+    const home = this.districtAt(this.startPoint.x, this.startPoint.z);
+    if (home && home.minLevel > 1) this.districts.push({ id: STARTER, name: 'Rincon Waterfront', center: at((this.startPoint.x + this.originSite.x) / 2, (this.startPoint.z + this.originSite.z) / 2), radius: 380, minLevel: 1, maxLevel: 8 });
     this.credits = Object.values(m.sources).filter((s) => s.license).map((s) => ({ name: s.name, license: s.license, url: s.url }));
     this.terrain = new TerrainView(data, this.gfx);
     this.root.name = 'world';
@@ -139,6 +143,7 @@ export class World implements WorldSystem, GameModule {
     let best: District | null = null, bd = Infinity;
     for (const d of this.districts) {
       let q = Math.hypot(d.center.x - x, d.center.z - z) / d.radius;
+      if (d.id === STARTER && q < 1) return d;
       if (q >= bd) continue;
       // bridge spans claim only the water beneath them
       if (SPANS.has(d.id) && !this.isWater(x, z)) q += 2;

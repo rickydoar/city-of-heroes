@@ -96,7 +96,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem &
     return best;
   };
 
-  let quiet: { p: THREE.Vector3; r: number } | null = null;
+  let quiet: { p: THREE.Vector3; r: number } | null = null, stage: { p: THREE.Vector3; r: number } | null = null;
   const alarm = (p: Vec3, r: number, level = 1) => {
     if (!p || !(r > 0)) return;
     r = Math.min(r, 300);
@@ -221,6 +221,8 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem &
   });
   any('preview:start', (e) => { const p = vec(e.at); if (p) quiet = { p, r: 30 }; });
   any('preview:end', () => { quiet = null; });
+  any('stage:quiet', (e) => { const p = vec(e.point); stage = p ? { p, r: e.radius ?? 50 } : null; });
+  any('stage:clear', (e) => street.setClearing(String(e.id), Array.isArray(e.areas) ? e.areas : []));
   any('bridge:collapse', (e) => {
     const p = vec(e.point); if (!p) return;
     const r = clamp((e.length ?? 40) / 2, 8, 150);
@@ -415,6 +417,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem &
       props.checkWatched();
       street.update(dt, focus);
       if (quiet && ctx.game?.state?.phase !== 'playing') { traffic.clear(quiet.p, quiet.r); crowd?.clear(quiet.p, quiet.r); }
+      if (stage) { traffic.clear(stage.p, stage.r); crowd?.clear(stage.p, stage.r); }
       traffic.update(dt, focus);
       crowd?.update(dt, focus);
       contacts();

@@ -7,7 +7,7 @@ import { Grass } from './grass';
 import { createImpostors } from './impostors';
 import { createSharedUniforms, createTreeMaterials } from './materials';
 import { Grounding } from './pits';
-import { Placement, loadGeo } from './placement';
+import { Placement, loadGeo, type Tree } from './placement';
 import { buildModels } from './species';
 import { loadTextures } from './textures';
 import { LOD_MID, QUALITY, UPDATE_STEP } from './util';
@@ -69,6 +69,21 @@ export async function createNature(ctx: GameContext): Promise<NatureModule> {
   const on = (k: string, fn: (e: any) => void) => { const off = ctx.events?.onAny?.(k, fn); if (off) offs.push(off); };
   on('nature:wind', (e) => { if (typeof e?.strength === 'number') wind = e.strength; });
   on('nature:reset', () => destruction.reset());
+  const cleared = new Map<string, Tree[]>();
+  on('stage:clear', (e) => {
+    const id = String(e?.id);
+    for (const t of cleared.get(id) ?? []) t.state = 0;
+    cleared.delete(id);
+    const hidden: Tree[] = [];
+    const areas: { x: number; z: number; r: number }[] = e?.areas ?? [];
+    if (areas.length) field.warm(new THREE.Vector3(areas[0].x, 0, areas[0].z), 250);
+    for (const a of areas) {
+      const p = new THREE.Vector3(a.x, 0, a.z);
+      for (const t of field.query(p, a.r)) if (!t.state && Math.hypot(t.x - a.x, t.z - a.z) < a.r) { t.state = 2; hidden.push(t); }
+    }
+    if (hidden.length) cleared.set(id, hidden);
+    field.dirty = true;
+  });
   on('nature:gust', (e) => { if (e?.point) destruction.blast(e.point, e.radius ?? 20, e.strength ?? 1); });
   on('nature:ignite-at', (e) => { if (e?.point) destruction.igniteAt(e.point, e.radius ?? 5, !!e.byPlayer); });
   // Ground fires simulated by the fire power pack.

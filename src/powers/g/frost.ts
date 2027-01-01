@@ -37,7 +37,9 @@ export class Frost {
     const k = this.k, c = this.rec(e);
     if (this.frozen(e)) return;
     c.stacks += n; c.t = k.now;
-    const need = this.threshold * (k.heavy(e) ? 3 : e.tags.has('elite') ? 1.5 : 1);
+    // Frail enemies would die before four stacks land, so they freeze sooner.
+    const frail = k.heavy(e) || e.tags.has('elite') ? 1 : Math.min(1, Math.max(0.35, (e.maxHealth / (e.resist?.cold || 1) / k.dmg(1)) / 60));
+    const need = this.threshold * (k.heavy(e) ? 3 : e.tags.has('elite') ? 1.5 : frail);
     if (c.stacks >= need && k.now >= c.immune) { this.freeze(e); return; }
     c.stacks = Math.min(c.stacks, need);
     k.status(e, 'chill', 4, Math.min(0.6, 0.2 + (0.4 * c.stacks) / need));

@@ -691,3 +691,5 @@ export interface BuildingAccess { get?(id: number): BuildingInfo | null | undefi
 export interface CitySystem { collide?(pos: Vec3, radius: number): boolean; cheer?(p: Vec3, r: number): void }
 // Entities tagged 'immovable' are never grabbed by the base kit.
 // debris amount is roughly a chunk count; world:destroyed size is in meters.
+// 'stage:clear' { id, areas: {x, z, r}[] } holds trees and street furniture out of a staged area; an empty list releases it.
+// 'stage:quiet' { point, radius } keeps traffic and pedestrians away; {} ends it.

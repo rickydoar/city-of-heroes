@@ -92,6 +92,7 @@ export class OriginSequence {
   private cast(depth: number) {
     const s = this.site, n = Math.round(16 * clamp(this.fx.q, 0.5, 1.2));
     safe(() => this.ctx.city.clear?.(s.toWorld(0, -10), 45), undefined);
+    this.ctx.events.emitAny('stage:quiet', { point: s.toWorld(0, -10), radius: 70 });
     for (let i = 0; i < n; i++) {
       const x = (i % 2 ? 1 : -1) * rand(5, 20), z = -rand(8.6, Math.max(10, depth - 1.5));
       const at = s.toWorld(x, z);
@@ -565,6 +566,7 @@ export class OriginSequence {
   abort() { if (!this.finished) this.finish(true, true); }
 
   private finish(skipped: boolean, aborted = false) {
+    this.ctx.events.emitAny('stage:quiet', {});
     this.unhook();
     this.finished = true;
     const { ctx, ui, site } = this, pl = ctx.player;

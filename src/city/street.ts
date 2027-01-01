@@ -91,7 +91,21 @@ export class Street {
     }
   }
 
+  private clearings = new Map<string, { x: number; z: number; r: number }[]>();
+  private inClearing(x: number, z: number) {
+    for (const list of this.clearings.values()) for (const a of list) if ((a.x - x) ** 2 + (a.z - z) ** 2 < a.r * a.r) return true;
+    return false;
+  }
+  /** Hold street furniture back inside a staged area until it is released with an empty list. */
+  setClearing(id: string, areas: { x: number; z: number; r: number }[]) {
+    if (areas.length) this.clearings.set(id, areas); else this.clearings.delete(id);
+    for (const c of this.chunks.values()) for (const it of c.items) {
+      if (it.thing && this.inClearing(it.x, it.z)) { const t = it.thing; t.onDetach?.(t); t.onDetach = null; this.props.destroy(t); it.lost = -1e6; }
+    }
+  }
+
   private spawnItem(it: Item) {
+    if (this.clearings.size && this.inClearing(it.x, it.z)) { it.lost = -1e6; return; }
     if (it.parked) { if (this.parked >= this.B.parked) { it.lost = U.uTime.value - 100; return; } this.parked++; }
     const t = this.props.create(it.model);
     if (it.scale !== 1) { t.setScale(it.scale); t.mass = t.model.mass; t.calcInertia(); }

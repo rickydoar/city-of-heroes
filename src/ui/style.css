@@ -532,11 +532,11 @@ position:fixed;inset:0;overflow:hidden;color:var(--fg);font-family:'GT Sans','Ba
 .edges path.far:not(.on):not(.trace){stroke-opacity:.7}
 
 /* credits */
-.credits{display:flex;gap:3em;padding:2em 3em 0}
-.credits nav{width:16em;flex:none;display:flex;flex-direction:column;overflow:auto;padding-bottom:2em;scrollbar-width:thin}
-.gt .credits nav button{padding:.5em 1em;font:500 1.15em var(--disp);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);border-left:2px solid transparent}
-.gt .credits nav button:hover{color:var(--fg)}
-.gt .credits nav button.on{color:#fff;border-left-color:#fff;background:linear-gradient(90deg,rgba(255,255,255,.07),transparent)}
+.credits{color-scheme:dark;scrollbar-color:rgba(255,255,255,.2) transparent;display:flex;gap:3em;padding:2em 3em 0}
+.credits .c-nav{width:16em;flex:none;display:flex;flex-direction:column;overflow:auto;padding-bottom:2em;scrollbar-width:thin}
+.gt .credits .c-nav button{padding:.5em 1em;font:500 1.15em var(--disp);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);border-left:2px solid transparent}
+.gt .credits .c-nav button:hover{color:var(--fg)}
+.gt .credits .c-nav button.on{color:#fff;border-left-color:#fff;background:linear-gradient(90deg,rgba(255,255,255,.07),transparent)}
 .credits article{flex:1;max-width:62em;overflow:auto;padding:0 2em 4em 0;color:var(--mut);line-height:1.55;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;scrollbar-width:thin}
 .credits h2{font:400 2.6em/1.1 var(--disp);letter-spacing:.06em;text-transform:uppercase;color:var(--fg);margin-bottom:.6em}
 .gt .credits h4{color:var(--acc);margin:2.4em 0 1em}
@@ -550,3 +550,5 @@ position:fixed;inset:0;overflow:hidden;color:var(--fg);font-family:'GT Sans','Ba
 .credits th{color:var(--fg);font-weight:600}
 .credits summary{cursor:pointer;color:var(--fg)}
 .credits pre{white-space:pre-wrap;font-size:.8em;margin:.8em 0 0;padding:1em;background:rgba(255,255,255,.04)}
+.gt[data-phase=intro] .skip{bottom:9em}
+.gt[data-phase=intro] .loc{display:none}

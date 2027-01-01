@@ -62,7 +62,7 @@ function render(md: string): string {
       out.push(`<table><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table>`);
     } else if ((m = l.match(/^\s*(?:[-*+]|\d+\.)\s+(.*)/))) {
       if (para.length) flush();
-      list.push(m[1]);
+      list.push(m[1].replace(/^`public\/[^`]+`:\s*/, ''));
     } else if (!l.trim() || /^-{3,}\s*$/.test(l)) flush();
     else if (list.length) list[list.length - 1] += ' ' + l.trim();
     else para.push(l.trim());
@@ -108,7 +108,7 @@ export class Credits implements Screen {
   show() {
     if (!this.sections) {
       this.sections = collect(this.ui);
-      this.el.innerHTML = `<nav>${this.sections.map((s) => `<button data-c="${esc(s.id)}">${esc(s.title)}</button>`).join('')}</nav><article></article>`;
+      this.el.innerHTML = `<div class="c-nav">${this.sections.map((s) => `<button data-c="${esc(s.id)}">${esc(s.title)}</button>`).join('')}</div><article></article>`;
       if (this.sections[0]) this.select(this.sections[0].id);
     }
   }

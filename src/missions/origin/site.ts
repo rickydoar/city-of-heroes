@@ -225,6 +225,10 @@ export class OriginSite {
     fx.root.add(this.scorch);
     this.light = fx.light(this.coreWorld, GAMMA, 1, 60, Infinity);
     this.setCharge(0.1);
+    // Keep trees and street furniture off the set and the walking lane.
+    const areas: { x: number; z: number; r: number }[] = [];
+    for (let x = -48; x <= 48; x += 8) for (const z of [-4, -12, -20]) { const p = this.toWorld(x, z, 0); areas.push({ x: p.x, z: p.z, r: 9 }); }
+    ctx.events.emitAny('stage:clear', { id: 'missions.origin', areas });
   }
 
   /** Site-local (x along shore, z seaward) to world, on the ground. */
@@ -499,6 +503,8 @@ export class OriginSite {
   }
 
   dispose() {
+    this.ctx.events.emitAny('stage:clear', { id: 'missions.origin', areas: [] });
+    this.ctx.events.emitAny('stage:quiet', {});
     this.light?.release(); this.fireLight?.release();
     this.core.dispose(); this.column.dispose(); this.blast.dispose();
     this.scorch.removeFromParent();
