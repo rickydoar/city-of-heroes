@@ -74,6 +74,8 @@ export class PlayerController extends BaseEntity implements Player {
   private baseScale = 1;
   private wallNormal = new THREE.Vector3();
   touchingWall = false;
+  /** Extra push-out for the player only, such as tree trunks. */
+  extraCollide: ((pos: THREE.Vector3, radius: number) => boolean) | null = null;
 
   constructor(private ctx: GameContext, avatar: HeroAvatar, private rig: Rig) {
     super({ team: 'player', name: 'Hero', kind: 'player', object: new THREE.Group(), radius: 0.38, height: 1.8, mass: 80, health: 100, tags: ['player'] });
@@ -310,7 +312,8 @@ export class PlayerController extends BaseEntity implements Player {
       // Probe slightly above the feet so curbs and stairs don't read as walls.
       _c.set(p.x, p.y + stepUp, p.z);
       _n.set(0, 0, 0);
-      if (world.collide(_c, this.radius, Math.max(0.2, this.height - stepUp), _n)) {
+      const trunk = this.extraCollide?.(_c, this.radius) ?? false;
+      if (world.collide(_c, this.radius, Math.max(0.2, this.height - stepUp), _n) || trunk) {
         if (_n.lengthSq() < 1e-6) _n.set(_c.x - p.x, 0, _c.z - p.z).normalize();
         p.x = _c.x; p.z = _c.z;
         if (_n.y < -0.5) { p.y = _c.y - stepUp; if (v.y > 0) v.y = 0; }

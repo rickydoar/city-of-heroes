@@ -671,3 +671,8 @@ export interface WorldSystem { buildings?: BuildingAccess }
    Owns building damage, collapse, rubble and ground craters. Emits 'building:damaged' {id, collapsed} and 'building:restored' {id} via emitAny.
    src/detail/index.ts  export async function createDetail(ctx: GameContext): Promise<GameModule>
    Additive streamed facade and rooftop geometry. Both load after the city module. */
+
+// ---------- Integrator additions ----------
+// Canopies near a point, supplied by the engine when the nature module is loaded.
+export interface WorldSystem { treesNear?(p: Vec3, r: number): { x: number; z: number; r: number }[] }
+// src/powers/<pack>/index.ts may also export updateFx(ctx, dt), called every frame after the power system.

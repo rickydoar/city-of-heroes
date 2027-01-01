@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { powerScale, type AbilityDef, type BaseKit, type BaseKitModifier, type BaseKitStats, type BaseMove, type BaseMoveEvent, type DamageInfo, type DamageType, type Entity, type GameContext, type HeroAnim, type Prop, type Vec3 } from '@/contracts';
+import { powerScale, type AbilityDef, type BaseKit, type BaseKitModifier, type BaseKitStats, type BaseMove, type BaseMoveEvent, type DamageInfo, type DamageType, type Entity, type GameContext, type HeroAnim, type Player, type Prop, type Vec3 } from '@/contracts';
 import type { Sparks } from '@/core/sparks';
 import { clamp, damp, reportError, yawOf } from '@/core/util';
 import type { Drive, MoveHooks, PlayerController } from './player';
@@ -435,7 +435,7 @@ export class Kit implements BaseKit, MoveHooks {
   private throwHeld(): boolean {
     const p = this.p, s = this.stats;
     const o = this.holding!;
-    const aim = p.aimPoint(120);
+    const aim: ReturnType<Player["aimPoint"]> = p.aimPoint(120);
     if (!aim.entity) {
       // Throws get wider assist, since the default camera pitch often passes over nearby enemies.
       const flat = p.aimRay().dir.setY(0).normalize();

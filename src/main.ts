@@ -5,6 +5,7 @@ import { Input } from '@/core/input';
 import { Registry } from '@/core/entities';
 import { Combat } from '@/core/combat';
 import { Destruction } from '@/core/destruction';
+import { DILATED, TimeDilation } from '@/core/dilation';
 import { Sparks } from '@/core/sparks';
 import { mergeBosses, mergeCollision, mergeLandmarks, mergePacks } from '@/core/compose';
 import { errorCounts, makeRng, reportError, smoothstep } from '@/core/util';
@@ -80,9 +81,13 @@ async function start() {
   const always: [string, GameModule][] = [];
   const track = (list: [string, GameModule][], name: string, m: unknown) => { if (m && typeof (m as GameModule).update === 'function') list.push([name, m as GameModule]); };
 
+  const packClocks: [string, GameModule][] = [];
   // Packs download while the world builds.
   const packsP = Promise.all(Object.keys(packLoaders).sort().filter((k) => !skip.has('powers') && !skip.has('all')).map(async (k) => {
-    try { const m = await packLoaders[k](); loaded[k] = 'module'; return (m.pack ?? m.default) as PowerPack; }
+    try {
+      const m = await packLoaders[k](); loaded[k] = 'module';
+      if (typeof m.updateFx === 'function') packClocks.push([k, { update: (dt) => m.updateFx(ctx, dt) }]);
+      return (m.pack ?? m.default) as PowerPack; }
     catch (err) { console.error(`[boot] ${k} failed`, err); loaded[k] = 'failed'; return null; }
   }));
 
@@ -103,8 +108,15 @@ async function start() {
   const citylight = await load<GameModule>('citylight', 'createCityLight', [ctx]);
   track(sim, 'citylight', citylight);
   progress(0.65, 'Growing parks');
-  const nature = await load<GameModule>('nature', 'createNature', [ctx]);
+  const nature = await load<any>('nature', 'createNature', [ctx]);
   track(sim, 'nature', nature);
+  const grove = nature?.debug;
+  if (grove?.field?.query && grove.models) {
+    // Trees are absent from world.raycast, so expose them for camera placement.
+    (ctx.world as any).treesNear = (p: THREE.Vector3, r: number) => grove.field.query(p, r)
+      .filter((t: any) => !t.state && !t.shrub)
+      .map((t: any) => { const m = grove.models[t.model]; return { x: t.x, z: t.z, r: Math.max(m.crownR.x, m.crownR.z) * t.sx }; });
+  }
   sparks.floor = (x, z, y) => ctx.world.floorHeight(x, z, y);
 
   progress(0.7, 'Waking the city');
@@ -120,6 +132,7 @@ async function start() {
   const avatar = (await load('hero', 'createHero', [ctx], createStubHero))!;
   const player = new PlayerController(ctx, avatar, rig);
   ctx.player = player;
+  if (typeof nature?.collide === 'function') player.extraCollide = (p, r) => nature.collide(p, r);
   render.tracked = player;
   const sp = ctx.world.startPoint.clone();
   const fy = ctx.world.floorHeight(sp.x, sp.z, sp.y + 2);
@@ -135,6 +148,7 @@ async function start() {
   const packs = mergePacks((await packsP).filter((p): p is PowerPack => !!p));
   ctx.powers = (await load('game', 'createPowerSystem', [ctx, packs], () => createStubPowers(ctx, packs)))!;
   track(sim, 'powers', ctx.powers);
+  sim.push(...packClocks);
   // The power system fires base.melee and base.throw from the ability bar, including hold-to-repeat.
   kit.holdRepeat = loaded.createPowerSystem !== 'module';
 
@@ -174,6 +188,8 @@ async function start() {
     // The game module normally owns player stats; cover for it if it doesn't.
     queueMicrotask(() => { if (player.level !== level) player.setLevel(level); });
   });
+  events.onAny('preview:start', () => { destruction.muted = true; });
+  events.onAny('preview:end', () => { destruction.muted = false; });
   events.onAny('player:respawn', (e) => player.respawn(e?.point));
   events.onAny('settings:quality', (e) => {
     const q = e?.quality ?? e;
@@ -190,9 +206,10 @@ async function start() {
   events.onAny('render:daySpeed', (e) => { render.daySpeed = Number(e?.speed ?? e) || 0; });
   addEventListener('keydown', (e) => { if (e.code === 'KeyU' && input.enabled && !e.repeat) player.unstuck = true; });
 
-  const run = (list: [string, GameModule][], dt: number) => {
+  const dilation = new TimeDilation(events);
+  const run = (list: [string, GameModule][], dt: number, slow = 1) => {
     for (const [name, m] of list) {
-      try { m.update!(dt); } catch (err) { reportError(name, err); }
+      try { m.update!(slow < 1 && DILATED.has(name) ? dt * slow : dt); } catch (err) { reportError(name, err); }
     }
   };
   const guard = (name: string, fn: () => void) => { try { fn(); } catch (err) { reportError(name, err); } };
@@ -210,12 +227,13 @@ async function start() {
     if (!paused) {
       guard('kit', () => kit.update(dt));
       guard('player', () => player.update(dt));
-      run(sim, dt);
+      const slow = dilation.step(dt, player.position);
+      run(sim, dt, slow);
       guard('combat', () => combat.update(dt));
       render.fx.autoSpeed = smoothstep(22, 80, player.velocity.length()) * 0.8;
       render.update(dt);
       sparks.setLighting(render.uniforms.sunDir.value, render.uniforms.sunColor.value, render.uniforms.fogColor.value);
-      sparks.update(dt);
+      sparks.update(dt * slow);
     }
     run(always, paused ? realDt : dt);
     if (!paused) guard('camera', () => rig.update(dt, realDt));
@@ -223,17 +241,19 @@ async function start() {
     render.underwater = camera.position.y < ctx.world.seaLevel - 0.05 && ctx.world.isWater(camera.position.x, camera.position.z);
   };
 
+  let undrawn = 0;
   const handle = {
-    ctx, render, player, kit, rig, input, loaded, gpu, landmarks, citylight, nature, destruction: wreck, detail,
+    ctx, render, player, kit, rig, input, loaded, gpu, landmarks, citylight, nature, destruction: wreck, detail, dilation,
     manual: params.has('manual'),
     fps: 0,
     errors: errorCounts,
     /** Advance the simulation without waiting for rAF (testing and capture). */
     step(n = 1, dt = 1 / 60, draw = true) {
       for (let i = 0; i < n; i++) step(dt);
-      if (draw) render.render(dt * n, dt);
+      undrawn += dt * n;
+      if (draw) handle.draw(dt);
     },
-    draw() { render.render(0, 1 / 60); },
+    draw(dt = 1 / 60) { render.render(undrawn, dt); undrawn = 0; },
   };
   (window as any).__game = handle;
 

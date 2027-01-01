@@ -5,6 +5,8 @@ export class Destruction implements DestructionSystem {
   private handlers: DestructionHandler[] = [];
   private provider: DestructionSystem['debris'];
   private depth = 0;
+  /** While true (power previews), impacts leave the world untouched. */
+  muted = false;
 
   constructor(private events: EventBus, fallback: DestructionSystem['debris']) {
     this.provider = fallback;
@@ -14,7 +16,7 @@ export class Destruction implements DestructionSystem {
     return () => { this.handlers = this.handlers.filter((x) => x !== h); };
   }
   impact(i: ImpactInfo) {
-    if (!i || !(i.power > 0) || this.depth > 3) return;
+    if (this.muted || !i || !(i.power > 0) || this.depth > 3) return;
     this.depth++;
     try {
       for (const h of this.handlers) {
