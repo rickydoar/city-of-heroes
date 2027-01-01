@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { assetUrl, sharedUniforms } from './material';
 import type { FxKind } from './roster';
 
@@ -10,7 +12,7 @@ export const STYLES: Record<FxKind, Style> = {
   spore: { col: [0.75, 0.6, 0.35], glow: 0.4, size: 0.35, smoke: [0.55, 0.47, 0.33] },
   quill: { col: [0.8, 0.75, 0.65], glow: 0.2, size: 0.12, smoke: [0.4, 0.38, 0.35] },
   shard: { col: [0.55, 0.75, 1.0], glow: 1.6, size: 0.25, smoke: [0.6, 0.7, 0.8] },
-  rock: { col: [0.3, 0.28, 0.26], glow: 0, size: 0.9, smoke: [0.42, 0.39, 0.35] },
+  rock: { col: [0.2, 0.19, 0.18], glow: 0, size: 0.5, smoke: [0.42, 0.39, 0.35] },
   ember: { col: [1.0, 0.4, 0.08], glow: 4, size: 0.45, smoke: [0.12, 0.1, 0.09], add: true },
   web: { col: [0.7, 0.7, 0.66], glow: 0.1, size: 0.22, smoke: [0.45, 0.45, 0.43] },
   dust: { col: [0.45, 0.41, 0.36], glow: 0, size: 0.5, smoke: [0.45, 0.41, 0.36] },
@@ -70,6 +72,7 @@ class Particles {
     const add = sh.mode === 0 || sh.mode === 2;
     const m = new THREE.ShaderMaterial({ vertexShader: PVERT, fragmentShader: PFRAG, transparent: true, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: { uMap: { value: sh.tex ? fxTex(sh.tex) : null }, uMode: { value: sh.mode }, uLight: light, uGrid: { value: grid }, uGain: { value: sh.gain ?? 1 }, uPivot: { value: sh.pivot ? (sh.pivot - 0.5) * 2 : 0 } } });
+    keepAlpha(m);
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = add ? 6 : 5; this.mesh.visible = false;
   }
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, s0: number, s1: number, r: number, g: number, b: number, a: number, drag = 1, grav = 0, stretch = 0) {
@@ -100,6 +103,14 @@ class Particles {
     if (this.n) for (const a of this.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
   }
   clear() { this.n = 0; }
+}
+
+/** Leaves the target's alpha untouched; the engine stores material data there. */
+function keepAlpha<T extends THREE.Material>(m: T): T {
+  const add = m.blending === THREE.AdditiveBlending;
+  m.blending = THREE.CustomBlending; m.blendSrc = THREE.SrcAlphaFactor; m.blendDst = add ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor;
+  return m;
 }
 
 const texCache = new Map<string, THREE.Texture>();
@@ -144,7 +155,7 @@ void main() {
 
 export interface Decal { mesh: THREE.Mesh; u: Record<string, THREE.IUniform>; release(): void }
 
-const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 0, 1), _c = new THREE.Color();
+const _e = new THREE.Euler(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 0, 1), _c = new THREE.Color();
 const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
 
 export class MonsterFx {
@@ -163,6 +174,7 @@ export class MonsterFx {
   private pool: Decal[] = [];
   private marks: { m: THREE.Mesh; t: number }[] = []; private markI = 0;
   private blobs: THREE.InstancedMesh; private spikes: THREE.InstancedMesh; private nb = 0; private ns = 0;
+  private rocks?: THREE.InstancedMesh; private nr = 0; private rockXf = new THREE.Matrix4();
   private tethers: { line: THREE.Mesh; a: THREE.Vector3; b: THREE.Vector3; life: number; max: number }[] = [];
   private tetherGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
 
@@ -178,13 +190,24 @@ export class MonsterFx {
     this.fire = P({ tex: 'fire', grid: 8, mode: 2, play: 24, pivot: 0.93, gain: 2.5, max: 120 });
     this.ball = P({ tex: 'fireball', grid: 8, mode: 2, play: 24, gain: 2.2, max: 300 });
     this.all = [this.smoke, this.glow, this.drops, this.dust, this.ring, this.boom, this.fire, this.ball];
-    const blob = new THREE.IcosahedronGeometry(1, 2); const p = blob.attributes.position;
-    for (let i = 0; i < p.count; i++) { _v.fromBufferAttribute(p, i); const k = 1 + 0.18 * Math.sin(_v.x * 5 + _v.y * 3) * Math.sin(_v.z * 4 + _v.x * 2); p.setXYZ(i, _v.x * k, _v.y * k, _v.z * k); }
+    const blob = new THREE.SphereGeometry(1, 20, 14); const p = blob.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      _v.fromBufferAttribute(p, i);
+      const k = 1 + 0.16 * Math.sin(_v.x * 3.1 + _v.y * 2.3) * Math.sin(_v.z * 2.7 + _v.x * 1.3) + 0.07 * Math.sin(_v.y * 7.3 + _v.z * 5.1) * Math.sin(_v.x * 6.7 - _v.z * 3.3);
+      p.setXYZ(i, _v.x * k, _v.y * k * 0.85, _v.z * k);
+    }
     blob.computeVertexNormals();
     const spike = new THREE.OctahedronGeometry(1, 0).scale(0.35, 0.35, 4);
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.1 });
-    this.blobs = new THREE.InstancedMesh(blob, mat, 128); this.spikes = new THREE.InstancedMesh(spike, mat, 128);
+    this.blobs = new THREE.InstancedMesh(blob, new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), 128);
+    this.spikes = new THREE.InstancedMesh(spike, new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.1 }), 128);
     for (const m of [this.blobs, this.spikes]) { m.frustumCulled = false; m.count = 0; m.setColorAt(0, _c.set(1, 1, 1)); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(m); }
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(assetUrl('fx/rock.glb')).then((g) => {
+      const src = g.scene.getObjectByProperty('isMesh', true) as THREE.Mesh | undefined; if (!src) return;
+      src.geometry.computeBoundingSphere(); const bs = src.geometry.boundingSphere!, k = 1.25 / bs.radius;
+      this.rockXf.makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-bs.center.x, -bs.center.y, -bs.center.z));
+      const r = (this.rocks = new THREE.InstancedMesh(src.geometry, src.material, 32));
+      r.frustumCulled = false; r.count = 0; r.castShadow = true; r.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(r);
+    }).catch((e) => console.warn('[monsters]', e));
   }
 
   private count(n: number) { return Math.max(1, Math.round(n * this.density)); }
@@ -193,6 +216,12 @@ export class MonsterFx {
   body(kind: FxKind, p: THREE.Vector3, v: THREE.Vector3, scale = 1) {
     const st = STYLES[kind]; const sp = kind === 'quill' || kind === 'shard';
     if (kind === 'ember') { this.ball.emit(p.x, p.y, p.z, v.x, v.y, v.z, 0.08, st.size * scale * 2.4, st.size * scale * 2, 1, 0.8, 0.6, 1, 0); return; }
+    if (kind === 'rock' && this.rocks) {
+      if (this.nr >= 32) return;
+      const t = sharedUniforms.uTime.value * 5 + v.x;
+      _q.setFromEuler(_e.set(t, t * 0.7, 0)); _s.setScalar(st.size * scale);
+      this.rocks.setMatrixAt(this.nr++, _m.compose(p, _q, _s).multiply(this.rockXf)); return;
+    }
     const m = sp ? this.spikes : this.blobs; const i = sp ? this.ns : this.nb; if (i >= 128) return;
     if (sp) this.ns++; else this.nb++;
     _q.setFromUnitVectors(_up, _v.copy(v).normalize());
@@ -205,20 +234,21 @@ export class MonsterFx {
     const s = st.size * scale;
     if (kind === 'ember') this.ball.emit(p.x, p.y, p.z, rnd(0.5), rnd(0.5) + 0.5, rnd(0.5), 0.35, s * 1.6, s * 0.5, 1, 0.7, 0.5, 0.8);
     else if (st.glow > 0.5) this.glow.emit(p.x, p.y, p.z, rnd(0.5), rnd(0.5), rnd(0.5), 0.3, s * 1.6, s * 0.4, st.col[0] * st.glow, st.col[1] * st.glow, st.col[2] * st.glow, 0.7);
-    if (kind !== 'quill' && kind !== 'shard') this.smoke.emit(p.x, p.y, p.z, rnd(0.6), rnd(0.6) + 0.4, rnd(0.6), 0.8, s * 1.2, s * 3.2, st.smoke[0], st.smoke[1], st.smoke[2], 0.3, 1.5, -0.5);
+    if (kind !== 'quill' && kind !== 'shard') this.smoke.emit(p.x, p.y, p.z, rnd(0.6), rnd(0.6) + 0.4, rnd(0.6), 0.8, s * 1.2, s * 3.2, st.smoke[0], st.smoke[1], st.smoke[2], kind === 'rock' ? 0.15 : 0.3, 1.5, -0.5);
   }
   /** Lingering ground mark. */
   mark(kind: 'crack' | 'scorch', p: THREE.Vector3, r: number) {
     let e = this.marks[this.markI];
-    if (!e) { const m = new THREE.Mesh(this.plane, new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.renderOrder = 1; m.receiveShadow = true; e = this.marks[this.markI] = { m, t: 0 }; this.root.add(m); }
+    if (!e) { const m = new THREE.Mesh(this.plane, keepAlpha(new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))); m.renderOrder = 1; m.receiveShadow = true; e = this.marks[this.markI] = { m, t: 0 }; this.root.add(m); }
     this.markI = (this.markI + 1) % 16;
     const mat = e.m.material as THREE.MeshStandardMaterial; const t = fxTex(kind); if (mat.map !== t) { if (!mat.map) mat.needsUpdate = true; mat.map = t; }
     e.m.position.set(p.x, p.y + 0.05, p.z); e.m.scale.set(r, 1, r); e.m.rotation.y = Math.random() * 6.28; e.m.visible = true; e.t = 14;
   }
   impact(p: THREE.Vector3, r: number) {
-    this.ring.emit(p.x, p.y, p.z, 0, 0, 0, 1.6, r * 1.1, r * 1.35, 0.8, 0.78, 0.75, 0.55, 0);
-    const k = Math.min(r, 6);
-    this.dust.emit(p.x, p.y, p.z, 0, 0, 0, 1.8, k * 0.6, k * 0.75, 0.8, 0.78, 0.75, 0.4, 0);
+    const w = Math.min(r, 8);
+    this.ring.emit(p.x, p.y, p.z, 0, 0, 0, 1.5, w * 0.8, w, 0.6, 0.58, 0.55, 0.3, 0);
+    const k = Math.min(r, 5);
+    this.dust.emit(p.x, p.y, p.z, 0, 0, 0, 1.6, k * 0.55, k * 0.7, 0.6, 0.58, 0.55, 0.25, 0);
     if (r > 3) this.mark('crack', p, r * 0.8);
   }
   burst(kind: FxKind, p: THREE.Vector3, r: number, n = 10, ground = true) {
@@ -275,7 +305,7 @@ export class MonsterFx {
     let d = this.pool.find((x) => x.mesh.userData.frag === frag);
     if (d) this.pool.splice(this.pool.indexOf(d), 1);
     else {
-      const mesh = new THREE.Mesh(this.plane, new THREE.ShaderMaterial({ vertexShader: DVERT, fragmentShader: frag, uniforms: u, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+      const mesh = new THREE.Mesh(this.plane, keepAlpha(new THREE.ShaderMaterial({ vertexShader: DVERT, fragmentShader: frag, uniforms: u, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })));
       mesh.userData.frag = frag; mesh.renderOrder = 2;
       const dd: Decal = { mesh, u, release: () => { if (mesh.parent) { mesh.removeFromParent(); this.pool.push(dd); } } }; d = dd;
     }
@@ -296,7 +326,7 @@ export class MonsterFx {
   }
   tether(kind: FxKind, a: THREE.Vector3, b: THREE.Vector3, life = 0.5, w = 0.08) {
     const st = STYLES[kind];
-    const line = new THREE.Mesh(this.tetherGeo, new THREE.MeshStandardMaterial({ color: new THREE.Color(...st.col), roughness: 0.3, transparent: true }));
+    const line = new THREE.Mesh(this.tetherGeo, keepAlpha(new THREE.MeshStandardMaterial({ color: new THREE.Color(...st.col), roughness: 0.3, transparent: true })));
     line.userData.w = w; this.root.add(line); this.tethers.push({ line, a: a.clone(), b: b.clone(), life, max: life });
   }
 
@@ -305,7 +335,8 @@ export class MonsterFx {
     for (const e of this.marks) if (e.m.visible) { e.t -= dt; (e.m.material as THREE.MeshStandardMaterial).opacity = Math.min(1, e.t / 3); if (e.t <= 0) e.m.visible = false; }
     this.blobs.count = this.nb; this.spikes.count = this.ns;
     for (const m of [this.blobs, this.spikes]) if (m.count) { m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; }
-    this.nb = this.ns = 0;
+    if (this.rocks) { this.rocks.count = this.nr; if (this.nr) this.rocks.instanceMatrix.needsUpdate = true; }
+    this.nb = this.ns = this.nr = 0;
     for (let i = this.tethers.length - 1; i >= 0; i--) {
       const t = this.tethers[i]; t.life -= dt; const mat = t.line.material as THREE.MeshStandardMaterial;
       if (t.life <= 0) { t.line.removeFromParent(); mat.dispose(); this.tethers.splice(i, 1); continue; }
@@ -313,6 +344,6 @@ export class MonsterFx {
       t.line.position.copy(t.a); t.line.lookAt(t.b); t.line.scale.set(w, w, t.a.distanceTo(t.b)); mat.opacity = Math.min(1, (t.life / t.max) * 2);
     }
   }
-  clear() { for (const p of this.all) { p.clear(); p.update(0); } this.blobs.count = this.spikes.count = 0; for (const e of this.marks) e.m.visible = false; }
+  clear() { for (const p of this.all) { p.clear(); p.update(0); } this.blobs.count = this.spikes.count = 0; if (this.rocks) this.rocks.count = 0; for (const e of this.marks) e.m.visible = false; }
   dispose() { this.root.removeFromParent(); }
 }

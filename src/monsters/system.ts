@@ -601,7 +601,7 @@ export class Monsters implements MonsterSystem, GameModule {
     const done = () => { r.hitSet.add(m); r.decal?.release(); r.decal = undefined; r.total = Math.min(r.total, r.t + (a.recover ?? 0.5)); };
     switch (a.kind) {
       case 'leap': {
-        const h = 2 + r.from.distanceTo(r.aim) * 0.22;
+        const h = 1 + m.height * 0.4 + r.from.distanceTo(r.aim) * 0.14;
         _a.lerpVectors(r.from, r.aim, f); _a.y += Math.sin(f * Math.PI) * h;
         m.velocity.subVectors(_a, m.position).divideScalar(dt); m.position.copy(_a);
         if (f >= 1) {

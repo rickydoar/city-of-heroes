@@ -31,6 +31,7 @@ AI-assisted sculpts by [Grab3D](https://grab3d.com/), released under CC0 1.0. Th
 ## Textures (CC0 1.0)
 
 - [Poly Haven](https://polyhaven.com/): `brown_leather`, `curly_teddy_natural`, `rock_face_03`, `eucalyptus_bark`, `leather_white`, `coral_ground_02`. The dev harness also uses the `wide_street_01` HDRI and `road_damaged`.
+- [Poly Haven `stone_01`](https://polyhaven.com/a/stone_01): scanned rock thrown by large monsters (`public/monsters/fx/rock.glb`).
 - [ambientCG](https://ambientcg.com/): `Leather008`, `Onyx006`.
 
 ## Effects (CC0 1.0)

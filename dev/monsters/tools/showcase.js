@@ -42,18 +42,19 @@
     // ---- action reel ----
     reel() {
       const shots = []; let t = 0, cur = -1;
-      const fight = (list, lvl) => { clear(); S.passive = false; S.rand = rng; hide(false); P.teleport(at(0, 0)); P.invulnerable = false; return list.map(([k, r, f, o]) => { const m = spawn(k, r, f, { level: lvl, alert: true, ...o }); face(m, P.position); return m; }); };
+      P.avatar.flash = () => {}; const imp = P.applyImpulse.bind(P); P.applyImpulse = (v) => imp(v.clone().multiplyScalar(0.35));
+      const fight = (list, lvl) => { P.maxHealth = 1e7; P.health = 1e7; clear(); S.passive = false; S.rand = rng; hide(false); P.teleport(at(0, 0)); P.invulnerable = false; return list.map(([k, r, f, o]) => { const m = spawn(k, r, f, { level: lvl, alert: true, ...o }); face(m, P.position); return m; }); };
       const force = (m, id) => { const a = m.attacks.find((a) => a.id === id); if (a && m.alive) { S.interrupt(m); S.begin(m, a, P); } };
       const kill = (m, type, kb) => c.combat.damage(m, { amount: m.maxHealth * 3, type, source: P, knockback: kb });
       const once = (s, k, fn) => { if (!s[k]) { s[k] = 1; fn(); } };
       const kb = (r, f, y) => at(r, f).sub(at(0, 0)).setY(y);
-      shots.push({ d: 3, init(s) { s.m = fight([['hound', -5, 11], ['hound', 4, 12], ['stalker', -1, 8], ['stalker', 3, 10], ['tarantula', -8, 8]], 5); },
-        run(s, u) { look(-5 + u * 3, 1.3, -4.5, -0.5, 1.0, 3.5, 50); if (u > 0.1) once(s, 'l', () => force(s.m[0], 'leap')); if (u > 0.6) once(s, 'a', () => kill(s.m[2], 'physical', kb(0, 10, 7))); if (u > 0.7) once(s, 'b', () => kill(s.m[1], 'fire')); } });
-      shots.push({ d: 3, init(s) { s.m = fight([['werewolf', 3, 13], ['croc', -9, 9], ['beetle', 8, 12]], 20); },
-        run(s, u) { look(6 - u * 3, 1.8, -4.5, 0, 1.6, 4, 52); if (u > 0.05) once(s, 'a', () => force(s.m[0], 'leap')); if (u > 0.25) once(s, 'b', () => force(s.m[1], 'charge')); if (u > 0.1) once(s, 'c', () => force(s.m[2], 'charge')); } });
+      shots.push({ d: 3, init(s) { s.m = fight([['hound', -4, 9], ['hound', 3, 10], ['stalker', -1, 6], ['stalker', 2, 8], ['tarantula', -6, 9]], 5); },
+        run(s, u) { look(-5.5 + u * 2.5, 1.7, -6.5, 0, 1.0, 2.5, 50); if (u > 0.1) once(s, 'l', () => force(s.m[0], 'leap')); if (u > 0.6) once(s, 'a', () => kill(s.m[2], 'physical', kb(0, 10, 7))); if (u > 0.7) once(s, 'b', () => kill(s.m[1], 'fire')); } });
+      shots.push({ d: 3, init(s) { s.m = fight([['werewolf', 0, 12], ['croc', -9, 8], ['beetle', 4, 15]], 20); },
+        run(s, u) { look(8 - u * 3, 2.4, -8, -0.5, 1.5, 3.5, 52); if (u > 0.05) once(s, 'a', () => force(s.m[0], 'leap')); if (u > 0.25) once(s, 'b', () => force(s.m[1], 'charge')); if (u > 0.1) once(s, 'c', () => force(s.m[2], 'charge')); } });
       shots.push({ d: 3, init(s) { s.m = fight([['brute', 1, 7], ['kraken', -7, 12], ['weaver', 8, 11]], 32); },
         run(s, u) { look(-5 + u * 4, 2.2, -7, 0.5, 2.2, 6, 52); if (u > 0.15) once(s, 'a', () => force(s.m[0], 'slam')); if (u > 0.3) once(s, 'b', () => force(s.m[1], 'grapple')); if (u > 0.2) once(s, 'c', () => force(s.m[2], 'brood')); } });
-      shots.push({ d: 3.2, init(s) { s.m = fight([['trike', -16, 10], ['ursine', 9, 11, { elite: true }], ['pteranodon', 0, 20]], 42); },
+      shots.push({ d: 3.2, init(s) { s.m = fight([['trike', -16, 10], ['ursine', 9, 11, { elite: true }], ['pteranodon', -2, 26]], 42); },
         run(s, u) { look(5 - u * 6, 2.4, -9, -1, 3, 6, 58); if (u > 0.05) once(s, 'a', () => force(s.m[0], 'charge')); if (u > 0.15) once(s, 'b', () => force(s.m[1], 'volley')); if (u > 0.35) once(s, 'c', () => force(s.m[2], 'dive')); } });
       shots.push({ d: 3.6, init(s) { s.m = fight([['rex', -4, 12], ['golem', 8, 12]], 50); },
         run(s, u) { look(-8 + u * 6, 1.6, -7, 1.5, 3.8, 10, 58); if (u > 0.03) once(s, 'a', () => force(s.m[0], 'roar')); if (u > 0.15) once(s, 'b', () => force(s.m[1], 'lob')); if (u > 0.5) once(s, 'c', () => kill(s.m[1], 'energy')); } });
