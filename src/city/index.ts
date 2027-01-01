@@ -212,7 +212,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem &
     for (const t of props.near(p, r, [])) if (t.mode === 'static' && !t.model.vehicle) { t.look.state = -1; if (t.model.light && R.chance(0.3)) fx.sparks(t.position.x, t.groundY + t.model.light[1], t.position.z, 10, 5); }
   });
   any('building:damaged', (e) => {
-    if (!e.collapsed) return;
+    if (!e.collapsed && !e.heavy) return;
     const b = ctx.world.buildings?.near(focus, 400).find((q) => q.id === e.id);
     if (!b?.footprint.length) return;
     const c = new THREE.Vector3(0, b.baseY, 0);

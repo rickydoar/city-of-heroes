@@ -20,24 +20,25 @@ export function slabObj(k: K, r: number, at: Vec3 = k.pos) {
 
 let blockGeos: THREE.BufferGeometry[] | null = null;
 const tile = (g: THREE.BufferGeometry, k: number) => { const c = g.clone(), uv = c.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * k, uv.getY(i) * k); return c; };
-/** A building-sized mass of roadbed: asphalt over layered concrete and sub-base, with rebar sticking out. */
+/** A huge mass of roadbed: asphalt over layered concrete and sub-base, with rebar sticking out. */
 export function blockObj(k: K, r: number) {
-  blockGeos ??= [randomSlab(9, 1, 0.12), randomSlab(9, 0.95, 0.4), randomSlab(21, 0.75, 0.4), randomSlab(33, 0.5, 0.3), chunkGeometry(41, 3)].map((g) => tile(g, 3));
+  blockGeos ??= [randomSlab(9, 1, 0.16), randomSlab(9, 0.96, 0.26), randomSlab(9, 0.8, 0.22), randomSlab(9, 0.6, 0.18), chunkGeometry(41, 3)].map((g) => tile(g, 3));
   const g = new THREE.Group(), vc = { vc: true };
-  const conc = surfaceMat('agg', 0xffffff, vc), grav = surfaceMat('gravel', 0xc8c2ba, vc), dirt = surfaceMat('dirt', 0xc0b8b0, vc);
-  const layers: [THREE.Material[], number][] = [[[surfaceMat('asphalt', 0xffffff, vc), surfaceMat('tar', 0xffffff, vc)], 0.5], [[conc, conc], 0.38], [[grav, grav], 0], [[dirt, dirt], -0.38]];
+  g.name = 'powersA.roadbed';
+  const conc = surfaceMat('agg', 0xc8c4be, vc), grav = surfaceMat('gravel', 0xb0aaa2, vc), dirt = surfaceMat('dirt', 0xb0a8a0, vc);
+  const layers: [THREE.Material[], number][] = [[k.ph.slabMats('asphalt'), 0.42], [[conc, conc], 0.3], [[grav, grav], 0.1], [[dirt, dirt], -0.07]];
   layers.forEach(([m, y], i) => {
-    const s = new THREE.Mesh(blockGeos![i], m); s.scale.setScalar(r * 1.15); s.position.y = y * r; s.rotation.y = i > 1 ? i : 0;
+    const s = new THREE.Mesh(blockGeos![i], m); s.scale.setScalar(r * 1.15); s.position.y = y * r;
     s.castShadow = s.receiveShadow = true; g.add(s);
   });
   for (let i = 0; i < 9; i++) {
-    const c = k.fx.mesh(blockGeos[4], i % 2 ? conc : grav); c.scale.setScalar(r * rand(0.16, 0.26)); c.rotation.set(i, i * 2, 0);
-    c.position.set(Math.cos(i * 0.7) * r * 0.62, -r * rand(0.05, 0.5), Math.sin(i * 0.7) * r * 0.5); g.add(c);
+    const c = k.fx.mesh(blockGeos[4], i % 2 ? conc : grav); c.scale.setScalar(r * rand(0.12, 0.2)); c.rotation.set(i, i * 2, 0);
+    c.position.set(Math.cos(i * 0.7) * r * 0.45, -r * rand(0.05, 0.2), Math.sin(i * 0.7) * r * 0.35); g.add(c);
   }
   const bar = new THREE.CylinderGeometry(0.012, 0.012, 0.5, 5), rust = surfaceMat('rust');
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * 6.283 + rand(0, 0.3), b = new THREE.Mesh(bar, rust);
-    b.scale.setScalar(r); b.position.set(Math.cos(a) * r * 0.85, rand(-0.05, 0.2) * r, Math.sin(a) * r * 0.7);
+    b.scale.setScalar(r); b.position.set(Math.cos(a) * r * 0.7, rand(0.05, 0.25) * r, Math.sin(a) * r * 0.55);
     b.quaternion.setFromUnitVectors(V(0, 1, 0), V(Math.cos(a), rand(-0.5, 0.5), Math.sin(a)).normalize()); g.add(b);
   }
   return g;

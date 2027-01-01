@@ -474,7 +474,7 @@ const grasp = branch('shadow', 'grasp', 2, [
       k.sorted(g, 10).slice(0, 5).forEach((x) => slam(k, x, 4, 18, 'shadow.skySnare', undefined, 12));
     });
   }]],
-  [['rending', 'Rending Line', 'Grasping Shadows sends a line of huge tendrils tearing onward through the street, ripping apart walls and throwing enemies into the air.', (k) => {
+  [['rending', 'Rending Line', 'Grasping Shadows sends a line of huge tendrils tearing onward through the street, breaking through walls and throwing enemies into the air.', (k) => {
     st(k).hooks.grasp.push((c) => {
       k.proc('rending');
       const d = flat(c.clone().sub(k.pos));
@@ -492,7 +492,7 @@ const grasp = branch('shadow', 'grasp', 2, [
       }, { ground: true });
     });
   }]],
-  [['colossus', 'Colossal Grasp', 'Grasping Shadows raises colossal tendrils that lift every enemy and object in a wide area, then crush them together hard enough to bring down buildings.', (k) => {
+  [['colossus', 'Colossal Grasp', 'Grasping Shadows raises colossal tendrils that lift every enemy and object in a wide area, then crush them together hard enough to blast holes in nearby buildings.', (k) => {
     st(k).hooks.grasp.push((c) => {
       if (!k.cd('colossus', 15)) return;
       k.proc('colossus');

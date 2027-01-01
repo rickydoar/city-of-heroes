@@ -13,7 +13,7 @@ Eight San Francisco landmarks: `paintedLadies`, `palaceFineArts`, `oraclePark`, 
 - `raycast` hits carry `object: { landmark, part }`. Roofs, decks, stairs and seating are walkable.
 
 ## Destruction
-A handler is registered with `ctx.destruction.register`. Impacts leave scorch, frost and holes. Each landmark is split into chunks; a chunk at zero health collapses into walkable rubble and takes supported chunks with it. Damage per hit is `90 * (power / 40) ^ 2.4`, so power 40 fells a house and power 90 drops a tower section. Sutro Tower sections topple over. Damage repairs itself after 90 s once the camera is more than 900 m away.
+A handler is registered with `ctx.destruction.register`. Impacts leave scorch, frost and holes, capped in size, and landmarks stay standing. The rest of this paragraph applies only with `BUILDING_COLLAPSE` in `src/destruction/config.ts` (or `?collapse`) on. Each landmark is split into chunks; a chunk at zero health collapses into walkable rubble and takes supported chunks with it. Damage per hit is `90 * (power / 40) ^ 2.4`, so power 40 fells a house and power 90 drops a tower section. Sutro Tower sections topple over. Damage repairs itself after 90 s once the camera is more than 900 m away.
 
 ## Events
 - Emitted: `world:destroyed` (`buildingPart`, then `building` when every chunk is down), `landmark:damaged { id, part, destroyed, point }`, `landmark:destroyed { id, name, point }`, `landmark:repaired { id }`.

@@ -193,7 +193,7 @@ export const ROSTER: Def[] = [
   },
   {
     kind: 'trike', name: 'Siege Hornback', family: 'reptile', tier: 5, min: 38, max: 60, voice: 'large',
-    desc: 'A horned, frilled juggernaut. Nearly impervious head-on and far too heavy to lift. Its charge flattens cars and walls; bait it aside and hit the flank.',
+    desc: 'A horned, frilled juggernaut. Nearly impervious head-on and far too heavy to lift. Its charge flattens cars and breaks walls; bait it aside and hit the flank.',
     scale: 3.4, radius: 1.8, height: 3.2, mass: 9000, hp: 200, speed: 7, cost: 5, pack: [1, 1], armor: 0.35, anchored: true,
     resist: { physical: 0.6, kinetic: 0.5, force: 0.6, radiation: 1.5, shadow: 1.4, electric: 1.2 }, tags: ['ground', 'melee', 'armored', 'charger', 'anchored', 'antiTelekinesis', 'antiRanged', 'huge', 'reptile'], counters: ['telekinesis', 'gravity', 'strength', 'energy'],
     attacks: [charge(8, 50, 18, 26, { wreck: 30, windup: 1.0, dur: 1.8 }), melee('bite', 2.5, 12, { knock: 16, lift: 8 }), slam(8, 12, { act: 'stomp', wreck: 18 })],
@@ -209,7 +209,7 @@ export const ROSTER: Def[] = [
   },
   {
     kind: 'rex', name: 'Apex Rex', family: 'reptile', tier: 6, min: 48, max: 60, voice: 'large',
-    desc: 'The top predator of the outbreak. Its roar staggers heroes, its charge levels storefronts, and it leaps to snatch fliers from the sky.',
+    desc: 'The top predator of the outbreak. Its roar staggers heroes, its charge smashes through storefronts, and it leaps to snatch fliers from the sky.',
     scale: 3.4, radius: 2.4, height: 5.4, mass: 12000, hp: 340, speed: 11, cost: 8, pack: [1, 1],
     resist: { physical: 0.75, fire: 0.75, kinetic: 0.8, cold: 1.4, electric: 1.3, shadow: 1.3 }, tags: ['ground', 'melee', 'huge', 'apex', 'reptile'], counters: ['flight', 'strength', 'fire', 'speed'],
     attacks: [melee('bite', 3.5, 16, { knock: 14, windup: 0.6, wreck: 15 }), charge(12, 60, 18, 30, { wreck: 40, dur: 1.8 }), leap(10, 50, 16, { air: true, radius: 7, wreck: 30, lead: 1 }),

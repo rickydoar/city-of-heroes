@@ -62,6 +62,7 @@ export class Game implements GameSystem, GameModule {
       if (e.byPlayer) this.stat('destroyed');
       if (this.fallback) this.cityDelta(-(e.kind === 'building' ? 0.004 : 0.0003));
     });
+    this.off.push(ev.onAny('building:damaged', (e) => { if (e?.heavy && this.fallback && this.state.phase === 'playing') this.cityDelta(-0.004); }));
     on('challenge:completed', () => { this.stat('missions'); this.saveT = Math.min(this.saveT, 2); });
     on('boss:spawned', (e) => { this.boss = e.entity; });
     for (const k of ['game:victory', 'story:completed', 'story:complete', 'missions:victory', 'missions:complete', 'campaign:completed'])

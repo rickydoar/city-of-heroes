@@ -22,7 +22,7 @@ Hand-built Transamerica Pyramid, Salesforce Tower, Coit Tower, Ferry Building an
 - `kit.ts` builds merged geometry and colliders. `defs/*.ts` describe each landmark at three LODs.
 - `material.ts` is one patched `MeshStandardMaterial` per landmark over shared PBR texture arrays. It reads `render.uniforms` `night`, `time`, `sunDir`, `sunColor` and `skyFill`, and uses the engine's screen-space reflections when present.
 - Seating samples `world.groundHeight`. Over water it uses `world.floorHeight`, so the Ferry Building sits on the pier deck. The Dragon Gate recentres and narrows itself to fit between neighbouring `world.buildings`.
-- Damage: light hits leave cracks and holes, repeated heavy hits break sections, and a single hit of power 80 or more drops the section struck. Damaged landmarks rebuild after 150 s once the player is more than 900 m away.
+- Damage: hits leave cracks and holes, capped in size, and landmarks stay standing. With `BUILDING_COLLAPSE` in `src/destruction/config.ts` (or `?collapse`) on, repeated heavy hits break sections, and a single hit of power 80 or more drops the section struck. Damaged landmarks rebuild after 150 s once the player is more than 900 m away.
 
 ## Cost
 About 380k triangles if every landmark were at full detail at once, one draw call per landmark. Roughly 11 MB of assets in `public/landmarks`. No extra runtime dependencies.

@@ -197,7 +197,7 @@ if (!manual) {
     if (keys.has('Space')) base.y += s; if (keys.has('KeyC')) base.y -= s;
     player.position.copy(base);
     frame(1, dt);
-    hud.textContent = `power ${power} (wheel)  type ${DAMAGE_TYPES[type]} (1-9)\nclick fire, WASD/Space/C fly, X collapse, B rebuild, R reset\n${JSON.stringify(D.stats())}`;
+    hud.textContent = `power ${power} (wheel)  type ${DAMAGE_TYPES[type]} (1-9)\nclick fire, WASD/Space/C fly, X collapse (with ?collapse), B rebuild, R reset\n${JSON.stringify(D.stats())}`;
   };
   requestAnimationFrame(loop);
 }

@@ -3,7 +3,7 @@
 ## Entry points
 - `src/powers/a/index.ts` exports `pack: PowerPack` (also the default export) and `updateFx(ctx, dt)`.
 - `strength.ts`, `flight.ts`: 40 one-point talents and 4 actives each. Both have `baseAbility: ''`.
-- `synergies.ts`: 8 synergies. `preview.ts`: select-screen loops. `core.ts`: shared runtime helpers. `building.ts`: sections torn from real buildings. `fx/`: effects.
+- `synergies.ts`: 8 synergies. `preview.ts`: select-screen loops. `core.ts`: shared runtime helpers. `building.ts`: where blows land on real buildings. `fx/`: effects.
 
 ## Design rule
 Super Strength is muscle only and Flight is the hero's own movement and momentum. Neither uses glow, conjured objects or borrowed effects. Elemental effects and size changes appear only in synergies.
@@ -21,7 +21,6 @@ Reel in the real city: the same command with `dev/powers-a/shots/reel.mjs 1280 7
 ## Events
 - Emits `powersA:flight` `{ flying: boolean }` through `emitAny`.
 - Emits `ground:cut` `{ id, x, z, r, scorch, duration }` for craters of 3 m or more, and `r: 0` when the crater is removed. Without a handler the raised crater stands in.
-- Emits `building:damaged`, `building:restored` and `world:destroyed` when a building section is torn off.
 - Listens to `entity:killed` and `city:propImpact`.
 
 ## Integration
@@ -31,7 +30,7 @@ Reel in the real city: the same command with `dev/powers-a/shots/reel.mjs 1280 7
 - Dodge hooks also watch input, because the engine ignores dodge while an override drives.
 - Synergies need `install` and read the base powers through `ctx.powers.runtime(id)`.
 - Effects read the engine's `lighting`, `skyFill`, `groundFill` and `depthTexture` when present. Lights stay within 0.5-4 and 45 m.
-- Tear Up the Block cuts a section out of `world.buildings.extract()`. Without a destruction module the building is hidden, the remainder is drawn and given collision, and the building returns after 90 s. When something listens to `ground:cut`, the source building is left to the destruction module and hit with a heavy impact instead.
+- Tear Up the Block always rips up a slab of roadbed. Facing a wall, the slab comes out of the open ground in front of it.
 - With the destruction module loaded, buildings in reach take full power through tight impacts on their walls. The area-wide impact that reaches props is compressed below 70 so ordinary blows dent and shove cars.
 - Big held props are lowered onto the hero's hands, because the kit floats them `radius * 0.8` overhead.
 - Refraction copies the current render target. It is off on `low` quality.
@@ -41,7 +40,6 @@ None beyond three.js.
 
 ## Requested contract changes
 - Access to live projectiles, so a caught projectile can be the real object.
-- A way to ask the destruction module to remove a given volume of a building.
 
 ## Known gaps
 - Caught projectiles are shown as a chunk of debris.

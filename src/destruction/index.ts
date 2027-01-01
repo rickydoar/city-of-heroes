@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { BuildingAccess, DamageType, DestroyKind, GameContext, GameModule, ImpactInfo, LandmarkSystem, Prop, RayHit, SurfaceKind, Vec3 } from '@/contracts';
 import { powerScale } from '@/contracts';
 import { L, loadAssets } from './assets';
-import { BUDGETS, clamp, lookOf, LOOKS, MASK, R, rr, type Budget, type TypeLook } from './config';
+import { BUDGETS, clamp, collapseEnabled, lookOf, LOOKS, MASK, R, rr, type Budget, type TypeLook } from './config';
 import { surfaceMaterial, type Shared } from './materials';
 import type { Env } from './particles';
 import { Fx } from './fx';
@@ -15,12 +15,12 @@ import { buildCrater, craterOffset, type Crater, type Cut } from './ground';
 export type DestructionModule = GameModule & Required<Pick<LandmarkSystem, 'raycast' | 'collide' | 'floorHeight'>> & {
   /** Restore everything now. */
   reset(): void;
-  /** Bring a building down regardless of damage. */
+  /** Bring a building down regardless of damage. Does nothing unless `settings.collapse` is on. */
   collapse(id: number, mode?: CollapseMode, type?: DamageType, dir?: Vec3): boolean;
   /** Begin rebuilding one building, or all. */
   rebuild(id?: number): void;
   stats(): Record<string, number>;
-  settings: { rebuildDelay: number; rebuildDistance: number; enabled: boolean };
+  settings: { rebuildDelay: number; rebuildDistance: number; enabled: boolean; collapse: boolean };
 };
 
 /** Optional extras callers may attach to an ImpactInfo. */
@@ -37,7 +37,7 @@ export async function createDestruction(ctx: GameContext): Promise<DestructionMo
 class Destruction implements Host {
   root = new THREE.Group();
   sh: Shared; env: Env; fx: Fx; decals: Decals;
-  settings = { rebuildDelay: 75, rebuildDistance: 320, enabled: true };
+  settings = { rebuildDelay: 75, rebuildDistance: 320, enabled: true, collapse: false };
   private time = 0;
   private world: GameContext['world'] & { setGroundCuts?: (l: Cut[]) => void };
   private access: BuildingAccess | null;
@@ -106,6 +106,8 @@ class Destruction implements Host {
     const delay = Number(ctx.params?.get?.('rebuild'));
     if (ctx.params?.has?.('rebuild') && Number.isFinite(delay)) { this.settings.rebuildDelay = delay; this.settings.rebuildDistance = 0; }
 
+    this.settings.collapse = collapseEnabled(ctx.params);
+
     this.offs.push(ctx.destruction.register({ impact: (i) => this.impact(i) }));
     const on = (k: string, f: (e: any) => void) => { const off = ctx.events?.onAny?.(k, f); if (off) this.offs.push(off); };
     on('ground:cut', (e) => this.externalCut(e));
@@ -120,6 +122,7 @@ class Destruction implements Host {
 
   // ------------------------------------------------------------ Host
   now() { return this.time; }
+  get canCollapse() { return this.settings.collapse; }
   ground(x: number, z: number) {
     const g = this.world.groundHeight(x, z);
     return Number.isFinite(g) ? g : 0;
@@ -304,6 +307,12 @@ class Destruction implements Host {
         hp.set(clamp(lp.x, m.minX, m.maxX), cap - 1.5, clamp(lp.z, m.minZ, m.maxZ));
         if (!m.inside(hp.x, hp.z, hp.y)) { hp.x *= 0.7; hp.z *= 0.7; }
         hn.set(0, 1, 0); roof = true;
+      } else if (!this.settings.collapse) {
+        // Holes stay on the shell: a blow landing inside one counts against that hole.
+        if (m.inside(lp.x, lp.z, lp.y) && b.field.sdf(lp.x, lp.y, lp.z, false, false) < 0.5) {
+          const a = b.holeAnchor(lp);
+          if (a) { hp.set(a[0], a[1], a[2]); hn.set(a[3], a[4], a[5]); roof = a[4] > 0.5; }
+        }
       } else if (b.field.sdf(hp.x, hp.y, hp.z, false, false) < 0.2) {
         const d = dir ? m.dirLocal(dir.x, dir.z).setY(dir.y) : hn.clone().negate();
         if (m.inside(lp.x, lp.z, lp.y) && b.field.sdf(lp.x, lp.y, lp.z, false, false) < 0) hp.copy(lp);
@@ -783,7 +792,7 @@ class Destruction implements Host {
 
   // ------------------------------------------------------------ control
   collapse(id: number, mode?: CollapseMode, type: DamageType = 'physical', dir?: Vec3) {
-    if (!this.access) return false;
+    if (!this.access || !this.settings.collapse) return false;
     let b = this.buildings.get(id);
     if (!b) {
       let info: InfoEx | undefined = this.shapes.get(id)?.info;
@@ -821,8 +830,8 @@ class Destruction implements Host {
     this.pushCuts();
   }
   stats() {
-    let col = 0; for (const b of this.buildings.values()) if (b.state === 'collapsed') col++;
-    return { buildings: this.buildings.size, collapsed: col, pieces: this.activePieces(), piles: this.piles.length, craters: this.craters.length, fires: this.fx.fires.length, dust: this.fx.smoke.count, decals: this.decals.list.length };
+    let col = 0, holes = 0, heavy = 0; for (const b of this.buildings.values()) { if (b.state === 'collapsed') col++; holes += b.holeCount; if (b.heavy) heavy++; }
+    return { buildings: this.buildings.size, collapsed: col, holes, heavy, pieces: this.activePieces(), piles: this.piles.length, craters: this.craters.length, fires: this.fx.fires.length, dust: this.fx.smoke.count, decals: this.decals.list.length };
   }
   dispose() {
     this.reset();

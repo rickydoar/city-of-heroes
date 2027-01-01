@@ -180,7 +180,7 @@ export const synergies: SynergyDef[] = [
     } }),
 
   syn('supernova', 'Supernova Impact', ['strength', 'flight', 'fire'], 'burst', 'fire', PAL.fire,
-    'Climb into the upper sky, ignite, and fall like a dying star. The blast levels the district and leaves it burning.',
+    'Climb into the upper sky, ignite, and fall like a dying star. The blast devastates the district and leaves it burning.',
     { cd: 90, en: 80, range: 150, fn: (k) => {
       const g = k.aimGround(150);
       dive(k, g, 130, () => {

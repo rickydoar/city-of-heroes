@@ -52,7 +52,7 @@ Six chapters in `src/missions/story.ts`, each with four missions and a boss (`bo
 - Nests are entities tagged `structure`, `noxp` and `static`. Civilians and relays are not entities; damage to them is computed from nearby monsters.
 - Rewards are fractions of a level on the game's XP curve (0.3 to 0.55 for side content).
 
-`cityHealth` rises with completed missions, bosses and kills, and falls with failed or ignored events, dead civilians and destroyed buildings. It drifts toward a floor that rises with story progress. Above 75% rewards pay 10% more.
+`cityHealth` rises with completed missions, bosses and kills, and falls with failed or ignored events, dead civilians and heavily damaged or destroyed buildings. It drifts toward a floor that rises with story progress. Above 75% rewards pay 10% more.
 
 ## Events
 

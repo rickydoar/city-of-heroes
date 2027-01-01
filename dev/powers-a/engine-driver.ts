@@ -6,7 +6,6 @@ import { shared, type K } from '@/powers/a/core';
 import { getFx } from '@/powers/a/fx/fx';
 import { assetsReady } from '@/powers/a/fx/assets';
 import { env } from '@/powers/a/fx/env';
-import { restoreBuildings } from '@/powers/a/building';
 
 const g = (window as any).__game, ctx = g.ctx, pw = ctx.powers, pl = ctx.player;
 const fx = getFx(ctx), sh = shared(ctx);
@@ -51,7 +50,7 @@ const kit = (id: string) => pw.runtime(id)?.state.powersA as K;
 
 function reset() {
   g.input.clear?.(); pw.stopAll(); pw.silently(() => pw.restore({ owned: [], ranks: {}, slots: undefined }, 0));
-  ctx.kit.drop?.(); ctx.monsters.despawn(); fx.clear(); restoreBuildings(ctx); ctx.cam.setCinematic(null); sh.flying = false;
+  ctx.kit.drop?.(); ctx.monsters.despawn(); fx.clear(); g.destruction?.reset?.(); ctx.cam.setCinematic(null); sh.flying = false;
   pl.teleport(origin); pl.statuses.clear(); ctx.cam.yaw = pl.yaw = yaw; ctx.cam.pitch = -0.1; g.rig.snap();
   g.render.pipeline.cut(); foes = []; aim = null; dealt = 0; run(0.1);
 }
@@ -238,11 +237,11 @@ function cityChecks() {
     back(); const f = facade(a, b, c1, d, 900); if (!f) { out.buildings.push('none'); continue; }
     faceBuilding(f); loadout(['strength'], ['strength.carToss', 'strength.ripSlab', 'strength.blockToss']); run(0.1);
     aimW(f.m.clone().setY(origin.y + 3)); const t0 = performance.now(); ctx.kit.perform('grabOrThrow'); const ms = Math.round(performance.now() - t0);
-    run(1.2); const k = kit('strength'), held = fx.root.getObjectByName('powersA.section');
-    const probe = f.m.clone().addScaledVector(f.n, -2); const gone = W.floorHeight(probe.x, probe.z, 1e4) < f.s.y + f.H - 3 || W.floorHeight(probe.x, probe.z, f.s.y + 6) < f.s.y + 2;
+    run(1.2); const held = !!fx.root.getObjectByName('powersA.roadbed');
+    const probe = f.m.clone().addScaledVector(f.n, -2); const intact = W.floorHeight(probe.x, probe.z, f.s.y + 6) > f.s.y + 2;
     const to = floorAt(pl.position.clone().addScaledVector(f.n, 14)); const e = ctx.monsters.spawn('brute', to, { level: ctx.game.state.level }); e.maxHealth = e.health = 1e9; aimW(null, e);
     tap('interact'); run(2.5);
-    out.buildings.push({ style: f.style, A: Math.round(f.A), H: Math.round(f.H), ms, torn: k.s.section === f.id, held: !!held, opened: gone, dealt: Math.round(dealt), left: !!fx.root.getObjectByName('powersA.section') });
+    out.buildings.push({ style: f.style, A: Math.round(f.A), H: Math.round(f.H), ms, held, intact, dealt: Math.round(dealt), left: !!fx.root.getObjectByName('powersA.roadbed') });
   }
   back(); reset();
   return out;

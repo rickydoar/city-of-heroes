@@ -369,7 +369,7 @@ const glacier: Tal[] = [
     k.hook('wallEnd', calve);
     k.melee('calving', () => { for (const W of (k.s.walls ?? []) as Wall[]) if (W.g.alive && W.c.distanceTo(k.pos) < 7) calve(W); });
   }, { req: ['rampart'] }),
-  T('heave', 3, 'Frost Heave', '.surge', 'Water in walls and pavement freezes and expands. Glacial Surge and your eruptions crack structures apart, and frozen props burst.', (k, f) => {
+  T('heave', 3, 'Frost Heave', '.surge', 'Water in walls and pavement freezes and expands. Glacial Surge and your eruptions crack open nearby walls, and frozen props burst.', (k, f) => {
     k.hook('surgeEnd', (p: Vec3) => { k.log('heave'); for (let i = 0; i < 4; i++) k.after(0.3 + i * 0.25, () => { const q = p.clone().add(V(rnd(-6, 6), 0, rnd(-6, 6))); f.erupt(q, k.L(2.5, 6), 12, { destr: k.L(25, 60), life: 2.5 }); });
       for (const pr of k.ctx.props.query(p, 12).slice(0, 8)) if (pr.kind !== 'ice' && !pr.held) { pr.damage(k.info(60)); E.impact(k.fx, pr.position, 2); } });
   }, { req: ['fork'] }),

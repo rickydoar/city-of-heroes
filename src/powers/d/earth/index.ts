@@ -173,7 +173,7 @@ export const earth = definePower({
           else { k.fx.dust(c, 12, 6, 2); k.aoe(c, r, 10, { status: ['root', 1.5] }); }
         });
       } },
-    { id: 'upheaval', name: 'Continental Upheaval', desc: 'Drive both fists into the street and overturn the whole district. Rings of rupturing earth roll outward and a mountain of bedrock bursts up beneath your target.', icon: 'mountain', cd: 75, cost: 75, range: 60, slot: 'slot4', anim: 'slam',
+    { id: 'upheaval', name: 'Continental Upheaval', desc: 'Drive both fists into the street and heave up the ground across the whole district. Rings of rupturing earth roll outward and a mountain of bedrock bursts up beneath your target.', icon: 'mountain', cd: 75, cost: 75, range: 60, slot: 'slot4', anim: 'slam',
       cast(k) {
         const c = k.fx.ground(k.pos); const tgt = k.aim(50).ground; if (tgt.distanceTo(c) < 15) tgt.copy(k.fx.ground(c.clone().addScaledVector(k.aimDir(), 22)));
         k.anim('slam', 1); k.buff('invulnerable', 2.5); k.fx.screen?.slowMo(0.4, 0.5); k.fx.shake(0.6, 3);
@@ -199,7 +199,7 @@ export const earth = definePower({
       T('sense', 'Seismic Sense', 'Feel footsteps through the ground. Enemies moving near you are betrayed by tremors at their feet and take extra damage from you.', (k) => k.every(1, () => { for (const e of k.foes(k.pos, 40)) if (!e.tags.has('flying')) { k.status(e, 'vulnerable', 1.2, 0.15); k.fx.dust(e.position, 1.5, 2, 0.5, { flat: true }); } }), { icon: 'eye' }),
       T('swallow', 'Swallowed', 'Enemies caught by Fissure drop waist-deep into the crack, are crushed, then spat back out.', undefined, { req: ['fissureT'], icon: 'down' }),
       T('splinters', 'Shrapnel Burst', 'The eruption at the end of Fissure blasts boulders outward at surrounding enemies.', undefined, { req: ['fissureT'], icon: 'boom' }),
-      T('upheavalT', 'Continental Upheaval', 'Unlocks Continental Upheaval: overturn an entire district.', undefined, { grants: 'upheaval', cap: true, icon: 'mountain' }),
+      T('upheavalT', 'Continental Upheaval', 'Unlocks Continental Upheaval: heave up the ground across an entire district.', undefined, { grants: 'upheaval', cap: true, icon: 'mountain' }),
     ] },
     { id: 'stone', name: 'Stonework', desc: 'Shape rock with your hands.', icon: 'rock', talents: [
       T('sling', 'Stone Sling', 'Every third punch kicks a stone up from the ground and fires it at the enemy you are aiming at.', (k) => { let n = 0; k.post(['punch', 'kick'], () => { if (++n % 3) return; const t = k.target(35); const from = k.chest().addScaledVector(k.fwd(), 1); throwRock(k, from, t ? k.chest(t) : k.aim(35).point, 0.3 + 0.2 * k.m, 10, { home: t, arc: 2 }); }); }, { icon: 'throw' }),

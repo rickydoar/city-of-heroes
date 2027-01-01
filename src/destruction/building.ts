@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { DestroyKind, GameContext, RayHit } from '@/contracts';
 import { Field, FieldUniforms, MAX_WOUNDS, baseSdf, woundSize, type Wound } from './field';
 import { Massing, edgesOf } from './shape';
+import { Holes, holeRadius, type Hole } from './holes';
 import { Shell, ShellSource } from './shell';
 import { buildBreach, buildInterior, coreColor, SLAB } from './interior';
 import { inRing, nearest, type Near } from './geo';
@@ -14,6 +15,8 @@ import type { Pile, PileSpec } from './rubble';
 export interface Host {
   ctx: GameContext; sh: Shared; fx: Fx; decals: Decals; B: Budget; root: THREE.Group;
   now(): number;
+  /** Whether buildings may collapse or lose whole sections. */
+  readonly canCollapse: boolean;
   emitDestroyed(kind: DestroyKind, p: THREE.Vector3, size: number, byPlayer: boolean): void;
   addPile(spec: PileSpec, owner: number, grow?: number): Pile;
   removePile(p: Pile): void;
@@ -49,7 +52,7 @@ export class Building {
   field = new Field();
   src: ShellSource;
   shell: Shell;
-  /** Structural damage; 1 brings the building down. */
+  /** Structural damage; 1 brings the building down, or marks it heavily damaged when collapse is off. */
   damage = 0;
   lastHit = 0;
   byPlayer = false;
@@ -116,7 +119,11 @@ export class Building {
   // ------------------------------------------------------------ geometry upkeep
   private ensureInterior(y0: number, y1: number) {
     const m = this.m, G = m.floors > 12 ? 3 : 4;
-    const a = m.floorAt(y0), b = m.floorAt(y1);
+    let a = m.floorAt(y0), b = m.floorAt(y1);
+    // Scattered holes share one built range, so windows stay open around all of them.
+    if (this.holes?.list.length && this.inner.size) {
+      for (const g of this.inner.values()) if (Math.abs(g.f0 - a) <= 12) { a = Math.min(a, g.f0); b = Math.max(b, g.f1 - 1); }
+    }
     for (let k = Math.floor(a / G); k <= Math.floor(b / G); k++) {
       if (this.inner.has(k)) continue;
       const f0 = k * G, f1 = Math.min(m.floors, f0 + G);
@@ -226,7 +233,12 @@ export class Building {
       if (pw >= 8) fx.sound(pw > 30 ? 'destruction.glass.large' : 'destruction.glass', h.p, 0.7, 0.4);
     }
 
-    if (this.damage >= 1) {
+    if (!H.canCollapse && this.damage >= 1) {
+      this.damage = 1;
+      if (!this.heavy) { this.heavy = true; this.heavyPending = true; }
+    }
+
+    if (this.damage >= 1 && H.canCollapse) {
       if (holeR > 0) this.carve(lp, ln, holeR, h, glassR);
       this.startCollapse(h, lp);
       return;
@@ -244,37 +256,123 @@ export class Building {
       return;
     }
 
+    if (!H.canCollapse) {
+      this.punch(lp, holeR, h, glassR, glow);
+      return;
+    }
+
     // A heavy blow near a corner or the roofline shears a whole section away.
     const maxR = Math.max(2, Math.min(m.maxX - m.minX, m.maxZ - m.minZ) * 0.45);
     let sectioned = false;
     if (pw >= 28 && m.floors >= 3 && m.area > 150) sectioned = this.trySection(lp, ln, h, holeR);
-    if (!sectioned) {
-      const w = this.carve(lp, ln, Math.min(holeR, Math.max(maxR, 3)), h, glassR);
-      const c = m.world(w.x, w.y, w.z), wr = woundSize(w);
-      const out = _w.copy(h.n);
-      if (h.dir && look.index !== 2) out.addScaledVector(h.dir, -0.3).normalize();
-      const inward = look.index === 2;
-      fx.chunks.burst(m.fabric, _v.copy(h.p).addScaledVector(h.n, inward ? 1.5 : 0.2), fx.n(14 + wr * 9, h.p), wr * 0.7,
-        inward ? out.clone().negate() : out, 4 + pw * 0.22, clamp(0.12 + wr * 0.07, 0.12, 0.7), this.face, this.core, { char: look.soot * 0.4, glow });
-      H.debris(h.p, fab.debris, Math.min(20, 6 + pw * 0.3), 5 + pw * 0.2, h.n);
-      H.decals.removeWhere((d) => d.owner === this.id && d.pos.distanceTo(c) < wr);
-      if (look.index === 5 || look.index === 4) H.decals.forType(look, h.p, h.n, wr * 2.4, this.id, 0.7);
-      H.emitDestroyed('buildingPart', h.p, wr * 2, h.byPlayer);
-      fx.shake(h.p, clamp(pw / 80, 0.1, 0.6), 0.4, 40 + pw);
-      if (wr > 2.5 && R() < 0.5) H.spawnProp(_v.copy(h.p).addScaledVector(h.n, 1.5), clamp(wr * 0.25, 0.6, 1.4), _a.copy(h.n).multiplyScalar(5).setY(3));
-      // spill at the foot of the wall
-      if (!h.roof && wr > 1.2 && h.p.y - floorY < 60) this.spill(h.p, h.n, wr, wr * wr * 3, look);
-      this.maybeIgnite(h, w);
-      this.notify(c, wr);
-      fx.chunks.wake(c, wr + 2);
-    } else this.maybeIgnite(h, null);
+    if (!sectioned) this.burst(this.carve(lp, ln, Math.min(holeR, Math.max(maxR, 3)), h, glassR), h, glow);
+    else this.maybeIgnite(h, null);
 
     this.checkSupport(h, lp);
   }
 
+  /** Debris, rubble, fire and events for a freshly opened hole. */
+  private burst(w: Wound, h: Hit, glow: THREE.Color | undefined) {
+    const { m, H } = this, fx = H.fx, look = h.look, pw = h.power, fab = FABRIC[m.fabric];
+    const floorY = H.ground(h.p.x + h.n.x, h.p.z + h.n.z);
+    const c = m.world(w.x, w.y, w.z), wr = woundSize(w);
+    const out = _w.copy(h.n);
+    if (h.dir && look.index !== 2) out.addScaledVector(h.dir, -0.3).normalize();
+    const inward = look.index === 2;
+    fx.chunks.burst(m.fabric, _v.copy(h.p).addScaledVector(h.n, inward ? 1.5 : 0.2), fx.n(14 + wr * 9, h.p), wr * 0.7,
+      inward ? out.clone().negate() : out, 4 + pw * 0.22, clamp(0.12 + wr * 0.07, 0.12, 0.7), this.face, this.core, { char: look.soot * 0.4, glow });
+    H.debris(h.p, fab.debris, Math.min(20, 6 + pw * 0.3), 5 + pw * 0.2, h.n);
+    H.decals.removeWhere((d) => d.owner === this.id && d.pos.distanceTo(c) < wr);
+    if (look.index === 5 || look.index === 4) H.decals.forType(look, h.p, h.n, wr * 2.4, this.id, 0.7);
+    H.emitDestroyed('buildingPart', h.p, wr * 2, h.byPlayer);
+    fx.shake(h.p, clamp(pw / 80, 0.1, 0.6), 0.4, 40 + pw);
+    if (wr > 2.5 && R() < 0.5) H.spawnProp(_v.copy(h.p).addScaledVector(h.n, 1.5), clamp(wr * 0.25, 0.6, 1.4), _a.copy(h.n).multiplyScalar(5).setY(3));
+    // spill at the foot of the wall
+    if (!h.roof && wr > 1.2 && h.p.y - floorY < 60) this.spill(h.p, h.n, wr, wr * wr * 3, look);
+    this.maybeIgnite(h, w);
+    this.notify(c, wr);
+    fx.chunks.wake(c, wr + 2);
+  }
+
+  // ------------------------------------------------------------ holes in standing buildings
+  private holes: Holes | null = null;
+  private lastGrow = -9;
+  private lastGrowPower = 0;
+  /** True once the building has taken the damage that would have brought it down. */
+  heavy = false;
+  private heavyPending = false;
+  get holeCount() { return this.field.wounds.reduce((n, w) => n + (w.cut ? 1 : 0), 0); }
+
+  holeAnchor(lp: THREE.Vector3) {
+    const h = this.holes?.near(lp.x, lp.y, lp.z, 1);
+    return h ? this.holes!.anchor(h) : null;
+  }
+
+  /** Open, widen or add holes within the limits that keep the building plausibly standing. */
+  private punch(lp: THREE.Vector3, holeR: number, h: Hit, glassR: number, glow: THREE.Color | undefined) {
+    const { m, H } = this, fx = H.fx, now = H.now(), look = h.look;
+    const holes = (this.holes ??= new Holes(m, (r, y, roof, k) => this.shape(r, y, roof, k)));
+    const size = holeRadius(holeR);
+    const style = (r: number) => ({ type: look.index, born: now, glass: glassR, halo: clamp(r * (look.soot > 0.5 || look.index === 4 ? 2.0 : 1.0), 1.5, 14) * (h.explosive ? 1.3 : 1) });
+    // Beams and multi-part blows land many impacts at once; let them widen holes at a readable pace.
+    const mayGrow = now - this.lastGrow > 0.3 || h.power > this.lastGrowPower * 1.3;
+    const res = holes.strike(lp.x, lp.y, lp.z, h.roof, size, style(size), mayGrow);
+    if (!res) {
+      // Nothing more gives way here: chips, dust and surface damage only.
+      const r = clamp(1 + h.power * 0.04, 1, 4);
+      if (!holes.near(lp.x, lp.y, lp.z, 0)) {
+        this.addWound({ x: lp.x, y: lp.y, z: lp.z, r: r * 0.4, ex: 0, ey: 0, ez: 0, amp: 0.2, type: look.index, born: now, halo: r * 1.3, cut: false, glass: glassR });
+        if (glassR > 0) this.ensureInterior(lp.y - glassR, lp.y + glassR);
+      }
+      fx.chunks.burst(m.fabric, _v.copy(h.p).addScaledVector(h.n, 0.2), fx.n(8 + h.power * 0.3, h.p), r * 0.5, h.n, 4 + h.power * 0.15, 0.12, this.face, this.core, { char: look.soot * 0.4, glow });
+      fx.sound(m.fabric === 'wood' ? 'destruction.wood' : 'destruction.crack', h.p, 0.7);
+      fx.shake(h.p, clamp(h.power / 120, 0.1, 0.4), 0.3, 40 + h.power);
+      this.maybeIgnite(h, holes.near(lp.x, lp.y, lp.z, 1.5)?.w ?? null);
+      this.notify(h.p, r);
+      return;
+    }
+    this.lastGrow = now; this.lastGrowPower = h.power;
+    const opened = [res.hole];
+    // The heaviest blows break open more of the wall around the main hole.
+    if (!res.grew && h.power >= 55) {
+      for (let i = 0; i < (h.power >= 80 ? 2 : 1); i++) {
+        const s = size * rr(0.45, 0.65), o = holes.beside(res.hole, s, style(s), size * 0.3);
+        if (o) opened.push(o);
+      }
+    }
+    for (const o of opened) {
+      if (!this.field.wounds.includes(o.w)) this.addHole(o.w);
+      this.ensureInterior(o.w.y - o.w.r - o.w.ey - glassR, o.w.y + o.w.r + o.w.ey + glassR);
+    }
+    this.refresh();
+    const at = (o: Hole): Hit => {
+      const [x, y, z, nx, ny, nz] = holes.anchor(o);
+      return { ...h, p: m.world(x, y, z), n: m.dirWorld(nx, nz).setY(ny).normalize(), roof: o.roof };
+    };
+    const main = at(res.hole);
+    this.burst(res.hole.w, main.p.distanceTo(h.p) < 2.5 ? h : main, glow);
+    for (const o of opened.slice(1)) {
+      const q = at(o), wr = woundSize(o.w);
+      fx.burst(q.p, q.n, wr, 6, fx.dustColor(this.dust, look), { alpha: 0.6 });
+      fx.chunks.burst(m.fabric, q.p, fx.n(10 + wr * 6, q.p), wr * 0.7, q.n, 4 + h.power * 0.15, clamp(0.12 + wr * 0.07, 0.12, 0.6), this.face, this.core, { char: look.soot * 0.4, glow });
+      H.decals.removeWhere((d) => d.owner === this.id && d.pos.distanceTo(q.p) < wr);
+      this.notify(q.p, wr);
+    }
+  }
+
+  private addHole(w: Wound) {
+    const L = (this.field.wounds = this.field.wounds.filter((o) => o.cut || baseSdf(w, o.x, o.y, o.z) > o.r * 0.5));
+    if (L.length >= MAX_WOUNDS) { const k = L.findIndex((o) => !o.cut); if (k >= 0) L.splice(k, 1); }
+    L.push(w);
+  }
+
   private notify(p: THREE.Vector3, radius: number) {
     this.emitted = true;
-    this.H.ctx.events.emitAny('building:damaged', { id: this.id, collapsed: false, point: p.clone(), radius, damage: Math.min(1, this.damage), top: this.field.top < 1e4 ? this.field.top + this.m.oy : undefined });
+    const heavy = this.heavyPending;
+    this.heavyPending = false;
+    this.H.ctx.events.emitAny('building:damaged', { id: this.id, collapsed: false, point: p.clone(), radius, damage: Math.min(1, this.damage), top: this.field.top < 1e4 ? this.field.top + this.m.oy : undefined,
+      heavy, byPlayer: this.byPlayer, size: Math.max(this.m.height, this.m.radius) });
+    if (heavy) this.H.fx.sound('destruction.collapse.small', p, 1, 0.8);
   }
 
   private maybeIgnite(h: Hit, w: Wound | null) {
@@ -332,17 +430,23 @@ export class Building {
     return out;
   }
 
-  private carve(lp: THREE.Vector3, ln: THREE.Vector3, r: number, h: Hit, glassR: number) {
-    const m = this.m, depthIn = r * 0.35;
-    // Stretch the breach irregularly; larger ones tear out whole bays between floor lines.
-    let along = r * rr(0.15, 0.6), tall = r * rr(0, 0.35), cy = lp.y - ln.y * depthIn, rad = r * 0.8, deep = 0;
-    if (!h.roof && r > 2.6) {
-      const f0 = m.floorAt(lp.y - r * rr(0.4, 0.9)), f1 = m.floorAt(lp.y + r * rr(0.4, 1.0));
+  /** Stretch a breach irregularly; larger ones tear out whole bays between floor lines. `k` holds four draws in 0..1. */
+  private shape(r: number, y: number, roof: boolean, k: [number, number, number, number]) {
+    const m = this.m, mix = (a: number, b: number, t: number) => a + (b - a) * t;
+    let along = r * mix(0.15, 0.6, k[0]), tall = r * mix(0, 0.35, k[1]), cy = y, rad = r * 0.8, deep = 0;
+    if (!roof && r > 2.6) {
+      const f0 = m.floorAt(y - r * mix(0.4, 0.9, k[2])), f1 = m.floorAt(y + r * mix(0.4, 1.0, k[3]));
       const y0 = m.levels[f0] + 0.3, y1 = m.levels[f1 + 1] - 0.5;
       rad = clamp(r * 0.6, 1.5, 3.5);
       cy = (y0 + y1) / 2; tall = Math.max(0, ((y1 - y0) / 2) * 0.85 - rad);
-      along = Math.max(0.2, r * rr(0.75, 1.15) - rad); deep = Math.max(0, r * 0.5 - rad);
+      along = Math.max(0.2, r * mix(0.75, 1.15, k[0]) - rad); deep = Math.max(0, r * 0.5 - rad);
     }
+    return { along, tall, cy, rad, deep };
+  }
+
+  private carve(lp: THREE.Vector3, ln: THREE.Vector3, r: number, h: Hit, glassR: number) {
+    const depthIn = r * 0.35;
+    const { along, tall, cy, rad, deep } = this.shape(r, lp.y - ln.y * depthIn, h.roof, [R(), R(), R(), R()]);
     const ax = Math.abs(ln.x), az = Math.abs(ln.z);
     const w: Wound = {
       x: lp.x - ln.x * depthIn, y: cy, z: lp.z - ln.z * depthIn, r: rad,
@@ -447,6 +551,7 @@ export class Building {
 
   /** Detach a box-shaped section and let it fall. */
   breakOff(x: number, y: number, z: number, ex: number, ey: number, ez: number, h: Hit) {
+    if (!this.H.canCollapse) return;
     const m = this.m, H = this.H;
     // Generous rounding keeps the break from reading as a sawn box.
     const rnd = clamp(Math.min(ex, ey, ez) * 0.95, 1.2, 9);
@@ -526,6 +631,14 @@ export class Building {
     let x = m.wx(nr.x, nr.z), z = m.wz(nr.x, nr.z);
     const old = this.spills.find((s) => Math.hypot(s.x - x, s.z - z) < 5 + Math.cbrt(s.vol));
     let from = 0.2;
+    if (!this.H.canCollapse) {
+      // Repeated blows on the same spot stop adding to a heap that already suits the building.
+      const most = clamp(m.volume * 0.03, 12, 400);
+      if (old && old.vol >= most && this.piles.includes(old.pile)) return;
+      vol = Math.min(vol, most - (old?.vol ?? 0));
+      if (vol <= 0) vol = most;
+      width = Math.min(width, Math.cbrt(most) * 1.2);
+    }
     if (old) {
       vol += old.vol; x = (x + old.x) / 2; z = (z + old.z) / 2; from = 0.6;
       if (this.piles.includes(old.pile)) this.H.removePile(old.pile);
@@ -566,7 +679,7 @@ export class Building {
   }
 
   startCollapse(h: Hit, lp: THREE.Vector3, mode?: CollapseMode, floor?: number) {
-    if (this.state !== 'damaged') return;
+    if (this.state !== 'damaged' || !this.H.canCollapse) return;
     const { m, H } = this;
     this.state = 'collapsing';
     this.damage = 1;

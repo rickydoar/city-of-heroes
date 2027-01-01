@@ -165,7 +165,7 @@ const inversion: Act = {
 
 const singularity: Act = {
   id: 'singularity', name: 'Singularity', icon: 'hole', cd: 60, cost: 70, range: 80, anim: 'powerUp', slot: 'slot4',
-  desc: 'Compress gravity at one point until it collapses into a black hole. It swallows vehicles and enemies and tears at buildings, then bursts when you release it.',
+  desc: 'Compress gravity at one point until it collapses into a black hole. It swallows vehicles and enemies and cracks open nearby buildings, then bursts when you release it.',
   cast(k) {
     const fx = k.fx, g = k.aimGround(80, 22), R = k.lv(26, 45), dur = 7, size = k.lv(2.4, 3.6);
     const c = g.clone().add(V(0, 9 + size * 2, 0));
@@ -190,7 +190,7 @@ const singularity: Act = {
           const d = ringDir(rand(0, 6.28), rand(-0.4, 0.3)).normalize(), w = k.ctx.world.raycast(bh.pos, d, reach * 1.3);
           if (!w || w.normal.y > 0.7) continue;
           k.smash(w.point, 8, Math.min(90, (30 + t * 8) * (super_ ? 1.5 : 1))); fx.debris(w.point, 8, 5, 0.7, { pull: bh.pos, life: 3, radius: 3 }); if (i === 0) fx.smokePuff(w.point, 2.5, 1, 0x857c72, { speed: 3, life: 1.6, alpha: 0.3 });
-          if (super_ && i < 2) { const q = k.spawnProp('rubble', w.point.clone().addScaledVector(w.normal, 2), 2); if (q) storm.add(k.grip(q)); }
+          if (super_ && i < 2) { const q = k.spawnProp('rubble', k.ground(g.clone().add(ringDir(rand(0, 6.28)).multiplyScalar(R * rand(0.3, 0.8)))).add(V(0, 1, 0)), 2); if (q) storm.add(k.grip(q)); }
         }
       }, (_t, dt) => tremor(fx, g, R * 0.8, dt, 50), () => {
         if (k.disposed) return;
@@ -285,7 +285,7 @@ export const gravity = tree({
       ['anvil', 'Dead Weight', 'meteor', 'Crush first lifts nearby vehicles and debris high over the target, then drops them with multiplied weight.', null],
       ['faultline', 'Rolling Front', 'grid', 'Crush continues forward as a rolling line of pressure that flattens everything along the street.', null],
       ['pancake', 'Terminal Load', 'skull', 'Crush finishes off badly wounded enemies outright.', null],
-      ['hypergravity', 'Hundredfold', 'crown', 'Crush leaves a wide field of extreme gravity that holds even huge enemies down and slowly caves in the surroundings.', null],
+      ['hypergravity', 'Hundredfold', 'crown', 'Crush leaves a wide field of extreme gravity that holds even huge enemies down and slowly breaks up the surroundings.', null],
     ] },
     { id: 'weightless', name: 'Weightlessness', desc: 'Remove or redirect your own weight.', nodes: [
       ['moonjump', 'Low Gravity', 'jump', 'Jump much higher and push off twice more in midair. Each push shoves away enemies below.', (k) => {
@@ -340,7 +340,7 @@ export const gravity = tree({
         k.stats((s) => { s.canGrabEnemies = true; s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 2000); s.grabRange = Math.max(s.grabRange, 25); });
         k.whileHeld((b, dt, tm) => { if (!isProp(b) && Math.floor(tm * 3) !== Math.floor((tm - dt) * 3)) { k.zap(b, 5); k.fx.implode(k.center(b), WARP, 2, 10, 0.25); } });
       }],
-      ['haul', 'Mass Haul', 'wall', 'You can cancel the weight of buses, trucks and building chunks and throw them.', (k) => {
+      ['haul', 'Mass Haul', 'wall', 'You can cancel the weight of buses, trucks and heavy rubble and throw them.', (k) => {
         k.stats((s) => { s.maxLiftMass = Math.max(s.maxLiftMass, 40000); s.grabRange = Math.max(s.grabRange, 35); s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 8000); });
         k.onLand((p, b) => { if (b.mass > 3000) { nova(k.fx, k.ground(p), WARP, 12); k.aoe(p, 12, 30, { kb: 14, up: 8, destr: 50 }); } });
       }],
@@ -351,7 +351,7 @@ export const gravity = tree({
         k.every(0.4, () => { if (!k.sprinting || !t()) return; k.dot(k.pos, 7, 3, { pull: 10, status: ['slow', 1, 0.4] }); });
       }],
       ['accretion', 'Accretion', 'spiral', 'Your Singularity grows with every object it swallows and hits harder when released.', null],
-      ['supermassive', 'Supermassive', 'crown', 'Your Singularity is far larger, reaches across the district, holds the heaviest enemies and rips whole sections out of buildings.', null],
+      ['supermassive', 'Supermassive', 'crown', 'Your Singularity is far larger, reaches across the district, holds the heaviest enemies and swallows far more of the street.', null],
     ] },
   ],
   preview(fx, _at, s) {
