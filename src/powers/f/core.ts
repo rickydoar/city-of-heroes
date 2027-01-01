@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AbilityDef, BaseKitModifier, BaseMove, BaseMoveEvent, DamageInfo, DamageType, Entity, GameContext, GameEvents, HeroAnim, HeroSocket, LocomotionOverride, PowerId, PowerRuntime, Prop, SlotId, StatusEffect, StatusId, TalentNode, Vec3 } from '@/contracts';
+import { tagEnhancements } from './enhances';
 import { getFx, V, type Fx } from './vfx/fx';
 import type { Palette } from './vfx/effects';
 
@@ -204,13 +205,13 @@ export const MELEE: BaseMove[] = ['punch', 'kick', 'finisher', 'airAttack', 'spr
 const granters = new Map<string, string>();
 export function kitOf(rt: PowerRuntime): Kit { return rt.state.kit as Kit; }
 
-export interface Ab { id: string; name: string; desc: string; icon: string; cd: number; cost: number; range?: number; slot?: SlotId; anim?: HeroAnim; kind?: AbilityDef['kind'];
+export interface Ab { id: string; name: string; desc: string; icon: string; cd: number; cost: number; range?: number; slot?: SlotId; anim?: HeroAnim; kind?: AbilityDef['kind']; maxDur?: number; maxCharge?: number;
   cast: (k: Kit) => boolean | void; hold?: (k: Kit, dt: number, t: number) => void; end?: (k: Kit, t: number) => void; ensure?: (rt: PowerRuntime) => Kit }
 export function ability(pid: PowerId | 'synergy', a: Ab): AbilityDef {
   const K = (rt: PowerRuntime) => (rt.state.kit as Kit) ?? a.ensure!(rt);
   return {
     id: `${pid === 'synergy' ? 'syn' : pid}.${a.id}`, name: a.name, description: a.desc, powerId: pid, icon: icon(a.icon), kind: a.kind ?? 'instant',
-    cooldown: a.cd, energy: a.cost, range: a.range, preferredSlot: a.slot, anim: a.anim,
+    cooldown: a.cd, energy: a.cost, maxDuration: a.maxDur, maxCharge: a.maxCharge, range: a.range, preferredSlot: a.slot, anim: a.anim,
     activate: (_, rt) => { const k = K(rt); k.p.faceAim(); if (a.anim) k.p.avatar.play(a.anim, a.kind === 'hold' || a.kind === 'charge' ? { hold: true } : { duration: 0.6 });
       const bump = (key: string) => { talentLog[key] = (talentLog[key] ?? 0) + 1; };
       bump(`cast:${a.id}`); const g = granters.get(`${pid}.${a.id}`); if (g) bump(g);
@@ -236,5 +237,5 @@ export function buildTree(pid: PowerId, branches: { id: string; icon: string; ta
       all.push(t);
     }
   }
-  return { nodes, install: (k: Kit) => { for (const t of all) if (t.on && k.has(t.id)) t.on(k); } };
+  return { nodes: tagEnhancements(pid, nodes), install: (k: Kit) => { for (const t of all) if (t.on && k.has(t.id)) t.on(k); } };
 }

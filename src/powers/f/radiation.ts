@@ -217,7 +217,7 @@ const abilities = [
       k.s.metaUntil = k.now + 8;
       
     } }),
-  ab({ id: 'gammaBeam', name: 'Gamma Beam', icon: I_BEAM, kind: 'hold', cd: 8, cost: 20, range: 70, slot: 'slot3', anim: 'beam',
+  ab({ id: 'gammaBeam', name: 'Gamma Beam', icon: I_BEAM, kind: 'hold', maxDur: 3.5, cd: 8, cost: 20, range: 70, slot: 'slot3', anim: 'beam',
     desc: 'Hold to emit a continuous beam of gamma radiation from your hands for up to 3.5 seconds. It burns through enemies and scorches whatever it hits. Releasing it ends in a burst.',
     cast: (k) => {
       R(k).beam?.stop();
@@ -229,7 +229,7 @@ const abilities = [
     },
     hold: (k, dt, t) => {
       const b = R(k).beam; if (!b) return;
-      if (t > 3.5 || !k.p.alive) { stopBeam(k); return; }
+      if (t > 3.5 || !k.p.alive) { stopBeam(k); k.ctx.events.emitAny('ability:end', { abilityId: 'radiation.gammaBeam' }); return; }
       k.p.faceAim();
       const from = k.sock('handR'), { end, dir } = beamEnd(k, from);
       b.end = end; b.t = t; b.vis.set(from, end);
@@ -416,10 +416,10 @@ const emission: Tal[] = [
   T(6, 'thermonuclear', 'Thermonuclear Blast', 'Atomic Blast becomes a two-stage detonation. A second, much larger blast follows the first and spreads fallout across the surrounding area.', 'secondary', (k) =>
     k.hook('nuke', (g: Vec3, r: number) => {
       k.log('thermonuclear');
-      k.weather({ fog: 0.4, overcast: 0.5, tint: 0x80786a }, 14);
+      k.weather({ fog: 0.15, overcast: 0.5, tint: 0x80786a }, 14);
       k.after(1.5, () => {
         const R2 = r * 1.6;
-        mushroom(k.fx, g, R2 * 0.5, GAMMA, 12);
+        mushroom(k.fx, g, R2 * 0.42, GAMMA, 12);
         distort(k.fx, up(g, 5), R2 * 2.5, 1, 1.6);
         k.fx.sfx?.flash(0xffffff, 0.9, 1); k.fx.sfx?.hitStop(0.1); k.fx.shake(1, 2.5);
         k.aoe(up(g, 2), R2, 120, { kb: 30, up: 15, destr: 100, falloff: 0.5, tags: ['proc', 'ultimate'], status: ['irradiated', 12, 8] });
@@ -640,5 +640,5 @@ export const radiation: PowerDef = {
   ],
   baseAbility: 'radiation.neutrinoBolt', abilities, talents: tree.nodes,
   install: (rt) => tree.install(setup(rt)),
-  preview: radPreview,
+  preview: radPreview, previewDistance: 14, previewHeight: 2.5,
 };

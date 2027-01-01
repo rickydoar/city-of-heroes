@@ -1029,6 +1029,7 @@ export function createStubs(opts: StubOpts = {}) {
     return true;
   }
   /** Release a held/charging ability. Toggles stay on (press again to turn off). */
+  events.onAny('ability:end', (e: { abilityId: string }) => { endActive(e.abilityId); });
   function release(id: string): boolean {
     const cur = active.get(id); if (!cur || cur.def.kind === 'toggle') return false;
     return endActive(id);

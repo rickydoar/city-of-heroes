@@ -74,7 +74,7 @@ function conduct(k: Kit, p: Vec3, s = 1) {
     k.ctx.destruction.debris(g, 'water', 20, 10);
     if (big) for (let i = 0; i < 5; i++) k.after(i * 0.15, () => {
       const q = V(g.x + rnd(-r, r) * 0.7, g.y, g.z + rnd(-r, r) * 0.7);
-      k.fx.burst(q, { kind: 'smoke', count: 6, color: 0xc8ccd0, speed: 6, up: 2, life: 2.5, size: 2, size1: 3, intensity: 1, alpha: 0.45 });
+      if (inWater(k, q)) k.fx.burst(q, { kind: 'smoke', count: 3, color: 0x8c9298, speed: 4, up: 1.5, life: 2.5, size: 1.5, size1: 3, intensity: 1, alpha: 0.2 });
       k.aoe(q, 4, 8, { up: 4, destr: 0, tags: ['proc'] });
     });
   }
@@ -234,7 +234,7 @@ const coil = ability('lightning', {
 // ---------- Voltaic Lance
 const lance = ability('lightning', {
   id: 'lance', name: 'Voltaic Lance', desc: 'Hold to build up charge in your hands, then release one concentrated bolt that passes through enemies and blasts through walls.',
-  icon: I.lance, cd: 10, cost: 25, range: 120, slot: 'slot3', anim: 'castForward', kind: 'charge',
+  icon: I.lance, cd: 10, cost: 25, range: 120, slot: 'slot3', anim: 'castForward', kind: 'charge', maxCharge: 1, maxDur: 4,
   cast: (k) => {
     const P = pal(k);
     k.s.lanceFx = k.own(chargeUp(k.fx, () => k.sock('handR'), 2.5, 1.5, P));
@@ -390,7 +390,7 @@ const STORM: Tal[] = [
       k.s.follow = true;
       k.hook('stormTick', (c: Vec3, r: number, dt: number) => {
         k.log('tempest'); const d = V().subVectors(k.pos, c).setY(0); const l = d.length(); if (l > 1) c.addScaledVector(d, Math.min(1, (14 * dt) / l) + 0.002);
-        if (k.cd('tempestZap', 0.4)) { const e = k.near(k.pos, r, 6)[Math.floor(k.ctx.rand() * 6)] ?? k.nearest(k.pos, r); if (e) { k.s.storm?.cloud.flashAt(e.position); strike(k, k.ground(e.position), 1.8, 16, { height: 50 }); } }
+        if (k.cd('tempestZap', 0.4)) { const e = k.near(k.pos, r, 6)[Math.floor(k.ctx.rand() * 6)] ?? k.nearest(k.pos, r); if (e) { k.s.storm?.cloud.flashAt(e.position); strike(k, k.ground(e.position), 1.8, 16, { height: k.s.storm ? k.s.storm.cc.y - c.y : 50 }); } }
       });
     } },
 ];
@@ -575,5 +575,5 @@ export const lightning: PowerDef = {
     if (k.m > 0.15) k.own(aura(k.fx, () => k.pos, 1.9, Infinity, VOLT, true, k.m * 0.6));
     tree.install(k);
   },
-  preview,
+  preview, previewDistance: 18, previewHeight: 3.6,
 };

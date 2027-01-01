@@ -15,13 +15,13 @@
 - Effects output HDR color (cores around 5-20) and expect bloom with a threshold near 1-1.5.
 - `ctx.render.uniforms.sunDir` points toward the sun and `sunColor` is near unit range. `timeOfDay` drives extra bolt contrast in daylight.
 - `install` runs before any `activate` of that power's abilities. Synergy abilities work even without `install` or with a shared runtime.
-- Hold and charge abilities: the engine calls `release`. Gamma Beam stops itself after 3.5 s.
+- Hold and charge abilities set `maxDuration` (Gamma Beam 3.5 s, Voltaic Lance 4 s with `maxCharge` 1 s). Every non-granting talent sets `enhances`. Both powers have a `baseAbility`, so neither needs `perk`.
 - Cancelling `dodge` or `airAttack` in `before` skips the default move, and the pack then moves the player through a locomotion override.
 - Talent `col` is local to its branch (0 or 1). `tier` runs 0-6.
 
 ## Events
 - Consumed: `entity:damaged`, `entity:killed`.
-- Emitted: `notify`, and `powers:blackout` `{ point, radius, duration }` through `emitAny` when the Blackout talent charges a point. The city may dim street lights there. Nothing depends on it.
+- Emitted: `notify`, `ability:end` when Gamma Beam runs out, and `powers:blackout` `{ point, radius, duration }` through `emitAny` when the Blackout talent charges a point. The city may dim street lights there. Nothing depends on it.
 - Sounds requested: `electric.zap`, `electric.charge`, `thunder`, `charge`, `beam.loop`, `explosion.small`, `explosion.large`, `impact.light`, `impact.heavy`, `fire.cast`, `ice.shatter`, `collapse`, `whoosh`.
 
 ## Hooks for other packs
@@ -34,7 +34,6 @@ None beyond three.js.
 ## Requested contract changes
 - A defined unit for `RenderSystem.light` intensity.
 - A way to read and restore the current weather. Storms currently reset weather to clear.
-- A way to reduce or reset an ability cooldown.
 - `Prop.anchored`, so powers can tell fixed street furniture from loose props.
 
 ## Known gaps

@@ -203,7 +203,7 @@ export class Fx {
     if (size > 2.5 && k > 0.6) this.emit({ kind: 'flare', p, life: life * 0.7, size: s * 1.4, size1: s * 1.6, color: c, intensity: intensity * 0.35 });
   }
   dust(p: Vec3, radius: number, count = 16, color: Col = 0x8a8076, alpha = 0.5) {
-    this.burst(tp.copy(p).setY(p.y + radius * 0.06).clone(), { kind: 'smoke', count: count * 0.7, color, flat: true, up: 0.12, speed: [radius * 0.8, radius * 2], life: [1.8, 3.6], size: [radius * 0.12, radius * 0.22], size1: 2.6, intensity: 1, alpha: alpha * 0.8, drag: 1.8, spread: radius * 0.2 });
+    this.burst(tp.copy(p).setY(p.y + radius * 0.06).clone(), { kind: 'smoke', count: count * 0.7, color, flat: true, up: 0.12, speed: [radius * 0.8, radius * 2], life: [1.8, 3.6], size: [Math.min(4, radius * 0.12), Math.min(7, radius * 0.22)], size1: 2.6, intensity: 1, alpha: alpha * 0.8, drag: 1.8, spread: radius * 0.2 });
   }
   smokePuff(p: Vec3, size: number, count = 6, color: Col = 0x4a4744, life = 2.5, alpha = 0.55) {
     this.burst(p, { kind: 'smoke', count, color, speed: [0.5, 2 * size * 0.6], up: 1.2, life: [life * 0.6, life * 1.3], size: [size * 0.5, size], size1: 2.4, intensity: 1, alpha, drag: 1.2, spread: size * 0.5 });

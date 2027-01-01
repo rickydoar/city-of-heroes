@@ -50,7 +50,7 @@ export class Billows {
         // internal light leaks through the thinner folds
         float leak = (1.0-A.b)*0.9 + B.g*0.5;
         float temp = vE.a*leak;
-        vec3 em = vE.rgb*temp*temp*1.4;
+        vec3 em = mix(vE.rgb, vE.rgb*vE.rgb, 0.6)*temp*temp*1.8;
         em = mix(em, vec3(dot(em,vec3(0.33)))*1.5+em*0.5, smoothstep(0.8,1.6,temp));
         gl_FragColor = vec4((col+em)*a, a);
       }`,

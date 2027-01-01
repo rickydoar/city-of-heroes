@@ -57,7 +57,7 @@ export function auto(id: string, powers: string[], m = 0.8, wide = false, hold =
 }
 
 const mid: Shot['cam'] = [[16, 5, 6], [0, 3, -16], [18, 6, 0]];
-const far: Shot['cam'] = [[10, 5, 40], [0, 16, -40], [4, 6, 34]];
+const far: Shot['cam'] = [[-15, 6, 30], [0, 24, -60], [-10, 8, 50]];
 const one = (key: string, id: string, powers: string[], o: Partial<Shot> & { hold?: number; at?: number } = {}) => {
   shots[key] = { title: g.stubs.findAbility(id)?.name, dur: 3, powers, m: 0.7, cam: mid, ...o,
     setup: () => { const z = o.at ?? -16; crowd(0, z, z < -30 ? 10 : 7, z < -30 ? 10 : 6); return [[0.1, cast(id, o.hold)]]; } };
@@ -66,7 +66,7 @@ one('rbolt', 'radiation.neutrinoBolt', ['radiation'], { cam: side, dur: 2.5 });
 shots.rbolt.setup = () => { crowd(); return [0.2, 0.7, 1.2, 1.7].map((t, i) => [t, cast('radiation.neutrinoBolt', 0, i)] as Ev); };
 one('irr', 'radiation.irradiate', ['radiation']);
 one('gbeam', 'radiation.gammaBeam', ['radiation'], { cam: side, hold: 2.4 });
-one('atomic', 'radiation.atomicBlast', ['radiation'], { cam: far, fov: 62, at: -45, dur: 5, skip: 1.2, m: 1 });
+one('atomic', 'radiation.atomicBlast', ['radiation'], { cam: far, fov: 62, at: -60, dur: 6, skip: 1.6, m: 1 });
 one('fulg', 'syn.fulguriteField', ['lightning', 'earth'], { dur: 3.5, skip: 0.8, m: 0.6 });
 one('well', 'syn.ballLightningWell', ['lightning', 'gravity'], { dur: 3.5, skip: 1.5, m: 0.6, cam: [[18, 6, 8], [0, 5, -16], [20, 7, 2]] });
 one('melt', 'syn.meltdown', ['radiation', 'fire'], { dur: 4, skip: 2.5, m: 0.6, cam: [[14, 5, 22], [0, 10, -25], [10, 6, 18]], fov: 62, at: -25 });

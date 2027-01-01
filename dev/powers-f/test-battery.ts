@@ -113,6 +113,11 @@ export function checkTree(def: PowerDef): string[] {
     for (const r of t.requires ?? []) if (!ids.has(r)) errs.push(`${t.id} requires missing ${r}`);
     const c = `${t.branch}/${t.tier}/${t.col}`; if (cells.has(c)) errs.push(`cell clash ${c}`); cells.add(c);
   }
+  for (const t of def.talents) {
+    if (!t.grants && !t.enhances) errs.push(`${t.id} has no enhances`);
+    if (t.enhances?.includes('.') && !def.abilities.some((a) => a.id === t.enhances)) errs.push(`${t.id} enhances unknown ${t.enhances}`);
+  }
+  for (const a of def.abilities) if ((a.kind === 'hold' || a.kind === 'charge') && !a.maxDuration) errs.push(`${a.id} has no maxDuration`);
   for (const a of def.abilities) if (a.id !== def.baseAbility && !def.talents.some((t) => t.grants === a.id)) errs.push(`${a.id} never granted`);
   return errs;
 }

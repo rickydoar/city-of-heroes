@@ -76,40 +76,40 @@ export function mushroom(fx: Fx, g: Vec3, r: number, pal: Palette = GAMMA, life 
   const H = r * 1.9;
   const c = V(g.x, g.y + r * 0.3, g.z);
   fx.flash(c, 0xffffff, r * 5, 1, 6);
-  fx.flash(c, pal.main, r * 7, 2.5, 1.5);
-  fx.shell('fireball', c, r * 0.5, { color: pal.main, color2: pal.hot, grow: 2.6, life: 2.2, power: 3 });
+  fx.flash(c, pal.main, r * 4, 1.5, 1);
+  fx.shell('fireball', c, r * 0.35, { color: pal.main, color2: pal.hot, grow: 2, life: 1.1, power: 2.2 });
   fx.distort(c, r * 5, 1.6, 1.4);
   fx.decal('ring', g, r * 4, { color: pal.main, color2: pal.hot, life: 1.8, power: 1.2 });
   fx.decal('molten', g, r * 1.1, { color: pal.deep, color2: pal.main, life: life + 6, power: 1.4, fadeOut: 4 });
   fx.decal('scorch', g, r * 2.6, { color: pal.main, color2: pal.hot, life: life + 8, power: 3, fadeOut: 5 });
   const rise = (t: number) => 1 - Math.pow(1 - Math.min(1, t / (life * 0.6)), 3);
-  const heat = (t: number) => 0.15 + 3 * Math.exp(-t / (life * 0.25));
+  const heat = (t: number) => 0.45 + 2.4 * Math.exp(-t / (life * 0.25));
   const ease = (t: number) => Math.min(1, 0.3 + t / 1.0);
   const capY = (t: number) => g.y + r * 0.4 + H * rise(t);
   const capS = (t: number) => r * (0.4 + 0.6 * rise(t)) * ease(t);
-  const smoke = new THREE.Color(pal.smoke).lerp(new THREE.Color(0x6e6258), 0.5);
+  const smoke = new THREE.Color(pal.smoke).lerp(new THREE.Color(0x5a5048), 0.6);
   fx.cloud(g, r * 0.7, { torus: true, color: pal.main, color2: smoke, life, fadeIn: 0.3, fadeOut: 3.5, dark: 1, spin: 0.15,
-    update: (h) => { const s = capS(h.t) * 0.85; h.pos.y = capY(h.t); h.obj.scale.set(s, s, s); h.u.uPower.value = heat(h.t) * 1.2; } });
+    update: (h) => { const s = capS(h.t) * 1.05; h.pos.y = capY(h.t); h.obj.scale.set(s, s * 0.85, s); h.u.uPower.value = heat(h.t); } });
   const puffs = Math.round(8 + 8 * fx.scale);
   for (let i = 0; i < puffs; i++) {
-    const a = (i / puffs) * Math.PI * 2 * 2.4, f = i / puffs, off = 0.15 + f * 0.75, yo = 0.55 - f * f * 0.75 + rnd(-0.08, 0.08), sz = rnd(0.38, 0.52);
+    const a = (i / puffs) * Math.PI * 2 * 2.4, f = i / puffs, off = 0.15 + f * 0.95, yo = 0.5 - f * f * 0.6 + rnd(-0.08, 0.08), sz = rnd(0.42, 0.58);
     fx.cloud(g, 1, { color: pal.main, color2: smoke, life: life * rnd(0.92, 1.05), fadeIn: 0.4, fadeOut: 3.5, dark: 1,
-      update: (h) => { const s = capS(h.t), aa = a + h.t * 0.08; h.pos.set(g.x + Math.cos(aa) * s * off, capY(h.t) + yo * s, g.z + Math.sin(aa) * s * off); h.obj.scale.setScalar(s * sz); h.u.uPower.value = heat(h.t) * (f > 0.6 ? 1.1 : 0.45); } });
+      update: (h) => { const s = capS(h.t), aa = a + h.t * 0.08; h.pos.set(g.x + Math.cos(aa) * s * off, capY(h.t) + yo * s, g.z + Math.sin(aa) * s * off); h.obj.scale.setScalar(s * sz); h.u.uPower.value = heat(h.t) * (f > 0.6 ? 0.8 : 0.25); } });
   }
   const stems = 9;
   for (let i = 0; i < stems; i++) {
     const f = i / stems, jx = rnd(-0.06, 0.06), jz = rnd(-0.06, 0.06);
     fx.cloud(g, 1, { color: pal.main, color2: smoke, life, fadeIn: 0.8, fadeOut: 3.5, dark: 1,
-      update: (h) => { const k = rise(h.t); h.pos.set(g.x + jx * r, g.y + (capY(h.t) - g.y) * f, g.z + jz * r); const w = r * (0.62 - Math.sin(Math.min(1, f * 1.1) * 3.14) * 0.26) * (0.6 + 0.4 * k); h.obj.scale.set(w, w * 1.1, w); h.u.uPower.value = heat(h.t) * (0.9 - f * 0.6); } });
+      update: (h) => { const k = rise(h.t); h.pos.set(g.x + jx * r, g.y + (capY(h.t) - g.y) * f, g.z + jz * r); const w = r * (0.55 - Math.sin(Math.min(1, f * 1.1) * 3.14) * 0.27) * (0.6 + 0.4 * k); h.obj.scale.set(w, w * 1.1, w); h.u.uPower.value = heat(h.t) * (1.0 - f * 0.8); } });
   }
   // condensation collar
   fx.after(0.8, () => fx.cloud(V(g.x, g.y + H * 0.55, g.z), r * 0.6, { torus: true, color: pal.hot, color2: 0x8a8a88, life: 3, grow: 1.8, dark: 0.22, fadeIn: 0.5, fadeOut: 2.5, update: (h) => { h.obj.scale.y = h.obj.scale.x * 0.35; } }));
-  for (let i = 0; i < 3; i++) fx.after(0.3 + i * 0.4, () => fx.dust(g, r * (1.6 + i * 0.7), 22, 0x6a6258, 0.5));
+  for (let i = 0; i < 2; i++) fx.after(0.4 + i * 0.5, () => fx.dust(g, r * (1.4 + i * 0.6), 18, 0x6a6258, 0.4));
   fx.burst(c, { kind: 'streak', count: 90, color: 0xffc890, speed: [r * 3, r * 8], life: [0.5, 1.5], size: r * 0.006 + 0.05, intensity: 8, drag: 1.5, gravity: 9, up: 0.5 });
   fx.burst(c, { kind: 'ember', count: 120, color: pal.main, speed: [r, r * 4], life: [2, 5], size: 0.15, intensity: 6, gravity: -2, spread: r, up: 0.5 });
   fx.rubble(g, 50, 20 + r, 0.2 + r * 0.015);
   fx.haze(V(g.x, g.y + r, g.z), r * 2.5, 0.8, 5);
-  fx.light(V(g.x, g.y + r, g.z), pal.main, 14, r * 10, 5);
+  fx.light(V(g.x, g.y + r, g.z), pal.main, 8, r * 6, 4);
   fx.run((dt, t) => {
     if (t > life * 0.5) return false;
     if (Math.random() < dt * 6) { const s = capS(t), o = V(g.x, capY(t), g.z); const a = randDir().multiplyScalar(s); a.y *= 0.4; const b = randDir().multiplyScalar(s * 1.2); b.y = -Math.abs(b.y); fx.bolt(o.clone().add(a), o.clone().add(b), { color: pal.hot, width: r * 0.03, life: 0.2 }); }
@@ -132,7 +132,7 @@ export function stormCloud(fx: Fx, center: Vec3, r: number, life: number, pal: P
         if (follow) { h.pos.x = p.x + follow.x - f0.x; h.pos.z = p.z + follow.z - f0.z; }
       } }));
   }
-  const flashAt = (p: Vec3) => { for (const h of puffs) { const d = Math.hypot(h.pos.x - p.x, h.pos.z - p.z); h.u.uT.value = Math.max(h.u.uT.value, 1.8 - d / (r * 0.45)); } };
+  const flashAt = (p: Vec3) => { for (const h of puffs) { const d = Math.hypot(h.pos.x - p.x, h.pos.z - p.z); h.u.uT.value = Math.max(h.u.uT.value, 1.3 - d / (r * 0.4)); } };
   let dead = false;
   fx.run((dt, t) => {
     if (dead || t > life - 1) return false;
@@ -145,7 +145,7 @@ export function stormCloud(fx: Fx, center: Vec3, r: number, life: number, pal: P
 export function radZone(fx: Fx, g: Vec3, r: number, life: number, pal: Palette = GAMMA, follow?: Vec3) {
   const at = follow ?? g.clone();
   const upd = follow ? (h: Handle) => { h.pos.set(at.x, at.y + 0.07, at.z); } : undefined;
-  const hs = [fx.decal('zone', at, r, { color: pal.main, color2: pal.hot, life, power: 1.8, fadeIn: 0.5, fadeOut: 1.5, update: upd })];
+  const hs = [fx.decal('zone', at, r, { color: pal.main, color2: pal.hot, life, power: r > 12 ? 1.1 : 1.8, fadeIn: 0.5, fadeOut: 1.5, update: upd })];
   const l = fx.light(V(at.x, at.y + 3, at.z), pal.main, 1.2, r * 2.5, Infinity);
   let dead = false; const c1 = col(pal.main), c2 = col(pal.smoke).clone().lerp(new THREE.Color(0.3, 0.3, 0.3), 0.5), glow = c1.clone().multiplyScalar(0.9);
   let hz = 0;
