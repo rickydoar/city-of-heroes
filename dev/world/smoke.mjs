@@ -20,6 +20,8 @@ const res = await page.evaluate(() => {
   const V = (x, y, z) => new T.Vector3(x, y, z);
   const s = w.startPoint;
   ok('start on land', !w.isWater(s.x, s.z) && s.y > 0, `${s.x},${s.y.toFixed(1)},${s.z}`);
+  const lift = w.floorHeight(s.x, s.z, s.y + 1) - w.groundHeight(s.x, s.z);
+  ok('floor follows the drawn promenade', Math.abs(lift - 0.2) < 0.05, lift.toFixed(2));
   const geo = w.worldToGeo(w.geoToWorld(37.8, -122.45));
   ok('geo round trip', Math.abs(geo.lat - 37.8) < 1e-9 && Math.abs(geo.lon + 122.45) < 1e-9);
   ok('districts', w.districts.length > 40 && w.districtAt(s.x, s.z)?.maxLevel <= 10, w.districtAt(s.x, s.z)?.name);

@@ -306,12 +306,18 @@ function emitCurbs(g: Geo, c: CurbTile, H: GroundFn, detail: boolean) {
   });
 }
 
-/** Surface roads for one tile. */
-export function emitRoads(g: Geo, d: WorldData, tile: number, H: GroundFn, detail: boolean, blocked: (x: number, z: number) => boolean) {
+/** Whether a road surface of this kind is solid underfoot. Crosswalk paint and street rails are mostly cut away. */
+export const solidRoad = (kind: number, f: number) => kind !== RK.CROSSING && ((kind !== RK.CABLE && kind !== RK.RAIL) || (f & RF.DIRT) !== 0);
+
+/** Surface roads for one tile, or only the `part` of it given. */
+export function emitRoads(g: Geo, d: WorldData, tile: number, H: GroundFn, detail: boolean, blocked: (x: number, z: number) => boolean, part?: { curbs?: CurbTile; roads: number[] }) {
   const r = d.r;
   const ct = d.curbs.get(tile);
-  if (ct) emitCurbs(g, ct, H, detail);
-  for (let i = r.tstart[tile]; i < r.tstart[tile + 1]; i++) {
+  const curbs = part ? part.curbs : ct;
+  if (curbs) emitCurbs(g, curbs, H, detail);
+  const count = part ? part.roads.length : r.tstart[tile + 1] - r.tstart[tile];
+  for (let n = 0; n < count; n++) {
+    const i = part ? part.roads[n] : r.tstart[tile] + n;
     const f = r.f[i], curbed = r.curb[i], wear = r.wear[i], seed = (i * 37) & 255;
     let kind = r.kind[i];
     if (f & RF.BRIDGE) continue;

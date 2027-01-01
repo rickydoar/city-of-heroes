@@ -43,7 +43,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem &
   for (const v of [...list, ...Object.values(boats)]) props.addModel(vehicleModel(v));
 
   const net = new RoadNet(ctx.world, B.trafficR + 40);
-  net.survey = survey; fx.lift = net.facts.roadLift * 1.5;
+  net.survey = survey;
   const street = new Street(ctx, net, props, list, B);
   for (const p of Object.values(buildProps(packs))) { props.addModel(propModel(p)); if (p.colors) street.colors[p.id] = p.colors; }
   const traffic = new Traffic(ctx, net, props, vehicles, list, B);
@@ -334,7 +334,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem &
           ground.pool(_v.x, _v.y, _v.z, 2.6, 1, 0.05, 0.02, (t.look.state > 1.5 ? 0.3 : 0.12) * night);
         }
       } else if (t.mode === 'held' || !t.grounded) {
-        const f = ctx.world.floorHeight(t.position.x, t.position.z, t.position.y) + net.facts.roadLift, h = t.position.y - f;
+        const f = ctx.world.floorHeight(t.position.x, t.position.z, t.position.y), h = t.position.y - f;
         if (h < 15) ground.blob(t.position.x, f, t.position.z, t.radius * 1.1 + h * 0.1, 0.5 * (1 - h / 15));
       }
       return;
@@ -352,7 +352,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem &
         ground.box(_m, m.half.x * 0.9, m.half.z * 0.9, 0.5, clamp(hw * 0.6, 0.12, 0.4));
       } else if (t.radius > 0.3) {
         const h = t.position.y - t.groundY;
-        if (h < 8 && h > -1) ground.blob(t.position.x, t.groundY + net.facts.roadLift, t.position.z, t.radius * 1.2, 0.45 * (1 - Math.max(0, h) / 8));
+        if (h < 8 && h > -1) ground.blob(t.position.x, t.groundY, t.position.z, t.radius * 1.2, 0.45 * (1 - Math.max(0, h) / 8));
       }
     }
   };

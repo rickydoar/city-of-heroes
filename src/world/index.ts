@@ -51,6 +51,7 @@ export class World implements WorldSystem, GameModule {
     this.districts = m.districts.map((d) => ({ id: d.id, name: d.name, center: at(d.x, d.z), radius: d.r, minLevel: d.min, maxLevel: d.max }));
     this.landmarks = m.places.map((p) => ({ id: p.id, name: p.name, position: at(p.x, p.z), radius: p.r }));
     this.startPoint = at(m.start[0], m.start[2]);
+    this.startPoint.y = Math.max(this.startPoint.y, this.col.paved(this.startPoint.x, this.startPoint.z));
     this.startYaw = Math.atan2(-(1000 - m.start[0]), -(-560 - m.start[2]));
     this.exclusions = m.exclusions.map((e) => ({ id: e.id, x: e.x, z: e.z, radius: e.r }));
     this.originSite = at(m.origin_site[0], m.origin_site[2]);
@@ -132,6 +133,8 @@ export class World implements WorldSystem, GameModule {
   worldToGeo(p: Vec3) { return { lat: LAT0 - p.z / M_LAT, lon: LON0 + p.x / M_LON }; }
   groundHeight(x: number, z: number) { return this.col.ground(x, z); }
   floorHeight(x: number, z: number, y?: number) { return this.col.floor(x, z, y ?? Infinity); }
+  /** Extra: `groundHeight` raised to the pavement drawn over it. */
+  pavedHeight(x: number, z: number) { return this.col.paved(x, z); }
   isWater(x: number, z: number) { return this.col.isWater(x, z); }
   surfaceAt(x: number, z: number): SurfaceKind { return this.col.surfaceKind(x, z); }
   raycast(o: Vec3, d: Vec3, max: number): RayHit | null { return this.col.raycast(o, d, max); }
@@ -182,12 +185,12 @@ export class World implements WorldSystem, GameModule {
         const t = rand(), off = (rand() - 0.5) * R.w[i] * 0.7;
         const x = ax + dx * t - (dz / l) * off, z = az + dz * t + (dx / l) * off;
         if (Math.hypot(x - p.x, z - p.z) > rad || this.col.buildingAt(x, z) >= 0 || this.isWater(x, z)) continue;
-        return new THREE.Vector3(x, this.col.surface(x, z), z);
+        return new THREE.Vector3(x, Math.max(this.col.surface(x, z), this.col.pave.at(x, z)), z);
       }
     }
     for (let a = 0; a < 30; a++) {
       const ang = rand() * 6.283, d = Math.sqrt(rand()) * Math.max(r, 20), x = p.x + Math.cos(ang) * d, z = p.z + Math.sin(ang) * d;
-      if (this.col.buildingAt(x, z) < 0 && !this.isWater(x, z)) return new THREE.Vector3(x, this.col.surface(x, z), z);
+      if (this.col.buildingAt(x, z) < 0 && !this.isWater(x, z)) return new THREE.Vector3(x, Math.max(this.col.surface(x, z), this.col.pave.at(x, z)), z);
     }
     return new THREE.Vector3(p.x, Math.max(0, this.floorHeight(p.x, p.z)), p.z);
   }

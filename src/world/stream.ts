@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { WorldData, RF, RK } from './data';
+import { WorldData, RF } from './data';
 import { Geo } from './mesh';
 import { emitBuilding, emitBox, emitMass, farColors } from './buildings';
 import { emitRoads, emitBridge } from './roads';
 import { Gfx } from './gfx';
 import { Collider } from './collide';
+import { walkBlocked } from './pavement';
 
 interface Range { s: number; e: number; geo: THREE.BufferGeometry; saved?: Uint32Array }
 interface Chunk { key: number; lod: number; x: number; z: number; size: number; ids: number[]; meshes: THREE.Mesh[]; ranges: Map<number, Range>; ready: boolean; job?: Generator<void> }
@@ -120,16 +121,7 @@ export class Streamer {
       const tile = Math.floor((c.z - this.d.m.bounds[1]) / 512) * this.d.m.nt + Math.floor((c.x - this.d.m.bounds[0]) / 512);
       const g = new Geo(8192);
       const H = (x: number, z: number) => this.col.surface(x, z);
-      const R = this.d.r;
-      const blocked = (x: number, z: number) => {
-        if (this.col.buildingAt(x, z) >= 0 || H(x, z) < 0.3) return true;
-        for (const k of this.col.roadsNear(x, z, 12)) {
-          if (R.kind[k] > RK.STREET && R.kind[k] !== RK.SERVICE || R.f[k] & RF.BRIDGE) continue;
-          if (segDist(R.v, R.vstart[k], R.vstart[k + 1], x, z) < R.w[k] / 2 + 0.3) return true;
-        }
-        return false;
-      };
-      emitRoads(g, this.d, tile, H, c.lod === 5, blocked);
+      emitRoads(g, this.d, tile, H, c.lod === 5, walkBlocked(this.d, this.col));
       yield;
       this.add(c, g, this.roadMat, false);
     } else {
@@ -211,14 +203,4 @@ function toggle(r: Range, hide: boolean) {
   if (hide) { r.saved ??= new Uint32Array(a.subarray(r.s, r.e)); a.fill(0, r.s, r.e); }
   else if (r.saved) { a.set(r.saved, r.s); r.saved = undefined; }
   idx.addUpdateRange(r.s, r.e - r.s); idx.needsUpdate = true;
-}
-
-export function segDist(v: Float32Array, a: number, b: number, x: number, z: number) {
-  let best = 1e9;
-  for (let q = a; q < b - 1; q++) {
-    const ax = v[q * 2], az = v[q * 2 + 1], dx = v[q * 2 + 2] - ax, dz = v[q * 2 + 3] - az;
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-    best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z));
-  }
-  return best;
 }

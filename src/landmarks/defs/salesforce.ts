@@ -70,6 +70,11 @@ export const salesforce: LandmarkDef = {
     b.section('root');
     const f = b.footing(0, 0, 54, 54);
     b.mat(0x8a8782, M.plain, { tex: T.granite }); b.prism(cap(S2, 29), f, 0.25 - f); b.solid(0, 0, 50, 50, f, 0.25);
+    // walkable strips fill out the rounded plinth beyond that square
+    for (let z = -28.5; z < 29; z++) {
+      const w = 29 * Math.pow(1 - Math.pow(Math.abs(z) / 29, EXP), 1 / EXP);
+      b.floor(0, z, w * 2, 1, 0.25);
+    }
 
     // ---- lobby ----
     b.section('lobby', { hp: 700, mode: 'crumble', surface: 'glass' });

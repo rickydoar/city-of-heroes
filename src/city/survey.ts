@@ -14,14 +14,12 @@ export interface RoadInfo {
 /** Reads optional fields on RoadPath, or the San Francisco world's own road table when present. */
 export class RoadFacts {
   private table: any = null; private col: any = null;
-  /** Height of drawn road and sidewalk above the collision floor. */
-  roadLift = 0; walkLift = 0;
   /** The world already paints street light pools. */
   litGround = false;
   constructor(world: WorldSystem) {
     const w = world as any, r = w.data?.r;
     if (r?.f && r.lanes && r.kind && r.w && typeof w.col?.roadsNear === 'function') {
-      this.table = r; this.col = w.col; this.roadLift = 0.07; this.walkLift = 0.16; this.litGround = true;
+      this.table = r; this.col = w.col; this.litGround = true;
     }
   }
   get known() { return !!this.table; }

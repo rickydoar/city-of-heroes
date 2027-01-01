@@ -14,6 +14,7 @@ The world covers all of San Francisco plus the Marin Headlands, Alcatraz and Tre
 - `exclusions`: landmark footprints kept clear of generic buildings.
 - `originSite`: suggested spot for the origin accident, in open water off the promenade.
 - `credits`: `{ name, license, url }[]`.
+- `pavedHeight(x, z)`: `groundHeight` raised to the pavement drawn over it. `floorHeight` already includes pavement (about 0.1 m on roads, 0.2 m on sidewalks). `src/world/pavement.ts` builds it on demand in 64 m cells from the same triangles as the near meshes. Probes more than 400 m above the ground only see cells already built, and `collide` keeps the bare terrain.
 - `settle(p)`: builds all geometry around `p` synchronously.
 - `setGroundCuts([{ x, z, r, cut = true, scorch = 1 }])`: up to 24 cuts. Discards terrain and road pixels inside `0.92 r` and scorches out to about `1.7 r`. `cut: false` only scorches. Each call replaces the list. Collision is unaffected. Only `src/destruction` should call it.
 - `raycast(...).object` is `{ type: 'building', id, buildingId }` for building hits.
@@ -76,6 +77,5 @@ None required. `setGroundCuts` and the extra `BuildingInfo` fields could become 
 
 ## Known gaps
 - Surveyed curbs cover downtown only. Elsewhere sidewalks are generated along road centrelines.
-- Rendered sidewalks sit about 0.2 m above `floorHeight`, and roads about 0.1 m above it.
 - Buildings have no interiors. Facades are generated from style, age and land use.
 - Beyond the mid distance, low buildings merge into block masses that ignore `setHidden`.

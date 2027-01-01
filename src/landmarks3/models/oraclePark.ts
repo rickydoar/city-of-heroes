@@ -60,6 +60,8 @@ function field(c: Ctx, outline: P2[]) {
     return add(p, m, w / Math.max(0.6, dot(m, a)));
   });
   mownGrass(b, L, inner);
+  // the level field stands above the terrain beneath it
+  b.solidPoly(outline, c.bot, 0, { solid: false, surface: 'grass' });
   b.set({ kind: 'field', tex: 'grass', color: 0xd8ccc6, glow: 0.4, aux: 1 });
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n, q = [outline[i], outline[j], inner[j], inner[i]];

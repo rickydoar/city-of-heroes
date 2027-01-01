@@ -8,10 +8,12 @@ type Collision = Partial<Pick<LandmarkSystem, 'raycast' | 'collide' | 'floorHeig
 /** Layer another module's collision, raycasts and floors over the world's, in place. */
 export function mergeCollision(world: WorldSystem, src: Collision, craters = false) {
   const raycast = world.raycast.bind(world), collide = world.collide.bind(world), floor = world.floorHeight.bind(world);
+  // Pavement lies a little above the terrain and still counts as terrain.
+  const top = (x: number, z: number) => ((world as { pavedHeight?: (x: number, z: number) => number }).pavedHeight?.(x, z) ?? world.groundHeight(x, z)) + 0.05;
   if (src.raycast) world.raycast = (o, d, max) => {
     const a = raycast(o, d, max);
     // Inside a crater the ray may pass through the original terrain.
-    const sunk = craters && a && a.point.y <= world.groundHeight(a.point.x, a.point.z) + 0.05 ? src.floorHeight?.(a.point.x, a.point.z, a.point.y + 0.5) : null;
+    const sunk = craters && a && a.point.y <= top(a.point.x, a.point.z) ? src.floorHeight?.(a.point.x, a.point.z, a.point.y + 0.5) : null;
     const open = sunk !== null && sunk !== undefined && sunk < a!.point.y - 0.05;
     const b = src.raycast!(o, d, a && !open ? a.dist : max);
     return b && (!a || open || b.dist <= a.dist) ? b : a;
@@ -32,7 +34,7 @@ export function mergeCollision(world: WorldSystem, src: Collision, craters = fal
     if (b === null || b === undefined || !Number.isFinite(b)) return a;
     if (!(a > b)) return b;
     // A floor below the terrain, where the world offers only terrain, is a crater.
-    if (craters) { const g = world.groundHeight(x, z); if (b < g - 0.01 && a <= g + 0.05) return b; }
+    if (craters) { const g = world.groundHeight(x, z); if (b < g - 0.01 && a <= top(x, z)) return b; }
     return a;
   };
 }
