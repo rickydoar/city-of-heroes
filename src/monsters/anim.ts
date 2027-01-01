@@ -310,7 +310,7 @@ export class Animator {
     // wing cases of ground insects open when they take off
     if (this.b.shellL || (this.b.wingL && this.rig !== 'flyer')) {
       this.air = damp(this.air, D < 0 && (A === 'leap' || A === 'charge') ? (I.actT > I.windup * 0.6 && I.actT < 0.85 ? 1 : 0) : 0, 12, dt);
-      for (let s = 0; s < 2; s++) { const sx = s ? 1 : -1; this.R(s ? 'shellR' : 'shellL', -0.5 * this.air, sx * 0.6 * this.air, sx * 0.3 * this.air); }
+      for (let s = 0; s < 2; s++) { const sx = s ? 1 : -1; this.R(s ? 'shellR' : 'shellL', -0.4 * this.air, sx * 0.45 * this.air, sx * 0.25 * this.air); }
     }
     // wings
     if (this.b.wingL && m.asset.meta.tuck) {

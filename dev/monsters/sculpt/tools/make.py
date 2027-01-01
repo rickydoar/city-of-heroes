@@ -19,7 +19,7 @@ def run(job):
     h = getattr(mod, 'VOXEL', 0.0065) * (1 if mode == 'full' else 1.7)
     s, rig = mod.build(h)
     if mode == 'clay': preview(s, f'{WORK}/{kind}.png', views=VIEWS, S=560); return kind
-    tris, size = BUDGET[getattr(mod, 'BUDGET', 'medium')]
+    tris, size = BUDGET[getattr(mod, 'BUDGET', 'medium')]; tris = getattr(mod, 'TRIS', tris)
     if mode == 'draft': tris, size = min(tris, 20000), 1024
     out = f'{DRAFT if mode == "draft" else OUT}/{kind}'
     meta = dict(look={**st.LOOK, **getattr(mod, 'LOOK', {})}, style=mod.STYLE, **({} if getattr(mod, 'META', None) is st.META else getattr(mod, 'META', {})))

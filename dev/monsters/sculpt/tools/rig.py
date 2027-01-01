@@ -73,6 +73,7 @@ def pack(path, rig, d, si, sw, reduced=(), fit=1.0):
     meta = dict(rig.meta); meta['sockets'] = {k: dict(b=rig.ix[b], p=r3(p)) for k, (b, p) in rig.meta['sockets'].items()}
     for k in LENGTHS:
         if k in meta: meta[k] = round(float(meta[k]) * fit, 4)
+    if 'bounds' in meta: meta['bounds'] = [round(x * fit, 4) for x in meta['bounds']]
     head = dict(lods=heads, min=mn.tolist(), max=mx.tolist(), bones=[[b['n'], rig.ix[b['par']] if b['par'] else -1, *r3(b['p'])] for b in rig.b], meta=meta, layout=layout)
     js = json.dumps(head).encode(); js += b' ' * ((-len(js)) % 4)
     with open(path, 'wb') as f: f.write(gzip.compress(struct.pack('<I', len(js)) + js + b''.join(blob), 9, mtime=0))

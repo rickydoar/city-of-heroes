@@ -47,6 +47,7 @@ STYLE = 'carapace'              # ossuary | carapace | wildgrowth | cinderborn
 BUDGET = 'small'                # small | medium | large, as assigned
 FIT = 1.0                       # scales the finished model into model units
 VOXEL = 0.0065                  # optional grid spacing in authored units
+TRIS = 22000                    # optional body triangle override, to leave room for parts
 META = dict(stride=1.0, jawMax=0.5)   # animator settings
 LOOK = {}                       # optional overrides of the style's SkinLook
 PARTS = {}                      # optional extra or replacement part shaders
@@ -88,7 +89,7 @@ Builders are in `tools/anatomy.py`. All six sockets (`chest`, `head`, `mouth`, `
 
 Extra bones the animator drives: `jaw`, `jawL`/`jawR` (mandibles), `jawU`, `neck2`, `neckB` + `head2`, `claw*`, `sac*` (pulsing), `abdomen`, `xarm<i>L` + `xfore<i>L`, `shellL`/`shellR` (wing cases that open on leap and charge), chains `tail<n>`, `tent<A><n>`, `ant<A><n>`, `hair<A><n>`, `cape<A><n>`, and `wingL`/`wforeL`/`whandL` via `add_wings`.
 
-`META` keys: `stride`, `thick`, `jawMax`, `tentAmp`, `stance` (`lean`, `crouch`, `rear`, `armOut`, `armFwd`, `elbow`, `stagger`, `wide`, `headYaw`), `digit`, `gait` (crawler step size), `roll` (spin becomes a death roll), `flap`, `flapRate`, `tuck` (wings on a ground creature stay hidden until leap or charge), `lift` (height gained then), `rest` (flyer corpse height), `smooth` (weight smoothing), `lodBias`.
+`META` keys: `stride`, `thick`, `jawMax`, `tentAmp`, `stance` (`lean`, `crouch`, `rear`, `armOut`, `armFwd`, `elbow`, `stagger`, `wide`, `headYaw`), `digit`, `gait` (crawler step size), `roll` (spin becomes a death roll), `flap`, `flapRate`, `tuck` (wings on a ground creature stay hidden until leap or charge), `lift` (height gained then), `rest` (flyer corpse height), `smooth` (weight smoothing), `lodBias`, `bounds` (half width, height and half length when hidden wings inflate the box).
 
 ## Runtime entry
 
