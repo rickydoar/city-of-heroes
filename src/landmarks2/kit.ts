@@ -4,6 +4,7 @@ import { Geo, L, Mat, Wires } from './builder';
 import { Collision } from './collision';
 import { MAX_SEG, Materials } from './materials';
 import { Frame, Path, V2, V3 } from './path';
+import type { Roads } from './roads';
 
 export interface Segment { id: number; pivot: THREE.Vector3; axis: THREE.Vector3; along: THREE.Vector3; half: number; width: number; path: Path; t0: number; t1: number; hp: number; state: 0 | 1 | 2; time: number; vel: number; drop: number; ang: number; spin: number; breakable: boolean; color: Mat }
 export interface Lamp { p: V3; c: number; size: number; kind: number; seg: number; phase: number }
@@ -29,6 +30,7 @@ export class Site {
   lamps: Lamp[] = [];
   segs: Segment[] = [];
   group = new THREE.Group();
+  roads: Roads | null = null;
   constructor(public id: string, public col: Collision, public ground: (x: number, z: number) => number, public sea: number, public segPool: Segment[], public wireGlow: number, public detail: number) {
     this.group.name = id;
   }
