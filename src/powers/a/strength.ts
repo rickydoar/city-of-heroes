@@ -329,7 +329,7 @@ export const strength = definePower({
 function heaveBlock(k: K) {
   const target = findBuilding(k.ctx, k.chest(), k.aimFlat()) ?? findBuilding(k.ctx, k.chest(), k.facing());
   const sec = target ? tearSection(k.ctx, k.fx, target, k.lv(10, 13)) : null;
-  const w = sec ? null : k.ctx.world.raycast(k.chest(), k.facing(), 8);
+  const w = sec || hasDestruction(k.ctx) ? null : k.ctx.world.raycast(k.chest(), k.facing(), 8);
   const src = sec ? sec.from.clone() : w ? w.point.clone() : k.ground(k.pos.clone().addScaledVector(k.facing(), 5));
   if (w) k.smash(w.point, 10, 90, k.facing());
   const R = 5, obj = sec ? k.own(sec.obj) : k.own(blockObj(k, R)), from = sec || w ? src.clone() : above(src, -R);
@@ -339,15 +339,15 @@ function heaveBlock(k: K) {
   k.play('carry', 0.6, true); k.s.hauling = true; k.s.section = sec?.id ?? null;
   if (sec && target) {
     const base = k.ground(target.at.clone().addScaledVector(target.n, 1.5));
-    k.ph.dustBurst(above(base, 1), 3, 7, { life: 2.5, dir: target.n, a: 0.5 }); k.ph.dustRing(base, 8, 12, { a: 0.35, life: 2.5 });
-    k.ph.chunks(above(base, 2), 40, 10, 0.4, { r: 5, kind: 2, dir: target.n.clone().setY(0.6).normalize() });
+    // The destruction module adds its own dust; keep ours light so the section stays in view.
+    const real = hasDestruction(k.ctx);
+    k.ph.dustBurst(above(base, 1), real ? 2 : 3, real ? 3 : 7, { life: real ? 1.6 : 2.5, dir: target.n, a: real ? 0.3 : 0.5 }); k.ph.dustRing(base, real ? 5 : 8, real ? 6 : 12, { a: real ? 0.25 : 0.35, life: 2.5 });
+    k.ph.chunks(above(base, 2), real ? 16 : 40, 10, 0.4, { r: real ? 3 : 5, kind: 2, dir: target.n.clone().setY(0.6).normalize() });
     k.fx.shake(0.7, 0.6); k.fx.sfx('collapse', base, 1);
-    // With a destruction module present this impact is what opens the hole.
-    if (hasDestruction(k.ctx)) k.ctx.destruction.impact({ point: target.at.clone().addScaledVector(target.n, -1).setY(src.y), radius: 8, power: sec.whole ? 90 : 50, type: 'physical', dir: target.n.clone().negate(), byPlayer: true });
     k.aoe(src, 12, 25, { kb: 14, up: 12, d: 0 });
   } else {
     k.fx.quake(k.ground(src), 10, pal, 0.4); k.ph.dustBurst(above(src, 1), 3.5, 8, { life: 2.5 });
-    k.aoe(src, 12, 25, { kb: 14, up: 12, d: 50 });
+    k.aoe(src, 12, 25, { kb: 14, up: 12, d: hasDestruction(k.ctx) ? 0 : 50 });
   }
   let thrown = false;
   const release = () => {

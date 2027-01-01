@@ -216,10 +216,10 @@ export interface Section { obj: THREE.Group; from: THREE.Vector3; half: THREE.Ve
 /** The building the hero is reaching for, if one stands close in front. */
 export function findBuilding(ctx: GameContext, chest: Vec3, dir: Vec3, reach = 12): BuildingTarget | null {
   const acc = ctx.world.buildings; if (!acc) return null;
-  const rem = remnants.get(ctx);
+  const rem = remnants.get(ctx), managed = hasDestruction(ctx);
   let best: BuildingTarget | null = null, bs = Infinity;
   for (const b of acc.near(chest, reach) as Info[]) {
-    if (b.footprint.length < 3 || rem?.has(b.id) || b.topY < chest.y + 2 || (b.minY ?? b.baseY) > chest.y + 3 || b.topY - b.baseY < 4) continue;
+    if (b.footprint.length < 3 || rem?.has(b.id) || (managed && area(b.footprint) < 180) || b.topY < chest.y + 2 || (b.minY ?? b.baseY) > chest.y + (managed ? 6 : 3) || b.topY - b.baseY < 4) continue;
     const ring = b.tiers?.[0]?.footprint ?? b.footprint, q = nearest(ring, chest.x, chest.z);
     if (q.d > reach || q.len < 3) continue;
     const to = V(q.x - chest.x, 0, q.z - chest.z).normalize(), facing = to.dot(dir);
@@ -233,8 +233,53 @@ export function findBuilding(ctx: GameContext, chest: Vec3, dir: Vec3, reach = 1
   const hit = ctx.world.raycast(chest, to.normalize(), d + 3);
   if (!hit) return null;
   const id = (hit.object as { buildingId?: number } | undefined)?.buildingId;
-  if (id !== undefined && id !== best.b.id) { const o = acc.at(hit.point.x - hit.normal.x, hit.point.z - hit.normal.z) as Info | null; if (!o || rem?.has(o.id)) return null; return { b: o, at: hit.point.clone(), n: hit.normal.clone().setY(0).normalize() }; }
+  if (id !== undefined && id !== best.b.id) { const o = acc.at(hit.point.x - hit.normal.x, hit.point.z - hit.normal.z) as Info | null; if (!o || rem?.has(o.id) || (managed && area(o.footprint) < 180)) return null; return { b: o, at: hit.point.clone(), n: hit.normal.clone().setY(0).normalize() }; }
   return best;
+}
+
+/**
+ * Open a wall through the destruction module and measure the hole it leaves.
+ * Each blow stays under 28, where that module starts dropping whole sections, and the total
+ * stays under 0.3 damage, where overhangs break away.
+ */
+function openWall(ctx: GameContext, b: Info, ring: P2[], q: ReturnType<typeof nearest>, N: Vec3, ground: number, top: number, A: number, size: number) {
+  const T = V(q.nz, 0, -q.nx), e0 = ring[q.e], e1 = ring[(q.e + 1) % ring.length], E = V(e1[0] - e0[0], 0, e1[1] - e0[1]).normalize();
+  const H = top - ground, wood = b.surface === 'wood' || /victorian|house/.test(b.style ?? '');
+  // Mirrors the module's collapse threshold.
+  const lethal = THREE.MathUtils.clamp(38 + Math.log(Math.max(A * (b.topY - b.baseY), 100) / 800) * 8.4, 26, 90) * (wood ? 0.85 : b.surface === 'brick' || b.style === 'brick' ? 0.92 : 1);
+  // Keep the hole to a modest share of the floor so the building keeps its support.
+  const hw = THREE.MathUtils.clamp(Math.min(size * 0.42, Math.sqrt(A * 0.12) * 0.75, q.len * 0.4), 2.2, 5.5);
+  const hh = THREE.MathUtils.clamp(Math.min(hw * 0.85, H * 0.3), 2, 4.5);
+  const margin = Math.min(q.len / 2, hw + 1.5), t = THREE.MathUtils.clamp(q.t, margin, q.len - margin);
+  const c = V(e0[0], 0, e0[1]).addScaledVector(E, t), cy = ground + hh + 0.6;
+  const inward = N.clone().negate();
+
+  let dmg = 0, fell = false;
+  const off = ctx.events.onAny('building:damaged', (e: { id: number; collapsed: boolean; damage?: number }) => { if (e.id === b.id) { dmg = e.damage ?? dmg; fell ||= e.collapsed; } });
+  const hit = (x: number, y: number, power: number) => ctx.destruction.impact({ point: c.clone().addScaledVector(T, x).addScaledVector(N, -0.2).setY(y), radius: 1, power, type: 'physical', dir: inward.clone(), byPlayer: true });
+  {
+    const cap = Math.min(27, lethal * Math.cbrt(0.065));
+    // Outer blows first: a blow into an open spot would only tunnel deeper.
+    const sx = Math.max(1.5, hw - 1.2), sy = Math.max(1.2, hh - 1.2);
+    const pts = [[-sx, -sy], [sx, sy], [sx, -sy], [-sx, sy], [0, sy * 1.3], [0, 0]];
+    for (const [x, y] of pts) {
+      const room = 0.27 - dmg; if (fell || room < 0.01) break;
+      const power = Math.min(cap, lethal * Math.cbrt(room));
+      if (power < 13) break;
+      hit(x, cy + y, power);
+    }
+  }
+  off();
+
+  // Measure the opening with rays through the facade.
+  const depthAt = (x: number, y: number) => { const h = ctx.world.raycast(c.clone().addScaledVector(T, x).addScaledVector(N, 1).setY(y), inward, 9); return h ? h.dist - 1 : 8; };
+  // Sample across the opening so one intact patch doesn't cut the measurement short.
+  const span = (dx: number, dy: number, lim: number) => { let s = 0; const open = (k: number) => [-1.2, 0, 1.2].some((o) => depthAt(dx * k + dy * o, cy + dy * k + dx * o) > 0.8); while (s < lim && open(s + 0.5)) s += 0.5; return s; };
+  const deep = Math.max(depthAt(0, cy), depthAt(1.2, cy), depthAt(-1.2, cy));
+  if (fell || deep < 0.8) return { c, hw, depth: Math.min(4, hw), y0: ground + 0.3, y1: Math.min(top, cy + hh) };
+  const l = span(-1, 0, hw + 1), r = span(1, 0, hw + 1), d = span(0, -1, cy - ground - 0.3), u = span(0, 1, Math.min(hh + 1, top - cy));
+  const w = THREE.MathUtils.clamp((l + r) / 2, 2.5, hw + 0.5);
+  return { c: c.addScaledVector(T, (r - l) / 2), hw: w, depth: THREE.MathUtils.clamp(deep, 3, 4), y0: Math.max(ground + 0.3, cy - Math.max(d, 2.2)), y1: Math.min(top, cy + Math.max(u, 2.2)) };
 }
 
 /** Tear a section out of a real building. The returned object is centred on its own middle. */
@@ -254,7 +299,16 @@ export function tearSection(ctx: GameContext, fx: Fx, t: BuildingTarget, size = 
 
   let planes: Plane[] = [], side: Plane[] = [], y0 = ground, y1 = top, mode: 'whole' | 'top' | 'bite';
   const O = V(q.x, 0, q.z);
-  if (!b.tiers && A < size * size * 1.8 && H < size * 1.5) {
+  const managed = hasDestruction(ctx);
+  if (managed) {
+    mode = 'bite';
+    const o = openWall(ctx, b, ring, q, N, ground, top, A, size);
+    O.copy(o.c);
+    side = [plane(T, O.clone().addScaledVector(T, o.hw)), plane(T.clone().negate(), O.clone().addScaledVector(T, -o.hw)), plane(N.clone().negate(), O.clone().addScaledVector(N, -o.depth)), plane(N, O.clone().addScaledVector(N, 4))];
+    y0 = o.y0; y1 = o.y1;
+    planes = [...side, plane(V(0, -1, 0), V(0, y0, 0))];
+    if (y1 < top) planes.push(plane(V(0, 1, 0), V(0, y1, 0)));
+  } else if (!b.tiers && A < size * size * 1.8 && H < size * 1.5) {
     mode = 'whole'; planes = [plane(V(0, -1, 0), V(0, ground + 0.2, 0))];
   } else if (!b.tiers && A < size * size * 1.6 && H > 9) {
     // lift the upper storeys clean off
@@ -340,8 +394,7 @@ export function tearSection(ctx: GameContext, fx: Fx, t: BuildingTarget, size = 
     if (y1 < top) crust(rest, cut, y1, 16, 0.6);
   }
 
-  // A destruction module owns building state; leave the source to it and only borrow the look.
-  const managed = hasDestruction(ctx);
+  // A destruction module owns building state and has already opened the wall.
   if (managed) disposeTree(rest);
   else {
     let rem = remnants.get(ctx);
