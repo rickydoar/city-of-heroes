@@ -38,6 +38,7 @@ export class RoadFacts {
         const kind = ['highway', 'major', 'street', 'path', 'cablecar', 'rail'].indexOf(rp.kind);
         const r = make(rp, kind, !!o.oneway, o.lanes ?? 0, !!o.bridge, o.sidewalk ?? true, 0, 3);
         r.deck = !!o.deck;
+        if (r.deck) r.shoulder = Math.max(0, (rp.width - r.lanes * (o.laneW ?? 3.5)) / 2);
         return r;
       }
       return null;
@@ -89,6 +90,7 @@ export class Survey {
 }
 
 /** Bridge decks published by the landmarks module, wherever the host exposes them. */
+export const isDeck = (d: any) => d?.points?.length > 1 && (d.deck === true || (typeof d.bridge === 'string' && typeof d.id === 'string'));
 export function findDecks(ctx: any): RoadPath[] {
   const src: any[] = [];
   const take = (o: any) => { if (Array.isArray(o)) for (const d of o) if (d?.points?.length > 1) src.push(d); };
@@ -96,11 +98,15 @@ export function findDecks(ctx: any): RoadPath[] {
   for (const l of [ctx.landmarks, (globalThis as any).__game?.landmarks]) {
     if (Array.isArray(l)) for (const s of l) take(s?.decks); else take(l?.decks);
   }
-  return [...new Set(src)].map((d) => {
-    const one = d.oneway === true ? 1 : Number(d.oneway) || 0;
-    const width = d.width > 0 ? d.width : 18;
-    let lanes = Math.max(1, Math.min(5, Math.floor((width - 2) / 3.3)));
-    if (!one) lanes = Math.max(2, Math.min(6, Math.round((width - 2) / 6.2) * 2));
-    return { points: one < 0 ? [...d.points].reverse() : d.points, width, kind: d.kind ?? 'highway', oneway: !!one, lanes, bridge: true, sidewalk: false, deck: true } as RoadPath;
-  });
+  return [...new Set(src)].map(toDeck);
+}
+export function toDeck(d: any): RoadPath {
+  if (d.deck === true) return d;
+  const one = d.oneway === true ? 1 : Number(d.oneway) || 0;
+  const width = d.width > 0 ? d.width : 18;
+  // matches the lane paint of the Golden Gate (3+3) and Bay Bridge (5) decks
+  let lanes = Math.max(1, Math.min(5, Math.round(width / 3.5)));
+  if (!one) lanes = Math.max(2, Math.min(6, Math.round(width / 6.3) * 2));
+  const laneW = Math.min(width / lanes, one ? 3.66 : 3.15);
+  return { points: one < 0 ? [...d.points].reverse() : d.points, width, kind: d.kind ?? 'highway', oneway: !!one, lanes, laneW, bridge: true, sidewalk: false, deck: true } as RoadPath;
 }

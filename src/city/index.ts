@@ -224,7 +224,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
   any('bridge:collapse', (e) => {
     const p = vec(e.point); if (!p) return;
     const r = clamp((e.length ?? 40) / 2, 8, 150);
-    traffic.gaps.push({ x: p.x, y: p.y, z: p.z, r, until: U.uTime.value + 240 });
+    traffic.gaps.push({ x: p.x, y: p.y, z: p.z, r, until: U.uTime.value + 20 });
     for (const c of [...traffic.cars]) if (Math.abs(c.y - p.y) < 15 && Math.hypot(c.x - p.x, c.z - p.z) < r) { props.detach(c.t); c.t.spin.set(R.sym(1), 0, R.sym(1)); }
     alarm(p, r + 100);
   });

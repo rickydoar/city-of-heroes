@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { RoadPath, WorldSystem } from '@/contracts';
 import { Grid, clamp, hash2 } from './util';
-import { RoadFacts, type RoadInfo, type Survey } from './survey';
+import { RoadFacts, isDeck, toDeck, type RoadInfo, type Survey } from './survey';
 
 export interface RNode { id: number; x: number; y: number; z: number; edges: Edge[]; trim: number; signal: boolean; phase: number; stop: boolean }
 export interface Edge {
@@ -95,8 +95,11 @@ export class RoadNet {
     let changed = false;
     for (const [k, r] of this.raws) if (r.maxX < p.x - R * 1.3 || r.minX > p.x + R * 1.3 || r.maxZ < p.z - R * 1.3 || r.minZ > p.z + R * 1.3) { this.raws.delete(k); changed = true; }
     let list = this.world.roadsNear(p, R) ?? [];
+    // a host may also append decks to roadsNear
+    const inline = list.some(isDeck) ? list.filter(isDeck) : [];
+    if (inline.length) list = list.filter((d) => !isDeck(d));
     const info = this.facts.lookup(p.x, p.z, R, list);
-    const more = this.extra.filter((d) => d.points.some((q) => Math.abs(q.x - p.x) < R && Math.abs(q.z - p.z) < R));
+    const more = [...this.extra, ...inline.map(toDeck)].filter((d) => d.points.some((q) => Math.abs(q.x - p.x) < R && Math.abs(q.z - p.z) < R));
     if (more.length) { list = [...list, ...more]; info.push(...this.facts.lookup(p.x, p.z, R, more)); }
     for (let i = 0; i < list.length; i++) {
       const rp = list[i];
@@ -240,9 +243,10 @@ export class RoadNet {
     this.surveyed = !!this.survey && (this.facts.known || (tried > 8 && hits / tried > 0.25));
     for (const n of this.nodes) {
       const roads = n.edges.filter((e) => isRoad(e.kind));
+      if (roads.length > 1 && roads.some((e) => e.info?.deck)) { n.trim = 10; continue; } // room to blend lanes across the join
       if (roads.length >= 3) {
         const real = roads.filter((e) => !e.info?.service);
-        if (real.length < 3 || roads.some((e) => e.info?.deck)) { n.trim = 0; continue; } // driveway or deck join
+        if (real.length < 3) { n.trim = 0; continue; } // driveway
         const wmax = Math.max(...real.map((e) => e.width));
         n.trim = wmax / 2 + 1.5;
         if (this.surveyed) {

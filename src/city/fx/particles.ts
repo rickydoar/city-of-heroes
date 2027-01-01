@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { getNoise } from '../atlas';
 import { U } from '../util';
 
-/** Fire with negative heat is an upright flame. Burst and Blast play one-shot simulations. */
+/** Fire with negative heat is an upright flame; a floor >= 0 then names the anchor it rides on. Burst and Blast play one-shot simulations. */
 export const enum P { Smoke = 0, Fire = 1, Glow = 2, Spark = 3, Dust = 4, Water = 5, Flash = 6, Blast = 7, Mist = 8, Trail = 9, Burst = 10 }
+
+export const ANCHORS = 64;
 
 export interface Puff {
   x: number; y: number; z: number; vx: number; vy: number; vz: number;
@@ -18,7 +20,7 @@ attribute vec4 a1; // vel, life
 attribute vec4 a2; // s0, s1, drag, grav
 attribute vec4 a3; // rgba
 attribute vec4 a4; // type, seed, floor, heat
-uniform float uTime; uniform vec2 uWind; uniform vec3 uSunDir;
+uniform float uTime; uniform vec2 uWind; uniform vec4 uAnchor[${ANCHORS}]; uniform vec3 uSunDir;
 varying vec2 vUv; varying vec4 vCol; varying vec4 vInfo; varying vec3 vSun; varying float vHeat; varying vec2 vH; varying vec2 vUp;
 #include <fog_pars_vertex>
 #include <common>
@@ -40,7 +42,9 @@ void main(){
   }
   float grow = 1.0 - (1.0-t)*(1.0-t)*(1.0-t*0.5);
   float size = mix(a2.x, a2.y, type == 3.0 ? t : grow);
-  if (p.y < a4.z) { p.y = a4.z; vel.y = 0.0; }
+  float flr = a4.z, ride = 1.0;
+  if (flame && flr >= 0.0) { vec4 an = uAnchor[int(flr+0.5)]; p += an.xyz; ride = an.w; flr = -1e5; }
+  if (p.y < flr) { p.y = flr; vel.y = 0.0; }
   vec4 mvPosition = viewMatrix * vec4(p, 1.0);
   vec2 c = position.xy;
   vec3 sun = normalize(mat3(viewMatrix)*uSunDir);
@@ -73,11 +77,11 @@ void main(){
   vUp = inv*vec2(0.,1.); vUp.x *= flip;
   // height of this corner above the floor, for soft ground contact
   vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-  vH = vec2(p.y + camUp.y*off.y - a4.z, max(size*(type == 7.0 ? 0.08 : once ? 0.25 : 0.6), 0.3));
+  vH = vec2(p.y + camUp.y*off.y - flr, max(size*(type == 7.0 ? 0.08 : once ? 0.25 : 0.6), 0.3));
   float fadeIn = smoothstep(0.0, smoky ? 0.12 : flame ? 0.2 : once ? 0.01 : 0.03, t);
   float fadeOut = 1.0 - smoothstep(smoky ? 0.5 : flame ? 0.5 : once ? 0.7 : 0.6, 1.0, t);
   float nearF = smoothstep(0.2, 0.5 + size*0.9 + 0.8, -mvPosition.z);
-  vCol = vec4(a3.rgb, a3.a*fadeIn*fadeOut*nearF);
+  vCol = vec4(a3.rgb, a3.a*fadeIn*fadeOut*nearF*ride);
   vInfo = vec4(type, seed, t, age);
   vHeat = a4.w;
   gl_Position = projectionMatrix * mvPosition;
@@ -237,6 +241,7 @@ export class Particles {
   private head = 0; private lo = Infinity; private hi = -1; private wrapped = false;
   readonly o: Puff = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, s0: 1, s1: 1, r: 1, g: 1, b: 1, a: 1, drag: 1, grav: 0, type: P.Smoke, delay: 0, floor: -1e5, heat: 0 };
   emitted = 0;
+  readonly anchors = Array.from({ length: ANCHORS }, () => new THREE.Vector4());
 
   constructor(parent: THREE.Object3D, public cap: number, order: number) {
     const g = new THREE.InstancedBufferGeometry();
@@ -252,7 +257,7 @@ export class Particles {
     const m = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, fog: true, transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, side: THREE.DoubleSide, forceSinglePass: true,
-      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTime: U.uTime, uWind: U.uWind, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uAmb: U.uAmb, uNoise: { value: getNoise() }, ...sheets },
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uAnchor: { value: this.anchors }, uTime: U.uTime, uWind: U.uWind, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uAmb: U.uAmb, uNoise: { value: getNoise() }, ...sheets },
     });
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = order;
     parent.add(this.mesh);

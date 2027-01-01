@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext, SurfaceKind, SoundHandle } from '@/contracts';
-import { Particles, P } from './particles';
+import { Particles, P, ANCHORS } from './particles';
 import { Debris, D } from './debris';
 import { getNoise } from '../atlas';
 import { R, U, clamp, sfx, loopSfx, type Budget } from '../util';
@@ -26,7 +26,7 @@ export interface Emitter {
   pos: THREE.Vector3; follow?: () => THREE.Vector3 | null;
   size: number; life: number; age: number; acc: number; acc2: number;
   light?: { position: THREE.Vector3; intensity: number; release(): void } | null;
-  sound?: SoundHandle | null; floor: number; height: number; power: number;
+  sound?: SoundHandle | null; floor: number; height: number; power: number; anchor: number;
 }
 
 const _v = new THREE.Vector3(), _c = new THREE.Color(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
@@ -36,6 +36,7 @@ export class Fx {
   emitters: Emitter[] = [];
   private decals: THREE.InstancedMesh; private decalI = 0; private decalA: THREE.InstancedBufferAttribute;
   private lights = 0;
+  private nextAnchor = 0;
   private timers: { t: number; fn: () => void }[] = [];
   /** Recent large bursts, to avoid doubling collapse effects. */
   recent: { x: number; z: number; t: number; amt: number }[] = [];
@@ -260,7 +261,8 @@ export class Fx {
       const i = this.emitters.findIndex((e) => e.kind !== 'collapse');
       if (i >= 0) this.kill(i);
     }
-    const e: Emitter = { kind, pos: pos.clone(), follow, size, life, age: 0, acc: 0, acc2: 0, floor: this.floorAt(pos.x, pos.y, pos.z), height, power: 1 };
+    const e: Emitter = { kind, pos: pos.clone(), follow, size, life, age: 0, acc: 0, acc2: 0, floor: this.floorAt(pos.x, pos.y, pos.z), height, power: 1, anchor: -1 };
+    if (kind === 'fire' && follow) { e.anchor = this.nextAnchor; this.nextAnchor = (this.nextAnchor + 1) % ANCHORS; this.glow.anchors[e.anchor].set(pos.x, pos.y, pos.z, 1); }
     if (kind === 'fire' && this.lights < this.B.lights && !this.far(pos.x, pos.y, pos.z, 120)) {
       e.light = this.light(_v.copy(pos).setY(pos.y + 1.5), 0xff7a2a, Math.min(3, 1.5 * size), 16 * size, Infinity);
       if (e.light) this.lights++;
@@ -274,6 +276,7 @@ export class Fx {
     const e = this.emitters[i];
     if (e.light) { e.light.release(); this.lights--; }
     e.sound?.stop(1);
+    if (e.anchor >= 0) this.glow.anchors[e.anchor].w = 0;
     this.emitters.splice(i, 1);
   }
   clearEmitters(p?: THREE.Vector3, r = 0) {
@@ -298,7 +301,6 @@ export class Fx {
     const o = this.smoke.at(fire ? P.Smoke : P.Dust, x, y, z, fire ? 2.2 : 1.4, size * 0.4, size * 1.6);
     if (fire) { o.r = o.g = o.b = 0.03; o.a = 0.6; o.heat = 0.4; } else { o.r = 0.2; o.g = 0.18; o.b = 0.16; o.a = 0.25; }
     o.vy = 1; o.drag = 1; this.smoke.emit();
-    if (fire) { const f = this.glow.at(P.Fire, x, y, z, 0.4, size * 0.8, size * 0.5); f.vy = 2; f.heat = 1; f.a = 0.7; this.glow.emit(); }
   }
 
   update(dt: number) {
@@ -309,7 +311,7 @@ export class Fx {
     for (let i = this.emitters.length - 1; i >= 0; i--) {
       const e = this.emitters[i];
       e.age += dt;
-      if (e.follow) { const f = e.follow(); if (!f) { this.kill(i); continue; } e.pos.copy(f); }
+      if (e.follow) { const f = e.follow(); if (!f) { this.kill(i); continue; } e.pos.copy(f); if (e.anchor >= 0) this.glow.anchors[e.anchor].set(f.x, f.y, f.z, 1); }
       if (e.age > e.life) { this.kill(i); continue; }
       if (e.kind !== 'collapse' && this.far(e.pos.x, e.pos.y, e.pos.z, 450)) continue;
       this.step(e, dt, now);
@@ -330,7 +332,9 @@ export class Fx {
       case 'fire': {
         for (let i = rate(7 * Math.min(2, s) * (0.4 + 0.6 * fade)); i > 0; i--) {
           const fs = R.range(0.8, 1.4) * s * (0.4 + 0.6 * fade);
-          const o = this.glow.at(P.Fire, x + R.sym(0.8 * s), y - 0.3, z + R.sym(0.8 * s), R.range(1.0, 1.8), fs, fs * 0.9);
+          const ride = e.anchor >= 0;
+          const o = this.glow.at(P.Fire, (ride ? 0 : x) + R.sym(0.8 * s), (ride ? 0 : y) - 0.3, (ride ? 0 : z) + R.sym(0.8 * s), R.range(1.0, 1.8), fs, fs * 0.9);
+          if (ride) o.floor = e.anchor;
           o.vy = R.range(0.2, 0.8) * Math.sqrt(s); o.vx = R.sym(0.3) + U.uWind.value.x * 0.4; o.vz = R.sym(0.3); o.drag = 0.5; o.heat = -1; o.a = 0.8; this.glow.emit();
         }
         for (let i = rate(6, true); i > 0; i--) {
@@ -354,14 +358,14 @@ export class Fx {
       }
       case 'geyser': {
         const h = (0.35 + 0.65 * fade) * (0.92 + 0.08 * Math.sin(now * 9));
-        for (let i = rate(70); i > 0; i--) {
-          const o = this.smoke.at(P.Water, x + R.sym(0.08), y, z + R.sym(0.08), R.range(1.6, 2.4), 0.07, 0.05);
-          o.vy = R.range(13, 19) * h; o.vx = R.sym(1.6); o.vz = R.sym(1.6); o.grav = 13; o.drag = 0.15; o.a = 0.55; o.r = 0.85; o.g = 0.93; o.b = 1; this.smoke.emit();
+        for (let i = rate(90); i > 0; i--) {
+          const o = this.smoke.at(P.Water, x + R.sym(0.08), y, z + R.sym(0.08), R.range(1.6, 2.4), 0.06, 0.04);
+          o.vy = R.range(12, 17) * h; o.vx = R.sym(1.8); o.vz = R.sym(1.8); o.grav = 13; o.drag = 0.15; o.a = 0.4; o.r = 0.7; o.g = 0.78; o.b = 0.85; this.smoke.emit();
         }
-        for (let i = rate(26, true); i > 0; i--) {
-          const o = this.smoke.at(P.Mist, x, y + 0.2, z, R.range(1.3, 2.0), 0.25, R.range(1.4, 2.4));
-          o.vy = R.range(14, 20) * h; o.vx = R.sym(1.2); o.vz = R.sym(1.2); o.grav = 9; o.drag = 0.9; o.a = 0.5; o.r = 0.92; o.g = 0.96; o.b = 1; this.smoke.emit();
-          if (R.chance(0.3)) { const m = this.smoke.at(P.Mist, x + R.sym(2.5), e.floor + 0.3, z + R.sym(2.5), 1.8, 0.6, 2.2); m.vy = 0.8; m.vx = R.sym(1.5); m.vz = R.sym(1.5); m.a = 0.25; this.smoke.emit(); }
+        for (let i = rate(22, true); i > 0; i--) {
+          const o = this.smoke.at(P.Mist, x, y + 0.2, z, R.range(1.1, 1.7), 0.15, R.range(0.9, 1.6));
+          o.vy = R.range(13, 18) * h; o.vx = R.sym(0.9); o.vz = R.sym(0.9); o.grav = 11; o.drag = 0.9; o.a = 0.32; o.r = 0.72; o.g = 0.78; o.b = 0.84; this.smoke.emit();
+          if (R.chance(0.3)) { const m = this.smoke.at(P.Mist, x + R.sym(2.5), e.floor + 0.3, z + R.sym(2.5), 1.8, 0.6, 2); m.vy = 0.8; m.vx = R.sym(1.5); m.vz = R.sym(1.5); m.a = 0.18; m.r = 0.72; m.g = 0.78; m.b = 0.84; this.smoke.emit(); }
         }
         break;
       }

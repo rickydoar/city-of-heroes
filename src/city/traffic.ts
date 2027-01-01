@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext } from '@/contracts';
-import { RoadNet, laneSample, laneOff, mkSample, signalState, drivable, isTrack, type Edge, type RNode } from './roads';
+import { RoadNet, laneSample, laneOff, mkSample, project, signalState, drivable, isTrack, type Edge, type RNode } from './roads';
 import type { PropSys, Thing } from './props';
 import type { VehicleModel } from './models/vehicles';
 import { pickVehicle } from './street';
@@ -24,6 +24,13 @@ export class Traffic {
   /** Collapsed bridge spans. */
   gaps: { x: number; y: number; z: number; r: number; until: number }[] = [];
   private inGap(x: number, y: number, z: number, pad = 0) { return this.gaps.some((g) => Math.abs(g.y - y) < 15 && Math.hypot(g.x - x, g.z - z) < g.r + pad); }
+  /** Gaps stay closed to traffic until the span is rebuilt. */
+  private stillOpen(g: Traffic['gaps'][number], now: number) {
+    const f = this.ctx.world.floorHeight(g.x, g.z, g.y + 5);
+    if (f > g.y - 6) return false;
+    g.until = now + 5;
+    return true;
+  }
   hazards: { x: number; z: number; r: number; until: number }[] = [];
 
   constructor(private ctx: GameContext, private net: RoadNet, private props: PropSys, private models: Record<string, VehicleModel>, private list: VehicleModel[], private B: Budget) {}
@@ -72,8 +79,9 @@ export class Traffic {
     let total = 0; const w: number[] = [];
     for (const e of roads) {
       // favour what is near the player
-      const dd = Math.hypot((e.minX + e.maxX) / 2 - focus.x, (e.minZ + e.maxZ) / 2 - focus.z) / this.B.trafficR;
-      total += e.len * e.lanes * (e.kind === 'street' ? 0.7 : 1.4) * (initial ? 1.6 - dd : 1); w.push(total);
+      const long = e.len > this.B.trafficR * 2;
+      const dd = (long ? project(e, focus.x, focus.z).d : Math.hypot((e.minX + e.maxX) / 2 - focus.x, (e.minZ + e.maxZ) / 2 - focus.z)) / this.B.trafficR;
+      total += Math.min(e.len, this.B.trafficR * 2) * e.lanes * (e.kind === 'street' ? 0.7 : 1.4) * (initial ? Math.max(0.1, 1.6 - dd) : 1); w.push(total);
     }
     const cap = Math.min(target, Math.floor(total / 28));
     let tries = initial ? cap * 3 : 4;
@@ -89,7 +97,13 @@ export class Traffic {
     const lane = m.kind === 'bus' ? e.lanes - 1 : R.int(e.lanes - (e.info?.transit && e.lanes > 1 ? 1 : 0));
     const t0 = dir > 0 ? e.trimA : e.trimB, t1 = e.len - (dir > 0 ? e.trimB : e.trimA);
     if (t1 - t0 < 4) return null;
-    const s = R.range(t0 + 1, t1 - 1);
+    let lo = t0 + 1, hi = t1 - 1;
+    if (e.len > this.B.trafficR * 2) { // only the stretch in range of a long span
+      const q = project(e, focus.x, focus.z).s, at = dir > 0 ? q : e.len - q;
+      lo = Math.max(lo, at - this.B.trafficR); hi = Math.min(hi, at + this.B.trafficR);
+      if (hi <= lo) return null;
+    }
+    const s = R.range(lo, hi);
     laneSample(e, dir, s, laneOff(e, lane), A);
     const d = Math.hypot(A.x - focus.x, A.z - focus.z);
     if (d > this.B.trafficR || (!anywhere && d < this.B.trafficR * 0.55)) return null;
@@ -144,7 +158,7 @@ export class Traffic {
 
   update(dt: number, focus: THREE.Vector3) {
     const now = U.uTime.value;
-    if (this.gaps.length && this.gaps[0].until < now) this.gaps.shift();
+    if (this.gaps.length && this.gaps[0].until < now) this.gaps = this.gaps.filter((g) => g.until >= now || this.stillOpen(g, now));
     if (this.hazards.length) this.hazards = this.hazards.filter((h) => h.until > now);
     this.spawnT -= dt;
     if (this.spawnT <= 0) { this.spawnT = 0.25; this.populate(focus, false); }
@@ -197,7 +211,7 @@ export class Traffic {
     } else want = Math.min(want, c.turn.vmax);
 
     // buses and cable cars pause at stops
-    if ((c.m.kind === 'bus' || c.m.kind === 'cablecar') && !c.turn && c.panic <= 0) {
+    if ((c.m.kind === 'bus' || c.m.kind === 'cablecar') && !c.turn && c.panic <= 0 && c.e.kind !== 'highway') {
       c.stopT -= dt;
       if (c.stopT < 0) { want = 0; if (c.stopT < -6) c.stopT = R.range(25, 45); if (c.m.kind === 'cablecar' && c.stopT < -5 && c.stopT + dt >= -5) sfx(this.ctx, 'amb.cablecar', c.t.position, 0.6, 1, 3); }
     }
@@ -266,6 +280,7 @@ export class Traffic {
       const end = this.endS(c);
       if (c.s >= end) {
         if (!c.next) {
+          if (c.e.info?.deck) { this.drop(c); return; } // tunnel portal or map edge
           if (c.e.oneway && !isTrack(c.e.kind)) { if (dist > 50) { this.drop(c); return; } }
           c.next = { e: c.e, dir: -c.dir, lane: 0 };
         }

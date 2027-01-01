@@ -36,7 +36,7 @@ Traffic, parked cars, street props and pedestrians are built from `ctx.world.roa
 - Signals, stop signs, bus stops, hydrants, benches, meters and other furniture come from real survey data (`public/city/geo.bin`) when the world's roads line up with San Francisco. Elsewhere placement is procedural.
 - Optional `RoadPath` fields `oneway`, `lanes`, `bridge`, `sidewalk` are honored. Without them the module reads the same facts from the San Francisco world's internal road table (`world.data.r`, `world.col.roadsNear`) and matches its painted lanes, road lift (0.07 m) and sidewalk lift (0.16 m).
 - Props avoid `world.exclusions`.
-- Bridge traffic uses `decks` from `world.decks`, `ctx.decks`, `ctx.landmarks[].decks` or `window.__game.landmarks[].decks`.
+- Bridge traffic uses `decks` from `world.decks`, `ctx.decks`, `ctx.landmarks[].decks` or `window.__game.landmarks[].decks` (the only one the engine fills today), or deck entries appended to `world.roadsNear`. After `bridge:collapse`, cars on the span fall and others wait until the deck is back.
 
 ## Events
 Emitted:
@@ -59,7 +59,7 @@ Consumed: `world:destroyed`, `ability:cast`, `player:landed`, `entity:killed`, `
 - The player walks through parked cars and props; nothing collides the player with them.
 - Resting bodies don't stack on each other, and cars don't change lanes.
 - Cable cars, streetcars, boats and birds are modelled in code and look simpler than the sourced cars.
-- Traffic on the lower Bay Bridge deck can fail to cross the join from the viaduct.
+- Traffic vanishes at the Yerba Buena tunnel portals and at the Oakland end of the Bay Bridge, where no road continues.
 - Knocked-down pedestrians tip over rigidly.
 - Rebuilding the road graph costs about 10 ms every 90 m of travel.
 
