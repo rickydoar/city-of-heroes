@@ -161,9 +161,9 @@ export class Hub {
   conductive(c: Cell) { return c.wet > 0 || (c.surf === 'water' && c.frost <= 0) || (this.mods.superconductor && c.frost > 0); }
 
   props(p: Vec3, r: number, maxMass?: number): Prop[] { try { return this.ctx.props?.query(p, r, maxMass) ?? []; } catch { return []; } }
-  static flammable(pr: Prop) { return pr.surface === 'wood' || pr.surface === 'foliage' || pr.surface === 'grass' || /tree|bush|crate|bench|wood/.test(pr.kind); }
+  static flammable(pr: Prop) { return pr.surface === 'wood' || pr.surface === 'foliage' || pr.surface === 'grass' || /tree|bush|crate|bench|wood|planter|tyre/.test(pr.kind); }
   static metal(pr: Prop) { return pr.surface === 'metal' || /car|bus|truck|lamp|pole|hydrant|sign|vehicle|taxi|tram/.test(pr.kind); }
-  static vehicle(pr: Prop) { return /car|bus|truck|taxi|vehicle|van|cab|barrel|propane|fuel|gas/.test(pr.kind); }
+  static vehicle(pr: Prop) { return !/cart|handtruck|cablecar|bush/.test(pr.kind) && /car|bus|truck|taxi|vehicle|van|cab|barrel|propane|fuel|gas|jerrycan|generator/.test(pr.kind); }
 
   igniteProp(pr: Prop) {
     if (this.burning.has(pr) || pr.held || this.burning.size > 24) return false;

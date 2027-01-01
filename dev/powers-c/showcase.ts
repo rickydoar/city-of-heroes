@@ -33,7 +33,7 @@ const group = (x: number, z: number, n = 5, r = 4): [number, number][] => Array.
 export const scenes: Record<string, Scene> = {
   bolt: { title: 'Fire Bolt', sub: 'Level 1', dur: 3, setup(s) {
     const g = stage(s, ['fire'], 0, V(-3, 0, 0)); const f = g.foes([[3, -12], [5, -13]], 3); s.aim.e = f[0];
-    return tl(s, dolly(V(-5.5, 1.7, 4.5), V(-5, 1.8, 3.5), V(0.5, 1.5, -7), 3), [0.3, 0.9, 1.5, 2.1].map((t) => [t, () => g.cast('fire.bolt')]));
+    return tl(s, dolly(V(2, 2, 7), V(2.5, 2.1, 6), V(0, 1.4, -6), 3), [0.3, 0.9, 1.5, 2.1].map((t) => [t, () => g.cast('fire.bolt')]));
   } },
   hero: { title: 'Flame Jet', sub: 'Mid mastery', dur: 4.5, setup(s) {
     const g = stage(s, ['fire'], MID, V(-5, 0, 2));

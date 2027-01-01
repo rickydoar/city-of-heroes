@@ -35,7 +35,7 @@ function stage(ctx: GameContext, at: Vec3, period: number, script: (s: Stage) =>
   go();
   let n = 0;
   fx.run((_, t) => { if (t >= (n + 1) * period) { n++; go(); } }, loop);
-  return () => { fx.clearOwner(loop); clear(); h.autoStop(); };
+  return () => { fx.clearOwner(loop); clear(); if (!h.drivers.length) fx.clear(); h.autoStop(); };
 }
 
 export function firePreview(ctx: GameContext, at: Vec3) {
