@@ -98,7 +98,7 @@ export function nova(fx: Fx, p: Vec3, r: number, o: { spikes?: number; h?: numbe
 
 /** A flying lance of ice trailing vapor. Move `.pos` and call `aim`. */
 export function bolt(fx: Fx, p: Vec3, dir: Vec3, size = 0.5, o: IceOpts & { kind?: ShapeKind; trail?: number } = {}) {
-  const c = fx.ice(o.kind ?? 'lance', p, size, { mode: 'scale', grow: 0.08, life: 10, dir, clarity: 0.7, frost: 0.3, ...o });
+  const c = fx.ice(o.kind ?? 'lance', p, size, { mode: 'scale', grow: 0.03, life: 10, dir, clarity: 0.6, frost: 0.45, ...o });
   const last = p.clone(); let acc = 0; const spin = rnd(-8, 8); const d = dir.clone().normalize(); const q = new THREE.Quaternion(); let roll = 0;
   const h = {
     pos: c.pos, ice: c, alive: true,
@@ -109,11 +109,11 @@ export function bolt(fx: Fx, p: Vec3, dir: Vec3, size = 0.5, o: IceOpts & { kind
     if (!h.alive || !c.alive) { h.alive = false; return false; }
     const mv = V().subVectors(c.pos, last); const dist = mv.length(); if (dist > 1e-3) d.lerp(mv.normalize(), 0.5).normalize();
     roll += spin * dt; c.quat.setFromUnitVectors(UP, d).multiply(q.setFromAxisAngle(UP, roll));
-    acc += dist; const stepL = Math.max(0.5, size * 1.2) / (o.trail ?? 1);
+    acc += dist; const stepL = Math.max(0.4, size * 0.8) / (o.trail ?? 1);
     let n = 0;
-    while (acc > stepL && n++ < 6) {
+    while (acc > stepL && n++ < 10) {
       acc -= stepL; const t = Math.random(); const x = lerp(last.x, c.pos.x, t), y = lerp(last.y, c.pos.y, t), z = lerp(last.z, c.pos.z, t);
-      if (Math.random() < fx.scale) fx.emit({ kind: n % 2 ? 'wisp' : 'vapor', x, y, z, vx: rnd(-0.4, 0.4) - d.x, vy: rnd(-0.3, 0.3) - d.y, vz: rnd(-0.4, 0.4) - d.z, life: rnd(0.5, 1.0), size: size * 0.35, size1: size * 1.5, alpha: 0.22, drag: 2, grav: 0.4 });
+      if (Math.random() < fx.scale) fx.emit({ kind: n % 2 ? 'wisp' : 'vapor', x, y, z, vx: rnd(-0.4, 0.4) - d.x, vy: rnd(-0.3, 0.3) - d.y, vz: rnd(-0.4, 0.4) - d.z, life: rnd(0.5, 1.0), size: size * 0.45, size1: size * 1.4, alpha: 0.3, drag: 2, grav: 0.4 });
       fx.emit({ kind: Math.random() < 0.5 ? 'glint' : 'flake', x: x + rnd(-0.2, 0.2) * size, y: y + rnd(-0.2, 0.2) * size, z: z + rnd(-0.2, 0.2) * size, vx: rnd(-1, 1), vy: rnd(-1, 1), vz: rnd(-1, 1), life: rnd(0.3, 0.8), size: 0.02 + size * 0.02, size1: 0.01, alpha: 1, grav: 3 });
     }
     acc = Math.min(acc, stepL); last.copy(c.pos);

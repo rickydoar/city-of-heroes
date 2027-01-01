@@ -25,14 +25,14 @@ function castLance(k: Kit) {
   k.s.hand = !k.s.hand; k.s.shots = (k.s.shots ?? 0) + 1;
   const from = k.sock(k.s.hand ? 'handR' : 'handL');
   k.p.avatar.play(k.s.hand ? 'castOne' : 'castOneL', { duration: 0.35 });
-  const size = k.L(0.55, 1.3), dir = V().subVectors(a.point, from).normalize();
+  const size = k.L(0.8, 1.3), dir = V().subVectors(a.point, from).normalize();
   const heavy = k.has('icicle') && k.s.shots % 4 === 0 && k.log('icicle');
   const pierce = k.use('splinter');
   const to = pierce ? from.clone().addScaledVector(dir, Math.min(90, from.distanceTo(a.point) + 15)) : a.point;
   if (pierce) { const w = k.ctx.world.raycast(from, dir, from.distanceTo(to)); if (w) to.copy(w.point); }
   k.fx.mist(from, 0.15, 2, { size: 0.4 + size * 0.3, speed: 3, dir, life: 0.7 });
   k.fx.sound('ice.cast', from, 0.6, rnd(0.9, 1.15));
-  f.lance(from, to, heavy ? 26 : 11, { size: heavy ? size * 2 : size, target: a.entity, pierce, chill: heavy ? 3 : 1.4, splash: heavy ? 5 : k.m > 0.5 ? 2.5 : 0, normal: a.normal, id: 'ice.lance',
+  f.lance(from, to, heavy ? 26 : 11, { size: heavy ? size * 2 : size, target: a.entity, pierce, chill: heavy ? 3 : 1.4, splash: heavy ? 5 : k.m > 0.5 ? 2.5 : 0, speed: 55, normal: a.normal, id: 'ice.lance',
     onHit: (p, e) => { if (heavy) { k.fx.shake(0.25); f.erupt(p, 2.5 + k.m * 2, 8, { n: 3, life: 2 }); } k.fire('lanceHit', p, e ?? a.entity, dir); } });
   if (k.use('fan')) for (const s of [-1, 1]) {
     const t = k.near(a.point, 14, 4).filter((e) => e !== a.entity)[s > 0 ? 1 : 0];
