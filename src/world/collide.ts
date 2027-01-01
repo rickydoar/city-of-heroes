@@ -15,6 +15,7 @@ export class Collider {
   segs: number[] = []; // ax ay az bx by bz hw road
   segGrid = new Map<number, number[]>();
   deckGrid = new Map<number, Deck[]>();
+  private quayGrid = new Map<number, Deck[]>();
   roadGrid = new Map<number, number[]>();
   stamp: Uint32Array; sid = 1;
 
@@ -51,7 +52,7 @@ export class Collider {
           }
       }
     }
-    for (const k of d.decks) for (let x = Math.floor(k.minX / 128); x <= Math.floor(k.maxX / 128); x++) for (let z = Math.floor(k.minZ / 128); z <= Math.floor(k.maxZ / 128); z++) push(this.deckGrid, x * 4096 + z, k);
+    for (const k of d.decks) for (let x = Math.floor(k.minX / 128); x <= Math.floor(k.maxX / 128); x++) for (let z = Math.floor(k.minZ / 128); z <= Math.floor(k.maxZ / 128); z++) push(k.k === 3 ? this.quayGrid : this.deckGrid, x * 4096 + z, k);
   }
   private ci(v: number) { const c = Math.floor(v / CELL); return c < 0 ? 0 : c >= this.gn ? this.gn - 1 : c; }
 
@@ -76,7 +77,14 @@ export class Collider {
     return -1;
   }
 
-  ground(x: number, z: number) { return this.d.terrain.height(x, z); }
+  ground(x: number, z: number) {
+    const h = this.d.terrain.height(x, z);
+    if (h < 4) { // the quay edge overhangs sunken terrain
+      const l = this.quayGrid.get(Math.floor(x / 128) * 4096 + Math.floor(z / 128));
+      if (l) for (const k of l) if (k.y > h && deckContains(k, x, z)) return k.y;
+    }
+    return h;
+  }
   /** Stacked masses of a stepped tower, or null for a plain prism. */
   tiers(i: number): Tier[] | null {
     if (this.d.b.h[i] < 48) return null;
@@ -126,9 +134,10 @@ export class Collider {
 
   isWater(x: number, z: number) {
     if (this.deck(x, z)) return false;
-    return this.d.terrain.height(x, z) < 0 || !!this.deck(x, z, true);
+    return this.ground(x, z) < 0 || !!this.deck(x, z, true);
   }
 
+  private inDetail(x: number, z: number) { const D = this.d.terrain.detail; return !!D && x > D.x0 && x < D.x1 && z > D.z0 && z < D.z1; }
   surfaceKind(x: number, z: number): SurfaceKind {
     if (this.deck(x, z)) return this.deck(x, z)!.k === 1 ? 'wood' : 'concrete';
     if (this.isWater(x, z)) return 'water';
@@ -137,7 +146,7 @@ export class Collider {
       case CV.ROAD: case CV.ASPHALT: return 'asphalt';
       case CV.GRASS: case CV.PITCH: case CV.DRY: case CV.FLOWER: case CV.WET: case CV.FOREST: return 'grass';
       case CV.SAND: case CV.DIRT: case CV.YARD: return 'dirt';
-      case CV.WATER: return 'water';
+      case CV.WATER: return this.inDetail(x, z) ? 'dirt' : 'water';
       default: return 'concrete';
     }
   }

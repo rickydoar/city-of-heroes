@@ -22,8 +22,6 @@ export interface BuildingInfoEx extends BuildingInfo {
   windowWidth: number; windowHeight: number; windowSill: number;
   trimColor: number;
   roof: 'flat' | 'gabled' | 'hipped';
-  /** True when the facade is a photo texture whose windows ignore the grid. */
-  photoFacade: boolean;
   /** Stepped towers only, bottom to top. */
   tiers?: { footprint: Ring; minY: number; topY: number }[];
 }
@@ -58,10 +56,9 @@ export function buildingAccess(d: WorldData, col: Collider, stream: Streamer, gf
       surface: L.tower ? (L.tower.pattern === 0 || L.tower.pattern === 5 ? 'glass' : 'concrete') : L.st.surface,
       style: STYLE_NAMES[L.si], color, floorHeight: L.fh, groundFloorHeight: L.gh || L.fh, bayWidth: L.bay, edges,
       minY: base + b.minh[i], gridStart: L.gh,
-      floors: L.tower ? Math.floor((b.h[i] - 3 - L.gh) / L.fh) : Math.min(L.floors, Math.floor((b.h[i] + 0.8 - L.gh) / L.fh)),
+      floors: L.tower ? Math.floor((b.h[i] - 1.2 - L.gh) / L.fh) : Math.min(L.floors, Math.floor((b.h[i] + 0.8 - L.gh) / L.fh)),
       windowWidth: L.ww, windowHeight: L.wh, windowSill: (1 - L.wh) * (L.tower ? 0.5 : 0.55),
       trimColor: L.trim, roof: b.flags[i] & BF.PITCH && n === 4 ? (b.flags[i] & BF.HIP ? 'hipped' : 'gabled') : 'flat',
-      photoFacade: L.photo >= 0,
     };
     if (tiers) out.tiers = tiers.map((t) => ({ footprint: flip(t.v, 0, n), minY: base + t.y0, topY: base + t.y1 }));
     if (cache.size > 6000) cache.clear();
@@ -69,7 +66,8 @@ export function buildingAccess(d: WorldData, col: Collider, stream: Streamer, gf
     return out;
   };
 
-  return {
+  const api = {
+    get: (i: number) => (valid(i) ? info(i) : null),
     near(p: Vec3, r: number) {
       const out: BuildingInfo[] = [];
       for (const i of col.near(p.x, p.z, r)) {
@@ -98,4 +96,5 @@ export function buildingAccess(d: WorldData, col: Collider, stream: Streamer, gf
       return m;
     },
   };
+  return api;
 }

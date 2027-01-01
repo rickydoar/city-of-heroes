@@ -112,7 +112,7 @@ ctx.world = world;
 let yaw = 0, pitch = 0;
 const VIEWS: Record<string, number[]> = {
   // x, y(abs) or -h above ground, z, tx, ty, tz
-  start: [world.startPoint.x, -1.8, world.startPoint.z, 700, 60, -450],
+  start: [world.startPoint.x, -1.8, world.startPoint.z, 1000, 60, -560],
   aerial: [2100, 260, -1500, 600, 80, -300],
   fidi: [560, -1.8, -560, 300, 40, -520],
   jackson: [330, -2, -905, 150, 12, -880],

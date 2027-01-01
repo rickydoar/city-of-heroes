@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /** Surface modes understood by the city shader. */
-export const MODE = { MAT: 0, FACADE: 1, PHOTO: 2, GLASS: 3, RAW: 4, SHOP: 5, EMIT: 6, INTERIOR: 7, GARAGE: 8, TOWER: 9, SIGN: 10 } as const;
+export const MODE = { MAT: 0, FACADE: 1, GLASS: 3, RAW: 4, SHOP: 5, EMIT: 6, GARAGE: 8, TOWER: 9, SIGN: 10, FAR: 11 } as const;
 
 /** Growable interleaved-free vertex builder for the city material. */
 export class Geo {
@@ -106,7 +106,8 @@ export class Geo {
       }
     }
   }
-  build(): THREE.BufferGeometry {
+  /** With `release`, vertex arrays are dropped from CPU memory once uploaded. */
+  build(release = false): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos.slice(0, this.n * 3), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(this.nrm.slice(0, this.n * 4), 4, true));
@@ -116,9 +117,12 @@ export class Geo {
     g.setAttribute('aD', new THREE.BufferAttribute(this.d.slice(0, this.n * 4), 4));
     g.setIndex(new THREE.BufferAttribute(this.n < 65536 ? Uint16Array.from(this.idx.subarray(0, this.ni)) : this.idx.slice(0, this.ni), 1));
     g.computeBoundingSphere(); g.computeBoundingBox();
+    if (release) for (const k in g.attributes) (g.attributes[k] as THREE.BufferAttribute).onUpload(dropArray);
     return g;
   }
 }
+
+function dropArray(this: THREE.BufferAttribute) { (this as any).array = null; }
 
 export function rng(seed: number) {
   let s = (seed * 2654435761) >>> 0 || 1;

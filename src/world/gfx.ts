@@ -55,7 +55,6 @@ export async function loadTex(p: string, srgb = true, repeat = false, aniso = 4)
 
 export interface TexMeta {
   materials: { key: string; scale: number; mean: number[] }[];
-  facades: { scale: number; emissive: boolean }[];
   rooms: number;
 }
 
@@ -73,22 +72,20 @@ export class Gfx {
       uSunCol: { value: new THREE.Color(1, 0.8, 0.6) }, // normalised sun tint
       uFogCol: ru?.fogColor ?? { value: new THREE.Color(0.6, 0.65, 0.7) },
       uBounds: { value: new THREE.Vector4(bounds[0], bounds[1], 1 / (bounds[2] - bounds[0]), 1 / (bounds[3] - bounds[1])) },
-      uAmb: { value: new THREE.Color(1, 1, 1) },
-      uTrace: { value: q.trace }, // approximate ambient radiance for fake interiors/reflections
+      uAmb: { value: new THREE.Color(1, 1, 1) }, // approximate ambient radiance for fake interiors/reflections
+      uGlow: { value: 0.3 }, // interior light level
+      uExt: { value: 0 }, // 1 when another module supplies canyon occlusion and bounce
+      uTrace: { value: q.trace },
     };
   }
 
   async load() {
     const meta: TexMeta = (this.meta = await (await fetch(assetUrl('tex/materials.json'))).json());
-    const S = this.q.tex, A = this.q.aniso, nm = meta.materials.length, nf = meta.facades.length;
+    const S = this.q.tex, A = this.q.aniso, nm = meta.materials.length;
     const jobs: Record<string, Promise<THREE.Texture>> = {
-      tAlb: loadArray(['tex/mat_a0.webp', 'tex/mat_a1.webp'], nm, 4, S, true, A),
-      tNrm: loadArray(['tex/mat_n0.webp', 'tex/mat_n1.webp'], nm, 4, 512, false, A),
-      tFac: loadArray(['tex/fac_a.webp'], nf, 4, S, true, A),
-      tFacN: loadArray(['tex/fac_n.webp'], nf, 4, 512, false, A),
-      tFacM: loadArray(['tex/fac_m.webp'], nf, 4, 512, false, A),
+      tAlb: loadArray(['tex/mat_a0.webp', 'tex/mat_a1.webp', 'tex/mat_a2.webp'], nm, 4, S, true, A),
+      tNrm: loadArray(['tex/mat_n0.webp', 'tex/mat_n1.webp', 'tex/mat_n2.webp'], nm, 4, 512, false, A),
       tRoom: loadArray(['tex/rooms.webp'], meta.rooms, 4, S / 2, true, 2, false),
-      tEnv: loadTex('tex/cityenv.webp', true, true),
       tNoise: loadTex('tex/noise.png', false, true),
       tGrime: loadTex('tex/grime.webp', false, true),
       tDecal: loadTex('tex/decals.webp', true, false, A),
@@ -100,17 +97,16 @@ export class Gfx {
     };
     await Promise.all(Object.entries(jobs).map(async ([k, p]) => { this.u[k] = { value: await p }; }));
     this.u.uMat = { value: meta.materials.map((m) => new THREE.Vector4(m.mean[0], m.mean[1], m.mean[2], 1 / m.scale)) };
-    this.u.uFac = { value: meta.facades.map((f) => new THREE.Vector2(1 / f.scale, f.emissive ? 1 : 0)) };
   }
 }
 
 export const COMMON = /* glsl */ `
 precision highp sampler2DArray;
-uniform float uTime, uNight;
+uniform float uTime, uNight, uGlow, uExt;
 uniform vec3 uAmb;
 uniform vec3 uSunDir, uSunCol, uFogCol;
 uniform vec4 uBounds;
-uniform sampler2D tNoise, tGrime, tVis, tEnv;
+uniform sampler2D tNoise, tVis;
 varying vec3 vW; varying vec3 vN;
 float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
 float h21(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
@@ -118,10 +114,6 @@ vec2 h22(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot(p3
 float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
 vec2 wuv(vec2 xz){ return (xz-uBounds.xy)*uBounds.zw; }
 vec3 unpackN(vec4 t, float s){ vec2 n=(t.xy*2.-1.)*s; return vec3(n, sqrt(max(1.-dot(n,n),.05))); }
-vec3 envCity(vec3 r, float lod){
-  vec2 uv=vec2(atan(r.x,-r.z)/6.2831853+.5, acos(clamp(r.y,-1.,1.))/3.14159265);
-  return textureLod(tEnv, uv, lod).rgb;
-}
 `;
 
 export interface Patch {
@@ -139,6 +131,7 @@ export interface Patch {
 export function patch(g: Gfx, p: Patch): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, ...p.params });
   m.customProgramCacheKey = () => 'sfw-' + p.key;
+  m.name = 'world-' + p.key;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, g.u, p.uniforms);
     sh.vertexShader = sh.vertexShader

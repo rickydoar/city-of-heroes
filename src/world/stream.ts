@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WorldData, RF, RK } from './data';
 import { Geo } from './mesh';
-import { emitBuilding, emitBox } from './buildings';
+import { emitBuilding, emitBox, emitMass, farColors } from './buildings';
 import { emitRoads, emitBridge } from './roads';
 import { Gfx } from './gfx';
 import { Collider } from './collide';
@@ -48,11 +48,11 @@ export class Streamer {
     const dist = (x: number, z: number, s: number) => Math.hypot(Math.max(x - cam.x, 0, cam.x - x - s), Math.max(z - cam.z, 0, cam.z - z - s), alt);
     for (let gz = z0; gz < x1 - x0 + z0; gz += 2048) for (let gx = x0; gx < x1; gx += 2048) {
       const dg = dist(gx, gz, 2048);
-      want.set(`b${gx},${gz}`, { lod: 3, x: gx, z: gz, s: 2048, dist: dg });
+      if (dg < q.far * 0.6 && this.bridges.has(this.gk(gx + 1, gz + 1, 2048))) want.set(`b${gx},${gz}`, { lod: 3, x: gx, z: gz, s: 2048, dist: dg });
       if (dg > q.mid) { if (dg < q.far) want.set(`2:${gx},${gz}`, { lod: 2, x: gx, z: gz, s: 2048, dist: dg }); else want.set(`4:${gx},${gz}`, { lod: 4, x: gx, z: gz, s: 2048, dist: dg + 5000 }); continue; }
       for (let tz = gz; tz < gz + 2048; tz += 512) for (let tx = gx; tx < gx + 2048; tx += 512) {
         const dt = dist(tx, tz, 512);
-        if (dt < q.mid) want.set(`r${tx},${tz}`, { lod: dt < 450 ? 5 : 6, x: tx, z: tz, s: 512, dist: dt - 200 });
+        if (dt < q.mid * 0.8) want.set(`r${tx},${tz}`, { lod: dt < 450 ? 5 : 6, x: tx, z: tz, s: 512, dist: dt - 200 });
         if (dt > q.mid) { want.set(`2:${tx},${tz}`, { lod: 2, x: tx, z: tz, s: 512, dist: dt }); continue; }
         if (dt > q.near) { want.set(`1:${tx},${tz}`, { lod: 1, x: tx, z: tz, s: 512, dist: dt }); continue; }
         for (let cz = tz; cz < tz + 512; cz += 128) for (let cx = tx; cx < tx + 512; cx += 128) {
@@ -65,7 +65,7 @@ export class Streamer {
   }
 
   private stale: Chunk[] = [];
-  update(cam: THREE.Vector3, budgetMs = this.g.q.budget) {
+  update(cam: THREE.Vector3, budgetMs = this.g.q.budget, maxDist = Infinity) {
     if (cam.distanceToSquared(this.last) > 400 || budgetMs === Infinity) {
       this.last.copy(cam);
       const want = this.select(cam);
@@ -80,7 +80,7 @@ export class Streamer {
       this.queue = [...this.live.values()].filter((c) => !c.ready).sort((a, b) => a.key - b.key);
     }
     const t0 = performance.now();
-    while (this.queue.length && performance.now() - t0 < budgetMs) {
+    while (this.queue.length && this.queue[0].key < maxDist && performance.now() - t0 < budgetMs) {
       const c = this.queue[0];
       c.job ??= this.build(c);
       while (!c.job.next().done) if (performance.now() - t0 > budgetMs) break;
@@ -106,7 +106,7 @@ export class Streamer {
   }
   private add(c: Chunk, g: Geo, mat: THREE.Material, cast: boolean) {
     if (!g.n) return null;
-    const m = new THREE.Mesh(g.build(), mat);
+    const m = new THREE.Mesh(g.build(true), mat);
     m.castShadow = cast && this.g.q.shadows; m.receiveShadow = true; m.matrixAutoUpdate = false;
     this.group.add(m); c.meshes.push(m); return m;
   }
@@ -147,15 +147,17 @@ export class Streamer {
         pend = []; g = new Geo(8192);
       };
       let n = 0;
+      const merged = lod === 2 && (c.lod === 4 || c.key > this.g.q.mid + 600);
+      if (merged) this.masses(g, c.ids, c.lod === 4 ? 96 : c.key > this.g.q.mid + 2000 ? 48 : 28);
       for (const i of c.ids) {
         const h = b.h[i];
-        if (c.lod === 4 && h < 45) continue;
+        if (merged && h < 16) continue;
         const s = g.ni;
         if (lod === 2 && h < 16) {
           const area = (b.box[i * 4 + 2] - b.box[i * 4]) * (b.box[i * 4 + 3] - b.box[i * 4 + 1]);
-          if (area < 60 || (c.size > 512 && area < (c.key > this.g.q.mid + 1500 ? 500 : 120))) continue;
+          if (area < 40) continue;
           emitBox(g, b, i);
-        } else emitBuilding(g, b, T, i, { lod });
+        } else emitBuilding(g, b, T, i, { lod, maxDetailH: this.g.q.near < 200 ? 45 : undefined });
         pend.push([i, s, g.ni]);
         if (g.n > 200000) flush();
         if (++n % (lod === 0 ? 2 : 40) === 0) yield;
@@ -163,6 +165,37 @@ export class Streamer {
       flush();
     }
     c.ready = true;
+  }
+
+  /** Cluster low buildings into oriented block masses so the far city keeps its volume. */
+  private masses(g: Geo, ids: number[], cell: number) {
+    const b = this.d.b, T = this.d.terrain;
+    const acc = new Map<number, { n: number; area: number; h: number; x: number; z: number; ax: number; az: number; u0: number; u1: number; v0: number; v1: number; id: number }>();
+    for (const i of ids) {
+      if (b.h[i] >= 16) continue;
+      const x = (b.box[i * 4] + b.box[i * 4 + 2]) / 2, z = (b.box[i * 4 + 1] + b.box[i * 4 + 3]) / 2;
+      const key = Math.floor(x / cell) * 8192 + Math.floor(z / cell);
+      const o = b.vstart[i] * 2, V = b.v;
+      let a = acc.get(key);
+      if (!a) {
+        let dx = V[o + 2] - V[o], dz = V[o + 3] - V[o + 1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+        acc.set(key, (a = { n: 0, area: 0, h: 0, x, z, ax: dx, az: dz, u0: 1e9, u1: -1e9, v0: 1e9, v1: -1e9, id: i }));
+      }
+      let area = 0; const n = b.nv[i];
+      for (let k = 0, j = n - 1; k < n; j = k++) {
+        const px = V[o + k * 2] - a.x, pz = V[o + k * 2 + 1] - a.z, u = px * a.ax + pz * a.az, v = -px * a.az + pz * a.ax;
+        if (u < a.u0) a.u0 = u; if (u > a.u1) a.u1 = u; if (v < a.v0) a.v0 = v; if (v > a.v1) a.v1 = v;
+        area += V[o + j * 2] * V[o + k * 2 + 1] - V[o + k * 2] * V[o + j * 2 + 1];
+      }
+      area = Math.abs(area) / 2; a.area += area; a.h += area * b.h[i]; a.n++;
+    }
+    for (const a of acc.values()) {
+      if (a.area < 30) continue;
+      const w = a.u1 - a.u0, d = a.v1 - a.v0, k = Math.min(1, Math.sqrt(a.area / Math.max(1, w * d)) * 1.1);
+      const u = (a.u0 + a.u1) / 2, v = (a.v0 + a.v1) / 2, x = a.x + u * a.ax - v * a.az, z = a.z + u * a.az + v * a.ax;
+      const y = T.height(x, z), [wall, roof] = farColors(b, a.id);
+      emitMass(g, x, z, a.ax, a.az, Math.max(2, (w * k) / 2), Math.max(2, (d * k) / 2), y, y + a.h / a.area, wall, roof, b.seed[a.id]);
+    }
   }
 
   setHidden(i: number, on: boolean) {

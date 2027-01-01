@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { WorldData } from './data';
-import { Gfx, patch, loadTex } from './gfx';
+import { Gfx, patch, loadTex, U } from './gfx';
+import { createLakes } from './lakes';
 import { TRACE } from './cityShader';
 
-export async function createWater(d: WorldData, g: Gfx) {
+export async function createWater(d: WorldData, g: Gfx, craters: U, craterN: U) {
   const [wn, shore] = await Promise.all([loadTex('tex/water.png', false, true, 8), loadTex('shore.png', false)]);
   const mk = (lake: boolean) => patch(g, {
     key: lake ? 'lake' : 'sea', uniforms: { tWave: { value: wn }, tShore: { value: shore } },
-    fHead: TRACE + `uniform sampler2D tWave, tShore; uniform int uTrace;
+    vHead: lake ? 'attribute vec4 aS; varying vec4 vS;' : '', vMain: lake ? 'vS=aS;' : '',
+    fHead: TRACE + (lake ? 'uniform sampler2DArray tAlb; uniform vec4 uMat[44]; varying vec4 vS;' : '') + `uniform sampler2D tWave, tShore; uniform int uTrace;
       vec2 wv(vec2 p, float sc, float an, vec2 sp){ float c=cos(an), s=sin(an); mat2 m=mat2(c,s,-s,c); return (texture(tWave,m*p*sc+sp*uTime).xy*2.-1.)*m; }`,
     surf: `
     vec2 p=vW.xz; float t=uTime;
@@ -23,7 +25,7 @@ export async function createWater(d: WorldData, g: Gfx) {
     float inb=step(0.,w.x)*step(w.x,1.)*step(0.,w.y)*step(w.y,1.);
     float shore=${lake ? '300.' : 'mix(1000.,texture(tShore,w).r*1020.,inb)'};
     float shallow=1.-smoothstep(0.,300.,shore);
-    sAlb=mix(vec3(.018,.034,.036),vec3(.04,.058,.05),shallow*.8);
+    sAlb=${lake ? 'vec3(.03,.042,.03)' : 'mix(vec3(.018,.034,.036),vec3(.04,.058,.05),shallow*.8)'};
     sRough=.08+lost*.14; sMetal=0.;
     vec3 R=reflect(-V,sN); R.y=abs(R.y)+.01; R=normalize(R);
     float fr=.02+.98*pow(1.-max(dot(sN,V),0.),5.);
@@ -39,8 +41,20 @@ export async function createWater(d: WorldData, g: Gfx) {
           refl=mix(c,refl,clamp(tt/6000.,.15,.8)); break; }
         tt*=1.33; }
     }`}
-    sEmis=refl*fr*.7; sSpec=.35;
-    ${lake ? '' : `
+    sEmis=refl*fr*${lake ? '.45' : '.7'}; sSpec=${lake ? '.25' : '.35'};
+    ${lake ? `
+    // shallows along the bank: vS.x runs from 0 at the shore to 1 in deep water
+    if(vS.x<.999){
+      vec4 n1=texture(tNoise,p*.03), n2=texture(tNoise,p*.23);
+      vec4 m=uMat[8]; float bed=clamp(lum(texture(tAlb,vec3((p+n*.3)*m.w,8.)).rgb)/lum(m.rgb),.5,1.8);
+      float depth=clamp(vS.x+(n2.r-.5)*.35+(n1.g-.5)*.3,0.,1.), fade=1.-smoothstep(.8,1.,vS.x);
+      float shoal=(1.-smoothstep(0.,.9,depth))*fade;
+      float weed=smoothstep(.55,.72,n2.g*.6+n1.r*.4)*(1.-smoothstep(.1,.6,depth))*(1.-vS.z)*fade;
+      sAlb=mix(mix(sAlb,vec3(.085,.075,.05)*bed,shoal*.85),vec3(.05,.065,.025)*bed,weed);
+      // the bank hides the low sky
+      sEmis*=1.-.6*(1.-smoothstep(0.,1.,vS.x)); sEmis*=1.-weed;
+      sRough=mix(sRough,.7,weed);
+    }` : `
     float ocean=smoothstep(-5000.,-8000.,p.x);
     float nz=texture(tNoise,p*.01+t*.01).g;
     float band=sin(shore*.25+t*1.2+nz*6.)*.5+.5;
@@ -59,19 +73,7 @@ export async function createWater(d: WorldData, g: Gfx) {
   const sea = new THREE.Mesh(geo, mk(false));
   sea.frustumCulled = false; sea.receiveShadow = true; sea.renderOrder = -1;
   grp.add(sea);
-  const pos: number[] = [], idx: number[] = [];
-  for (const k of d.decks) {
-    if (k.k !== 2) continue;
-    const s = pos.length / 3;
-    for (let i = 0; i < k.v.length; i += 2) pos.push(k.v[i], k.y, k.v[i + 1]);
-    for (let t = 0; t < k.t.length; t += 3) {
-      const a = k.t[t], b = k.t[t + 1], c = k.t[t + 2];
-      const cr = (k.v[b * 2] - k.v[a * 2]) * (k.v[c * 2 + 1] - k.v[a * 2 + 1]) - (k.v[b * 2 + 1] - k.v[a * 2 + 1]) * (k.v[c * 2] - k.v[a * 2]);
-      if (cr < 0) idx.push(s + a, s + b, s + c); else idx.push(s + a, s + c, s + b);
-    }
-  }
-  const lg = new THREE.BufferGeometry();
-  lg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); lg.setIndex(idx); lg.computeVertexNormals();
-  const lakes = new THREE.Mesh(lg, mk(true)); lakes.receiveShadow = true; grp.add(lakes);
-  return { group: grp, update(c: THREE.Vector3) { sea.position.set(Math.round(c.x / 100) * 100, 0, Math.round(c.z / 100) * 100); } };
+  const lakes = createLakes(d, g, mk(true), craters, craterN);
+  grp.add(lakes.group);
+  return { group: grp, update(c: THREE.Vector3) { sea.position.set(Math.round(c.x / 100) * 100, 0, Math.round(c.z / 100) * 100); lakes.update(c); } };
 }
