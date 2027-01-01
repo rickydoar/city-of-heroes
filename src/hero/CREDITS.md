@@ -3,7 +3,10 @@
 - **Body and rig**: MakeHuman base mesh and targets, and MPFB2 game-engine rig and weights (CC0). https://github.com/makehumancommunity
 - **Civilian and some animations**: Microsoft Rocketbox, `Male_Adult_12` and male motion clips (MIT). https://github.com/microsoft/Microsoft-Rocketbox
 - **Motion capture**: CMU Graphics Lab Motion Capture Database, BVH conversion by Bruce Hahne. The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+- **Guard, jab and cross**: Quaternius Universal Animation Library (CC0), retargeted to the Rocketbox rig. https://opengameart.org/content/universal-animation-library
 - **Textures**: ambientCG (CC0): Fabric034, Fabric045, Fabric061, Fabric083, Leather037, Leather038, Metal046A, Scratches002, Scratches003, SurfaceImperfections003, SurfaceImperfections013. Test harness only: Concrete034.
+- **Aura effects**: Unity Labs VFX flipbooks (CC0): flame, fireball and smoke simulations. https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks
+- **Debris**: Poly Haven `rock_07` and `rock_face_03`, ambientCG `Ice003` (CC0).
 - **Test harness lighting**: Poly Haven `urban_street_04` HDRI (CC0).
 
 ## Microsoft Rocketbox license

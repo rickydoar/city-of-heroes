@@ -5,11 +5,12 @@ import { loadMocap } from './anim';
 import { buildClips } from './clips';
 import { Animator } from './animator';
 import { Rig, S } from './rig';
-import { HeroFx, STYLES } from './fx/aura';
+import { HeroFx, STYLES, PHYSICAL, loadFxAssets } from './fx/aura';
 
 const BASE = import.meta.env.BASE_URL + 'hero/';
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
 const ss = THREE.MathUtils.smoothstep;
+const UP = new THREE.Vector3(0, 1, 0);
 const DEFAULT_GLOW = new THREE.Color(0.55, 0.8, 1.0);
 
 export interface HeroAvatarEx extends HeroAvatar {
@@ -21,7 +22,7 @@ export interface HeroAvatarEx extends HeroAvatar {
 }
 
 export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
-  const [model, mocap] = await Promise.all([loadHeroModel(ctx.quality ?? 'high', ctx.render?.renderer), loadMocap(BASE + 'anims.bin')]);
+  const [model, mocap, fxAssets] = await Promise.all([loadHeroModel(ctx.quality ?? 'high', ctx.render?.renderer), loadMocap(BASE + 'anims.bin'), loadFxAssets(BASE)]);
   const object = new THREE.Group(); object.name = 'hero';
   const scaler = new THREE.Group(); object.add(scaler); scaler.add(model.root);
   const rig = new Rig(model);
@@ -46,7 +47,7 @@ export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
   };
   for (const [k, o] of Object.entries(sockets)) o.name = 'socket_' + k;
 
-  const fx = new HeroFx(model, ctx.quality ?? 'high', attach);
+  const fx = new HeroFx(model, ctx.quality ?? 'high', attach, fxAssets);
   const limbs = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const limbNames: HeroSocket[] = ['handL', 'handR', 'footL', 'footR'];
 
@@ -55,6 +56,7 @@ export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
   let scale = 1, scaleTarget = 1, opacity = 1, visible = true;
   let auraLevel = 0, auraShown = 0, auraPower: PowerId | null = null, auraSet = false;
   const flashC = new THREE.Color(); let flashA = 0;
+  let rawCharge = 0, rawShown = 0;
   let pulse = 0, time = 0, idleHold = 0, autoT = 0, sawActive = false, extCharge = 0;
   const lightColor = new THREE.Color(), rnd = new THREE.Vector3(), wq = new THREE.Quaternion();
   let light: { position: Vec3; intensity: number; release(): void } | null = null;
@@ -77,7 +79,7 @@ export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
     pulse = Math.max(pulse, 0.6);
     const big = c.name === 'slam' || c.name === 'stomp' || c.name === 'landHard' || c.name === 'castGround';
     if (big && grounded()) fx.dust(wpos, c.name === 'castGround' ? 10 : 26, c.name === 'slam' || c.name === 'landHard' ? 7 : 4.5, 0.6, scale);
-    if (auraPower && c.limb && c.limb !== 'both' && auraLevel > 0.05) {
+    if (auraPower && !PHYSICAL.has(auraPower) && c.limb && c.limb !== 'both' && auraLevel > 0.05) {
       const i = limbNames.indexOf(c.limb);
       if (/punch|hook|upper|kick/.test(c.name)) fx.burst(limbs[i], 4 + auraLevel * 14, 4, scale);
     }
@@ -86,6 +88,9 @@ export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
 
   const setAura = (powerId: PowerId | null, color: THREE.ColorRepresentation, intensity: number) => {
     auraSet = true; applyAura(powerId, color, intensity);
+    // a colour with no power is raw energy coursing through the body (origin sequence)
+    rawCharge = !powerId && intensity > 0 ? Math.min(1, intensity) : 0;
+    if (rawCharge) u.uEdge.value.set(color);
   };
   const applyAura = (powerId: PowerId | null, color: THREE.ColorRepresentation | undefined, intensity: number) => {
     const def = powerId ? ctx.powers?.defs?.get?.(powerId) : undefined;
@@ -117,9 +122,23 @@ export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
       offs.push(ev.on('level:up', () => { pulse = 1.5; if (visible) fx.burst(chest, 60, 6, scale); }));
     }
     if (ev?.onAny) {
+      offs.push(ev.onAny('player:mantled', () => { if (anim.requested === 'jump') anim.play('mantle', { duration: anim.requestedDur }); }));
       offs.push(ev.onAny('hero:combat', (e) => { anim.combat = e === false ? 0 : typeof e === 'number' ? e : 5; }));
       offs.push(ev.onAny('hero:charge', (e) => { extCharge = THREE.MathUtils.clamp(Number(e?.amount ?? e) || 0, 0, 1); if (e?.color !== undefined) u.uEdge.value.set(e.color); }));
     }
+  };
+
+  const heldInfo = { pos: new THREE.Vector3(), radius: 0.3, mass: 10, entity: false, far: undefined as boolean | undefined };
+  const readHeld = () => {
+    const h = ctx.kit?.held?.();
+    if (!h?.position) { anim.held = null; return; }
+    model.root.worldToLocal(heldInfo.pos.copy(h.position));
+    heldInfo.entity = 'team' in h;
+    if ('height' in h && typeof h.height === 'number') heldInfo.pos.y += (h.height * 0.5) / scale;
+    heldInfo.radius = (h.radius || 0.3) / scale; heldInfo.mass = h.mass || 10;
+    const range = ctx.kit?.stats?.grabRange;
+    heldInfo.far = range === undefined ? undefined : range > 8;
+    anim.held = heldInfo;
   };
 
   const api: HeroAvatarEx = {
@@ -127,10 +146,11 @@ export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
     setLocomotion(a: HeroAnim, speed: number) { anim.setLocomotion(a, speed / Math.max(scale, 0.2)); },
     play(a, opts) {
       if (transT >= 0 && form === 'hero' && transDur >= 1.2 && transT < transDur * 0.85) return; // the transformation owns the body
+      readHeld();
       anim.play(a, opts);
       const c = anim.current && clips[anim.current];
       if (c && c.hit !== undefined && /punch|hook|upper|kick|slam|chop/.test(c.name)) {
-        const at = c.hit * c.dur / anim.rate, d = Math.max(0, at - 0.12);
+        const at = anim.hitIn, d = Math.max(0, at - 0.12);
         if (c.limb === 'both') { fx.trail(0, 0.25, d); fx.trail(1, 0.25, d); } else if (c.limb) fx.trail(limbNames.indexOf(c.limb), 0.25, d);
       }
     },
@@ -173,24 +193,18 @@ export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
         anim.turn = THREE.MathUtils.clamp(dy / dt, -6, 6);
         tmp.subVectors(wpos, prevPos).divideScalar(dt);
         const hs = Math.hypot(tmp.x, tmp.z);
+        anim.vel.copy(tmp).applyAxisAngle(UP, -yaw);
         anim.climb = hs + Math.abs(tmp.y) > 2 ? tmp.y / (Math.hypot(hs, tmp.y) + 1e-3) : 0;
       }
       prevYaw = yaw; prevPos.copy(wpos);
 
-      // held object
-      const h = ctx.kit?.held?.();
-      if (h?.position) {
-        const info = anim.held ?? { pos: new THREE.Vector3(), radius: 0.3, mass: 10 };
-        model.root.worldToLocal(info.pos.copy(h.position));
-        if ('height' in h && typeof h.height === 'number') info.pos.y += (h.height * 0.5) / scale;
-        info.radius = (h.radius || 0.3) / scale; info.mass = h.mass || 10;
-        anim.held = info;
-      } else anim.held = null;
+      readHeld();
+      anim.sprinting = (ctx.player as { sprinting?: boolean } | undefined)?.sprinting;
 
       // release held casts whose ability is no longer active (some callers never call stop)
-      if (anim.heldFor >= 0 && ctx.powers?.slots) {
+      if (anim.heldFor >= 0 && ctx.powers?.slots && ctx.player?.controlEnabled !== false) {
         if (ctx.powers.slots().some((s) => s.active)) { sawActive = true; idleHold = 0; }
-        else if ((idleHold += dt) > (sawActive ? 0.3 : 6)) anim.stop();
+        else if ((idleHold += dt) > (sawActive ? 0.4 : 20)) anim.stop();
       } else { idleHold = 0; sawActive = false; }
 
       // fall back to owned powers when nobody drives the aura
@@ -204,7 +218,8 @@ export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
       chest.setFromMatrixPosition(sockets.chest.matrixWorld);
 
       // transformation timeline
-      let charge = extCharge;
+      rawShown = damp(rawShown, rawCharge, 1.5, dt);
+      let charge = Math.max(extCharge, rawShown);
       if (transT >= 0) {
         transT += dt; const k = Math.min(1, transT / transDur);
         if (form === 'hero') {
@@ -214,12 +229,12 @@ export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
           if (k < b) fx.gather(chest, Math.ceil(dt * (long ? 160 : 80)), scale);
           if (long && k > 0.1 && k < b && Math.random() < dt * 14) fx.arc(limbs[(Math.random() * 4) | 0], tmp.copy(chest).add(rnd.randomDirection().multiplyScalar(1.0 * scale)), 0.025);
           if (!burstDone && k >= (long ? 0.8 : b)) {
-            burstDone = true; pulse = 1.5; flashC.copy(fx.color); flashA = 0.6;
+            burstDone = true; pulse = 1.5; flashC.copy(fx.color); flashA = 0.35;
             fx.burst(chest, long ? 160 : 60, long ? 12 : 7, scale);
             if (long) {
               fx.dust(wpos, 36, 9, 0.8, scale);
               ctx.render?.fx?.shockwave?.(chest, 0.8, 0.6, 12); ctx.render?.fx?.flash?.(fx.color, 0.25, 0.4); ctx.cam?.shake?.(0.5, 0.5);
-              ctx.render?.light?.(chest.clone().add(tmp.set(0, 1.5, 0)), fx.color.clone(), 15, 20, 0.8);
+              ctx.render?.light?.(chest.clone().add(tmp.set(0, 1.5, 0)), fx.color.clone(), 4, 16, 0.8);
             }
             ctx.events?.emitAny?.('hero:transformed', { form });
           }
@@ -234,28 +249,28 @@ export async function createHero(ctx: GameContext): Promise<HeroAvatarEx> {
       // glow & aura
       pulse = damp(pulse, 0, 4, dt);
       flashA = damp(flashA, 0, 12, dt);
-      u.uFlash.value.copy(flashC).multiplyScalar(flashA * 1.5);
+      u.uFlash.value.copy(flashC).multiplyScalar(flashA * 1.2);
       auraShown = damp(auraShown, auraLevel, 3, dt);
       const g = anim.out[S.glow];
-      u.uMastery.value = auraShown; u.uPulse.value = pulse + g * 0.5;
+      u.uMastery.value = auraPower && PHYSICAL.has(auraPower) ? auraShown * 0.45 : auraShown; u.uPulse.value = pulse + g * 0.5;
       const st = auraPower ? STYLES[auraPower] ?? STYLES.energy : null;
       const vis = formT * opacity * (visible ? 1 : 0);
       u.uRimAmt.value = st ? st.rim * (0.05 + 0.5 * auraShown) + g * 0.2 : 0;
-      u.uTintAmt.value = st ? 0.4 * ss(auraShown, 0.3, 1) : 0;
+      u.uTintAmt.value = st && !PHYSICAL.has(auraPower!) ? 0.3 * ss(auraShown, 0.4, 1) : 0;
       fx.amount = damp(fx.amount, st ? vis : 0, 4, dt);
       fx.level = auraShown; fx.boost = damp(fx.boost, Math.min(1, g * 0.6 + pulse * 0.5), 8, dt);
 
       // dynamic light
-      const li = st ? (st.light * (0.3 + 2.5 * auraShown) * fx.amount + pulse * fx.amount) * (st.style === 1 || st.style === 2 ? 0.8 + 0.4 * Math.random() : 1) : 0;
+      const li = st && st.light > 0 ? Math.min(4, (st.light * (0.4 + 2.2 * auraShown) + pulse * 0.6) * fx.amount * (st.style === 1 || st.style === 2 ? 0.85 + 0.3 * Math.random() : 1)) : 0;
       if (li > 0.2 && ctx.render?.light) {
         tmp.set(0, 0.3, -0.9).applyQuaternion(object.getWorldQuaternion(wq)).multiplyScalar(scale).add(chest);
         if (light && lightColor.getHex() !== fx.color.getHex()) { light.release(); light = null; }
-        if (!light) { lightColor.copy(fx.color); light = ctx.render.light(tmp.clone(), fx.color.clone(), li, 10, Infinity); }
-        light.position.copy(tmp); light.intensity = li * scale;
+        if (!light) { lightColor.copy(fx.color); light = ctx.render.light(tmp.clone(), fx.color.clone(), li, 8 * scale, Infinity); }
+        light.position.copy(tmp); light.intensity = li;
       } else if (light) { light.release(); light = null; }
 
       const ru = ctx.render?.uniforms;
-      if (ru?.sunColor) fx.setLighting(ru.sunColor.value, ru.night?.value ?? 0);
+      if (ru?.sunColor) fx.setLighting(ru.sunColor.value, ru.sunDir?.value, ru.fogColor?.value, ru.night?.value ?? 0);
       ctx.camera?.getWorldPosition(camPos);
       fx.update(dt, wpos, camPos, scale, grounded(), limbs);
     },

@@ -139,8 +139,8 @@ export class Rig {
       for (let j = 1; j <= 3; j++) {
         const bn = `thumb_0${j}_${s}`;
         const d = T(bn).sub(H(bn)).normalize();
-        const toward = j === 1 ? palm.clone().addScaledVector(across, 0.8).normalize() : across.clone().addScaledVector(palm, 0.5).normalize();
-        this.fingers.push({ bone: model.bone[bn], axis: new THREE.Vector3().crossVectors(d, toward).normalize(), spreadAxis: palm, max: [0.55, 0.55, 0.9][j - 1], rest: 0.1, side, spread: 0 });
+        const toward = j === 1 ? palm.clone().multiplyScalar(0.6).addScaledVector(across, 1).normalize() : across.clone().addScaledVector(palm, 0.5).normalize();
+        this.fingers.push({ bone: model.bone[bn], axis: new THREE.Vector3().crossVectors(d, toward).normalize(), spreadAxis: palm, max: [0.8, 0.7, 0.8][j - 1], rest: 0.1, side, spread: 0 });
       }
     });
   }
@@ -170,7 +170,7 @@ export class Rig {
         const th = THIGH[s], yaw = p[o + 3], heel = p[o + 4];
         const hp = Math.max(heel, 0);
         _t.set(p[o] - Math.sin(yaw) * (1 - Math.cos(hp)) * 0.13, this.ankle + p[o + 1] + Math.sin(hp) * 0.13, p[o + 2] - Math.cos(yaw) * (1 - Math.cos(hp)) * 0.13);
-        _pole.set(-Math.sin(yaw) + sd * 0.2 * Math.cos(yaw), 0.1, -Math.cos(yaw) - sd * 0.2 * Math.sin(yaw));
+        _pole.set(-Math.sin(yaw) + sd * 0.08 * Math.cos(yaw), 0.1, -Math.cos(yaw) - sd * 0.08 * Math.sin(yaw));
         this.ik(th, _t, _pole, w);
         _want.setFromEuler(_e.set(-heel, yaw, 0, 'YXZ'));
         L[th + 2].slerp(_q.copy(this.wq[th + 1]).invert().multiply(_want), w);

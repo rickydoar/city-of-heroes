@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cut, clean and pack motion capture (CMU, Microsoft Rocketbox) into public/hero/anims.bin."""
+"""Cut, clean and pack motion capture (CMU, Microsoft Rocketbox) and Quaternius punches into public/hero/anims.bin."""
 import json, os, struct, sys
 import numpy as np
 from scipy.spatial.transform import Rotation as Rot
@@ -8,12 +8,14 @@ from mocap import *
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../public/hero')
 FPS = 30
+UAL = os.path.join(os.environ.get('HERO_ASSETS', f'{W}/assets'), 'models/animations/ual-combat-male.glb')
 _cache = {}
 
 
 def src(name):
     if name not in _cache:
-        s = load_rb(name) if name.startswith('m_') else load_bvh(f'{W}/bvh/{name}.bvh')
+        if name.startswith('ual:'): s = load_glb(UAL, name[4:])
+        else: s = load_rb(name) if name.startswith('m_') else load_bvh(f'{W}/bvh/{name}.bvh')
         Wm, P = retarget(s)
         M = MAP[s.kind]
         R = {k: s.rpos[s.i[v]] for k, v in M.items()}
@@ -45,7 +47,7 @@ def hipc(P): return 0.5 * (P['thighL'] + P['thighR'])
 
 
 class Cut:
-    def __init__(s, name, t0=0.0, t1=None, face='start', speed=1.0, move=0.0, mirror=False, ground=None, yaw=0.0, keep_y=1.0, plant=True):
+    def __init__(s, name, t0=0.0, t1=None, face='start', speed=1.0, move=0.0, mirror=False, ground=None, yaw=0.0, keep_y=1.0, plant=True, inplace=False):
         Wm, P, fps, R, kind = src(name)
         a = int(t0 * fps); b = len(Wm) if t1 is None else min(len(Wm), int(t1 * fps) + 1)
         s.W = Wm[a:b].copy(); s.P = {k: v[a:b].copy() for k, v in P.items()}; s.kind = kind
@@ -82,6 +84,7 @@ class Cut:
         # root motion removal
         tr = gaussian_filter1d(h[:, [0, 2]], 6, axis=0, mode='nearest') if n > 3 else h[:, [0, 2]]
         if kind == 'rb': tr = np.linspace(h[0, [0, 2]], h[-1, [0, 2]], n)
+        if inplace: tr = np.zeros_like(tr)
         s.travel = np.linalg.norm(h[-1, [0, 2]] - h[0, [0, 2]])
         off = np.zeros((n, 3)); off[:, [0, 2]] = (h[:, [0, 2]] - tr) + (tr - tr[0]) * move
         off[:, [0, 2]] = np.clip(off[:, [0, 2]], -0.6, 0.6)
@@ -169,16 +172,159 @@ def cycle(name, src_):
 def strike(name, src_, limb, t, pre=0.3, post=0.4, out=(0.16, 0.34), **kw):
     """Cut around an impact and retime so the hit lands quickly."""
     c = Cut(src_, t - pre, t + post, face=(limb, t), **kw)
-    c.warp([(0, 0), (out[0], pre), (out[0] + 0.06, pre + 0.04), (out[0] + out[1], pre + post)])
+    c.warp([(0, 0), (out[0], pre), (out[0] + 0.12, pre + 0.05), (out[0] + out[1], pre + post)])
     L = limb
     if kw.get('mirror'): L = limb[:-1] + ('L' if limb[-1] == 'R' else 'R')
     return clip(name, c, hit=round(out[0] / (out[0] + out[1]), 3), limb=L)
 
 
+def ease(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
+
+
+def joints(c): return {k: v + c.root for k, v in fk(c.W).items()}
+
+
+def leg_ik(c, U, target, pole, foot, toe=None):
+    """Solve one leg so the ankle reaches `target`, with a clean knee hinge."""
+    th, sh, ft, to = (CI[k + U] for k in ('thigh', 'shin', 'foot', 'toe'))
+    l1, l2 = np.linalg.norm(OFF[sh]), np.linalg.norm(OFF[ft])
+    d = target - joints(c)['thigh' + U]
+    dist = np.clip(np.linalg.norm(d, axis=1), 0.15, (l1 + l2) * 0.995)[:, None]; d = nz(d)
+    b = nz(pole - d * (pole * d).sum(1, keepdims=True))
+    ca = np.clip((l1 * l1 + dist ** 2 - l2 * l2) / (2 * l1 * dist), -1, 1)
+    d1 = d * ca + b * np.sqrt(1 - ca ** 2); d2 = nz(d * dist - d1 * l1)
+    c.W[:, th] = frame_z(d1, -b); c.W[:, sh] = frame_z(d2, -b)
+    c.W[:, ft] = foot
+    c.W[:, to] = foot if toe is None else toe
+
+
+def clean_legs(c):
+    """Rebuild the legs as pure hinges, keeping ankle and knee placement."""
+    J = joints(c); L = to_local(c.W)
+    for U in 'LR':
+        th, sh, ft, to = (CI[k + U] for k in ('thigh', 'shin', 'foot', 'toe'))
+        d = nz(J['foot' + U] - J['thigh' + U]); k = J['shin' + U] - J['thigh' + U]
+        k = k - d * (k * d).sum(1, keepdims=True)
+        pole = gaussian_filter1d(k - (c.W[:, th] @ [0, 0, 1.0]) * 0.04, 1.0, axis=0, mode='nearest')
+        leg_ik(c, U, J['foot' + U], pole, c.W[:, ft].copy(), c.W[:, ft] @ L[:, to])
+    return c
+
+
+def foot_rot(yaw, heel=0.0):
+    yaw, heel = np.broadcast_arrays(np.asarray(yaw, float), np.asarray(heel, float))
+    return Rot.from_euler('YX', np.stack([yaw, -heel], -1)).as_matrix()
+
+
+GUARD = {}
+def set_guard(c):
+    J = joints(c)
+    GUARD.update(W=c.W[0].copy(), root=c.root[0].copy(), J={k: v[0].copy() for k, v in J.items()})
+
+
+def plant(c, drive, lunge=0.08, drop=0.0, keep=0.5):
+    """Stand a captured punch in the shared fighting stance. `drive` (0..1 per frame) pivots the rear foot."""
+    g = GUARD; n = len(c.W)
+    y = c.root[:, 1] - c.root[:, 1].mean()
+    c.root = np.repeat(g['root'][None], n, 0)
+    c.root[:, 1] += np.clip(y * keep, -0.12, 0.06) - drop * drive
+    c.root[:, 2] -= lunge * drive
+    for U, sd in (('L', -1), ('R', 1)):
+        base = g['J']['foot' + U]; yaw0 = yaw_of(g['W'][CI['foot' + U]])
+        if U == 'L': yaw, heel = yaw0 + 0.25 * drive, np.zeros(n)
+        else: yaw, heel = yaw0 + 0.7 * drive, 0.55 * drive
+        ball = OFF[CI['toe' + U]] * [1, 0, 1]
+        pivot = base + foot_rot(yaw0) @ ball
+        R = foot_rot(yaw, heel)
+        tgt = pivot - R @ OFF[CI['toe' + U]] + foot_rot(yaw) @ (OFF[CI['toe' + U]] * [0, 1, 0])
+        pole = foot_rot(yaw) @ [0, 0, -1.0] + [sd * 0.15, 0, 0]
+        leg_ik(c, U, tgt, pole, R, foot_rot(yaw))
+    return c
+
+
+def drive_curve(n, hit):
+    u = np.arange(n) / (n - 1)
+    return np.where(u < hit, ease(u / hit), 1 - ease((u - hit - 0.15) / (0.85 - hit)))
+
+
+def settle(c, hit, lead=0.0, tail=0.4):
+    """Ease the ends of a clip into the shared guard so chained strikes stay coherent."""
+    n = len(c.W); u = np.arange(n) / (n - 1)
+    w = ease((u - (1 - tail)) / tail)
+    if lead: w = np.maximum(w, 1 - ease(u / lead))
+    L, G = to_local(c.W), to_local(GUARD['W'][None])[0]
+    for i in range(len(CH)): L[:, i] = blend_m(L[:, i], np.repeat(G[i][None], n, 0), w)
+    c.W = to_world(L); c.root = c.root * (1 - w[:, None]) + GUARD['root'] * w[:, None]
+    return c
+
+
+def anchor(c, U='L'):
+    """Keep the support foot of a kick planted near the guard's lead foot."""
+    f = joints(c)['foot' + U]
+    want = GUARD['J']['foot' + U] * [0.6, 0, 0.6]
+    c.root[:, [0, 2]] += (want - f)[:, [0, 2]]
+    return c
+
+
+def limit_ankles(c):
+    L = to_local(c.W)
+    for U in 'LR':
+        i = CI['foot' + U]
+        e = np.degrees(Rot.from_matrix(L[:, i]).as_euler('YXZ'))
+        e = np.clip(e, [-20, -55, -12], [20, 28, 12])
+        L[:, i] = Rot.from_euler('YXZ', e, degrees=True).as_matrix()
+        e = np.degrees(Rot.from_matrix(L[:, i + 1]).as_euler('XYZ'))
+        L[:, i + 1] = Rot.from_euler('x', np.clip(e[:, :1], 0, 40), degrees=True).as_matrix()
+    c.W = to_world(L)
+    return c
+
+
+def tidy(c):
+    """Adapt a stylized keyframed clip: narrower stance, knees over the toes, straighter wrists."""
+    J = joints(c); L = to_local(c.W)
+    c.root[:, 1] += 0.03
+    for U, sd in (('L', -1), ('R', 1)):
+        ft = CI['foot' + U]
+        tgt = J['foot' + U] * [0.85, 1, 0.9]
+        yaw = yaw_of(c.W[:, ft]) * 0.7
+        R = roty((yaw - yaw_of(c.W[:, ft]))[:, None]) @ c.W[:, ft]
+        leg_ik(c, U, tgt, foot_rot(yaw) @ [0, 0, -1.0] + [sd * 0.1, 0, 0], R, R @ L[:, ft + 1])
+        h = CI['hand' + U]
+        c.W[:, h] = blend_m(c.W[:, h - 1], c.W[:, h], 0.4)
+    return c
+
+
+def ual(name, src_, limb, pts, hit):
+    c = Cut('ual:' + src_, face='none', inplace=True).warp(pts)
+    return clip(name, tidy(c), hit=round(hit / pts[-1][0], 3), limb=limb)
+
+
+def punch(name, src_, limb, t, pre=0.25, post=0.35, out=(0.14, 0.4), **kw):
+    c = strike(name, src_, limb, t, pre, post, out)
+    h = CLIPS[name][1]['hit']
+    return settle(plant(c, drive_curve(len(c.W), h), **kw), h, 0.15, 0.35)
+
+
+def kick(name, src_, limb, t, pre, post, out):
+    c = strike(name, src_, limb, t, pre, post, out)
+    return settle(anchor(clean_legs(c)), CLIPS[name][1]['hit'], 0.2, 0.35)
+
+
 def build():
     # locomotion
     clip('idle', Cut('m_idle_neutral_01', face='none'), loop=True)
-    clip('guard', Cut('14_01', 9.2, 11.0, face='chest').loop(12), loop=True)
+    g = tidy(Cut('ual:punch_cross', 0, 0.1, face='none', inplace=True)); set_guard(g)
+    n = 37; ph = np.linspace(0, 2 * np.pi, n)
+    g.W = np.repeat(GUARD['W'][None], n, 0); g.root = np.repeat(GUARD['root'][None], n, 0)
+    g.root[:, 1] -= 0.012 * (1 - np.cos(ph)); g.root[:, 0] += 0.012 * np.sin(ph)
+    L = to_local(g.W)
+    for U, o in (('L', 0.0), ('R', 1.3)):
+        L[:, CI['fore' + U]] = L[:, CI['fore' + U]] @ Rot.from_euler('x', 4 * np.sin(ph + o)[:, None], degrees=True).as_matrix()
+    L[:, CI['chest']] = Rot.from_euler('x', 1.5 * np.sin(ph)[:, None], degrees=True).as_matrix() @ L[:, CI['chest']]
+    g.W = to_world(L)
+    for U in 'LR':
+        J = GUARD['J']; pole = np.repeat((J['shin' + U] - 0.5 * (J['thigh' + U] + J['foot' + U]))[None], n, 0)
+        leg_ik(g, U, np.repeat(J['foot' + U][None], n, 0), pole, g.W[:, CI['foot' + U]].copy(), g.W[:, CI['toe' + U]].copy())
+    clip('guard', g, loop=True)
     cycle('walk', 'm_walk_neutral'); cycle('jog', 'm_run_slow_01'); cycle('run', 'm_run_neutral'); cycle('sprint', 'm_run_fast_01')
     clip('crouch', Cut('m_crouch_idle', 0, 6, face='none').loop(15), loop=True)
     # air
@@ -191,26 +337,27 @@ def build():
     sw = Cut('126_10', 2.6, 4.9, face='body', plant=False, keep_y=0.3)
     clip('swim', sw.loop(9), loop=True)
     # melee
-    strike('punch', '14_01', 'handR', 2.80, 0.28, 0.4)
-    strike('punchAlt', '14_01', 'handL', 2.40, 0.25, 0.35, (0.13, 0.3))
-    strike('punch3', '144_20', 'handR', 2.17, 0.25, 0.3, (0.14, 0.3))
-    strike('punch4', '13_17', 'handR', 3.23, 0.25, 0.4)
-    strike('hook', '144_21', 'handR', 4.13, 0.25, 0.3, (0.16, 0.32))
-    strike('uppercut', '17_10', 'handR', 18.07, 0.4, 0.45, (0.22, 0.38))
-    strike('kick', '135_04', 'footR', 3.13, 0.4, 0.5, (0.24, 0.4))
-    strike('kick2', '144_05', 'footR', 3.00, 0.4, 0.5, (0.22, 0.4))
-    strike('kickRound', '135_07', 'footR', 6.43, 0.45, 0.55, (0.26, 0.42))
-    strike('kickSide', '135_11', 'footR', 5.07, 0.45, 0.55, (0.26, 0.42))
+    # every strike shares one left-foot-forward stance
+    ual('punch', 'punch_cross', 'handR', [(0, 0.1), (0.14, 0.26), (0.28, 0.5), (0.5, 1.0)], 0.14)
+    ual('punchAlt', 'punch_jab', 'handL', [(0, 0.1), (0.12, 0.2), (0.24, 0.33), (0.44, 0.8)], 0.12)
+    punch('punch3', '14_01', 'handR', 27.70, 0.25, 0.35)
+    punch('punch4', '13_17', 'handR', 3.23, 0.2, 0.4, drop=0.05, lunge=0.12)
+    punch('hook', '14_01', 'handR', 19.37, 0.25, 0.35)
+    punch('uppercut', '17_10', 'handR', 18.07, 0.3, 0.45, (0.18, 0.42), keep=0.8, lunge=0.06)
+    kick('kick', '144_05', 'footR', 3.00, 0.4, 0.45, (0.2, 0.42))
+    kick('kick2', '135_04', 'footR', 3.13, 0.35, 0.45, (0.2, 0.42))
+    kick('kickRound', '135_07', 'footR', 6.43, 0.4, 0.5, (0.22, 0.44))
+    kick('kickSide', '135_11', 'footR', 5.07, 0.4, 0.5, (0.22, 0.44))
     strike('kickTornado', '87_01', 'footL', 2.2, 0.75, 0.6, (0.5, 0.45), keep_y=0.6)
     # spinning back kick: a captured side kick carried through one full turn
     c = Cut('135_11', 4.55, 5.75, face=('footR', 5.07))
-    c.warp([(0, 0), (0.42, 0.52), (0.48, 0.56), (0.9, 1.2)])
+    c.warp([(0, 0), (0.34, 0.52), (0.46, 0.58), (0.86, 1.2)])
+    clean_legs(c)
     u = np.arange(len(c.W)) / FPS
-    def ease(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
-    ang = np.where(u < 0.45, 2 * np.pi * 0.85 * (1 - ease(u / 0.45)), -2 * np.pi * 0.15 * ease((u - 0.48) / 0.4))
+    ang = np.where(u < 0.4, 2 * np.pi * 0.85 * (1 - ease(u / 0.34)), -2 * np.pi * 0.15 * ease((u - 0.46) / 0.4))
     Ry = roty(ang[:, None])
     c.W = Ry[:, None] @ c.W; c.root = np.einsum('fij,fj->fi', Ry, c.root)
-    clip('kickSpin', c, hit=0.47, limb='footR')
+    clip('kickSpin', settle(c, 0.4, 0.0, 0.3), hit=round(0.34 / 0.86, 3), limb='footR')
     strike('kickAir', '75_16', 'footR', 2.0, 0.3, 0.4, (0.22, 0.36), keep_y=0.0)
     strike('kickFly', '90_05', 'footL', 2.43, 0.5, 0.55, (0.32, 0.42), keep_y=0.5)
     # grab / carry / throw
@@ -236,6 +383,7 @@ def build():
 def write():
     blob = bytearray(); meta = {}
     for name, (c, m) in CLIPS.items():
+        if c.kind == 'cmu': limit_ankles(c)
         L = to_local(c.W)
         q = Rot.from_matrix(L.reshape(-1, 3, 3)).as_quat().reshape(len(L), len(CH), 4)
         for i in range(1, len(q)):

@@ -42,16 +42,20 @@ def coords(p, arm, hand):
     # arm: u > 0 is the outer/top side of the arm, w > 0 the front
     A = chain(q, [sh, el, wr, wr + (kn - wr) * 2], np.array([0, 0, 1.0]))
     # leg: u > 0 outer, w > 0 front
-    Lg = chain(q, [hip, knee, ank], np.array([0, 0, 1.0]))
+    # leg frame by height, continuous across the knee
+    yy = q[:, 1]; J3 = np.array([ank, knee, hip])
+    cx, cz = np.interp(yy, J3[:, 1], J3[:, 0]), np.interp(yy, J3[:, 1], J3[:, 2])
+    ls = np.where(yy > knee[1], (hip[1] - yy) / (hip[1] - knee[1]) * T1, T1 + (knee[1] - yy) / (knee[1] - ank[1]) * T2)
+    Lg = np.stack([ls, q[:, 0] - cx, q[:, 2] - cz], 1)
     return np.concatenate([p, A, Lg, arm[:, None], hand[:, None]], 1)
 
 
-NECK_Y = 1.60
+NECK_Y = 1.615
 
 
 def neck_cut(p):
     # positive above the collar line
-    return p[:, 1] - (NECK_Y - 0.25 * (p[:, 2] - 0.04))
+    return p[:, 1] - (NECK_Y - 0.3 * (p[:, 2] - 0.04) - 0.6 * np.maximum(p[:, 2] - 0.08, 0))
 
 
 # ---------- 2D SDF helpers ----------
@@ -92,17 +96,18 @@ def box(x, y, cx, cy, hx, hy, r=0.0):
 # ---------- materials ----------
 # name: (albedo sRGB, roughness, metalness, detail class 0 weave 1 knit 2 leather 3 hard)
 MATS = {
-    'base':   ((0.15, 0.165, 0.20), 0.74, 0.0, 0),   # charcoal technical weave
-    'accent': ((0.36, 0.085, 0.07), 0.68, 0.0, 0),   # oxblood ballistic fabric
-    'knit':   ((0.085, 0.088, 0.095), 0.86, 0.0, 1),   # stretch mesh at joints
-    'pad':    ((0.13, 0.13, 0.135), 0.55, 0.0, 2),    # padded leather / rubberised panels
-    'strap':  ((0.09, 0.09, 0.095), 0.85, 0.0, 1),
-    'shell':  ((0.27, 0.275, 0.285), 0.40, 0.6, 3),   # gunmetal composite armor
-    'shell2': ((0.42, 0.10, 0.08), 0.40, 0.35, 3),    # painted composite
-    'shell3': ((0.50, 0.49, 0.46), 0.45, 0.3, 3),       # worn light composite accent
-    'metal':  ((0.52, 0.52, 0.53), 0.36, 1.0, 3),
+    'base':   ((0.13, 0.165, 0.25), 0.70, 0.0, 0),    # deep navy technical weave
+    'accent': ((0.41, 0.08, 0.07), 0.62, 0.0, 0),  # crimson fabric
+    'knit':   ((0.075, 0.08, 0.095), 0.86, 0.0, 1),  # stretch mesh at joints
+    'flex':   ((0.10, 0.12, 0.17), 0.58, 0.0, 2),
+    'cowl':   ((0.36, 0.07, 0.062), 0.6, 0.0, 0),   # moulded flexible panels
+    'boot':   ((0.27, 0.06, 0.055), 0.50, 0.0, 2),   # leather of boots and gauntlets
+    'shell':  ((0.17, 0.18, 0.21), 0.40, 0.6, 3),    # gunmetal composite
+    'shell2': ((0.43, 0.085, 0.07), 0.40, 0.35, 3),  # painted composite
+    'trim':   ((0.58, 0.48, 0.32), 0.42, 0.75, 3),    # brushed brass trim
+    'metal':  ((0.62, 0.60, 0.56), 0.34, 1.0, 3),
     'rubber': ((0.06, 0.06, 0.065), 0.7, 0.0, 2),
-    'glass':  ((0.05, 0.06, 0.07), 0.1, 0.8, 3),
+    'lens':   ((0.75, 0.78, 0.8), 0.18, 0.3, 3),
 }
 
 
@@ -164,7 +169,7 @@ class Surf:
         if edge is not None:
             e = ss(-0.006, -0.0003, edge) * (edge < 0.002)
             wear = ss(0.55, 0.8, e * 0.75 + chips * 0.8 + 0.5 * (noise(p, 120) - 0.5)) * hard
-        wear = np.maximum(wear, sc * 0.6)
+        wear = np.maximum(wear * 0.6, sc * 0.35)
         bare = np.array([0.50, 0.50, 0.51])
         s.col += (bare - s.col) * (wear * 0.65)[:, None]; s.m += (0.9 - s.m) * wear * 0.8; s.r += (0.35 - s.r) * wear
         s.h -= sc * 0.0003
@@ -182,16 +187,17 @@ class Surf:
 
 
 def emblem(x, y, cx, cy, s):
-    """Insignia: a faceted four-point compass star (long vertical axis) over a split chevron."""
-    X = np.abs(x - cx) / s; Y = (y - cy) / s; A = np.abs(Y)
-    ky = np.where(Y > 0, 1.15, 0.9)
-    star = np.minimum((X / 0.24 + A / ky - 1) * 0.22, (X / 0.8 + A / 0.2 - 1) * 0.19)
-    chev = np.maximum(np.abs(Y - (-0.75 + X * 0.7)) - 0.08, np.maximum(X - 0.85, 0.3 - X))
-    return star * s, chev * s
+    """Insignia: a faceted four-point star over a pair of swept wings."""
+    X = np.abs(x - cx) / s; Y = (y - cy) / s
+    star = mpoly(X, Y, [(0, 1.0), (0.2, 0.22), (0.55, 0.05), (0.2, -0.18), (0, -1.0)])
+    w1 = poly(X, Y, [(0.36, -0.30), (0.72, 0.12), (1.45, 0.62), (1.25, 0.22), (0.50, -0.52)])
+    w2 = poly(X, Y, [(0.26, -0.62), (0.62, -0.62), (1.15, -0.12), (0.95, -0.52), (0.30, -0.92)])
+    return star * s, np.minimum(w1, w2) * s
 
 
-G0 = L1 + 0.075; G1 = L1 + L2 - 0.01
-B0 = T1 + 0.085
+G0 = L1 + 0.07; G1 = L1 + L2 - 0.005
+B0 = T1 + 0.075
+BELT = 1.06
 
 
 def frames(c):
@@ -202,75 +208,70 @@ def frames(c):
     return x, y, z, s, aa, ls, la, arm, hand
 
 
+def rear(la):
+    """Arc distance from the back centre line of the leg."""
+    return np.pi * 0.08 - np.abs(la)
+
+
+def yoke(x, y, z):
+    """Lower edge of the coloured mantle over chest and back."""
+    f = np.interp(x, [0, 0.05, 0.12, 0.17, 0.3], [1.255, 1.285, 1.325, 1.39, 1.45])
+    b = np.interp(x, [0, 0.05, 0.12, 0.17, 0.3], [1.22, 1.27, 1.33, 1.39, 1.45])
+    return f + (b - f) * ss(0.07, -0.01, z)
+
+
+def boot_top(la):
+    return B0 + 0.25 * np.minimum(np.abs(la), 0.2)
+
+
 def plates(c):
     x, y, z, s, aa, ls, la, arm, hand = frames(c)
-    front, back = -z, z - 0.05
+    front, back = 0.02 - z, z - 0.03
     torso = (arm - 0.4) * 0.12
     onarm = (0.55 - arm) * 0.12
     onleg = np.maximum((arm - 0.3) * 0.2, y - 1.0)
+    k_ = ls - T1
     D = {}
-    # vest underlayer spanning chest and back
-    vest = mpoly(x, y, [(0, 1.20), (0.07, 1.215), (0.125, 1.27), (0.15, 1.36), (0.135, 1.44), (0.12, 1.60), (0.075, 1.60), (0.06, 1.52), (0, 1.505)], 0.006)
-    vestb = mpoly(x, y, [(0, 1.17), (0.08, 1.19), (0.13, 1.27), (0.15, 1.37), (0.135, 1.45), (0.12, 1.60), (0.075, 1.60), (0.06, 1.545), (0, 1.54)], 0.006)
-    D['vest'] = np.maximum(np.where(z > 0.025, vest, vestb), torso)
-    # cuirass: broad lower shell, raised pectoral layer, sternum housing
-    D['cuirass'] = np.maximum.reduce([mpoly(x, y, [(0, 1.285), (0.06, 1.295), (0.12, 1.325), (0.142, 1.37), (0.14, 1.43), (0.118, 1.49), (0.085, 1.515), (0.06, 1.50), (0, 1.485)], 0.006), front, torso])
-    D['pec'] = np.maximum.reduce([poly(x, y, [(0.03, 1.345), (0.075, 1.33), (0.118, 1.352), (0.13, 1.40), (0.122, 1.445), (0.10, 1.478), (0.07, 1.482), (0.045, 1.455), (0.04, 1.40)], 0.005), front, torso])
-    D['sternum'] = np.maximum.reduce([mpoly(x, y, [(0, 1.378), (0.02, 1.398), (0.03, 1.425), (0.02, 1.452), (0, 1.466)], 0.004), front, torso])
-    # collar
-    D['collar'] = np.maximum.reduce([np.abs(neck_cut(c[:, :3]) + 0.018) - 0.014, x - 0.11, torso])
-    # abdominal lames
-    ab = np.full(len(c), 1.0)
-    for i in range(4):
-        y0 = 1.10 + i * 0.046; hw = 0.068 + i * 0.011
-        yy = y - 0.18 * x
-        ab = np.minimum(ab, poly(x, yy, [(0.007, y0), (hw - 0.01, y0), (hw, y0 + 0.012), (hw + 0.004, y0 + 0.037), (0.007, y0 + 0.037)], 0.002))
-    D['abs'] = np.maximum.reduce([ab, front, torso])
-    # scapula + spine
-    D['scap'] = np.maximum.reduce([poly(x, y, [(0.04, 1.32), (0.095, 1.30), (0.138, 1.355), (0.14, 1.44), (0.11, 1.505), (0.055, 1.51), (0.036, 1.45)], 0.005), back, torso])
-    sp = np.full(len(c), 1.0)
-    for i in range(8):
-        y0 = 1.12 + i * 0.052; hw = 0.018 + 0.006 * np.sin(i / 7 * np.pi)
-        sp = np.minimum(sp, mpoly(x, y - 0.35 * x, [(0, y0), (hw, y0), (hw + 0.004, y0 + 0.036), (0, y0 + 0.042)], 0.002))
-    D['spine'] = np.maximum.reduce([sp, back, torso])
-    # belt and buckle
-    D['belt'] = np.maximum(np.abs(y - 1.055) - 0.026, (arm - 0.3) * 0.2)
-    D['buckle'] = np.maximum(box(x, y, 0, 1.055, 0.034, 0.024, 0.006), front)
-    ang = np.arctan2(x, z - 0.03) * 0.15
-    pouch = np.full(len(c), 1.0)
-    for a0 in (0.14, 0.36):
-        pouch = np.minimum(pouch, box(ang, y, a0, 1.05, 0.03, 0.036, 0.008))
-    D['pouch'] = np.maximum(pouch, (arm - 0.3) * 0.2)
-    # shoulder lames
+    # one broad chest shell following the pectorals
+    D['chest'] = np.maximum.reduce([mpoly(x, y, [(0, 1.285), (0.05, 1.305), (0.115, 1.335), (0.155, 1.385), (0.158, 1.44), (0.125, 1.50), (0.085, 1.525), (0.05, 1.505), (0, 1.495)], 0.008), front, torso])
+    # single padded abdominal panel
+    D['abs'] = np.maximum.reduce([mpoly(x, y, [(0, 1.10), (0.055, 1.10), (0.075, 1.17), (0.105, 1.29), (0.06, 1.285), (0, 1.262)], 0.01), front, torso])
+    # back: mantle, crest, lumbar
+    D['mantle'] = np.maximum.reduce([mpoly(x, y, [(0, 1.255), (0.05, 1.295), (0.115, 1.345), (0.155, 1.40), (0.155, 1.455), (0.12, 1.515), (0.07, 1.55), (0, 1.545)], 0.008), back, torso])
+    D['lumbar'] = np.maximum.reduce([mpoly(x, y, [(0, 1.10), (0.06, 1.10), (0.08, 1.17), (0.105, 1.30), (0.05, 1.265), (0, 1.228)], 0.01), back, torso])
+    D['lat'] = np.maximum.reduce([poly(x, y, [(0.085, 1.20), (0.125, 1.25), (0.15, 1.33), (0.145, 1.36), (0.12, 1.325)], 0.006), back, torso])
+    D['collar'] = np.maximum.reduce([np.abs(neck_cut(c[:, :3]) + 0.05) - 0.014, x - 0.13, torso])
+    # belt
+    yb = y + 0.12 * np.maximum(0.08 - x, 0) * (z > 0.03)
+    D['belt'] = np.maximum(np.abs(yb - BELT) - 0.02, (arm - 0.3) * 0.2)
+    D['buckle'] = np.maximum(mpoly(x, yb, [(0, BELT - 0.026), (0.03, BELT - 0.016), (0.036, BELT + 0.012), (0.02, BELT + 0.022), (0, BELT + 0.022)], 0.004), front)
+    D['buckleb'] = np.maximum(mpoly(x, yb, [(0, BELT - 0.022), (0.05, BELT - 0.016), (0.06, BELT), (0.05, BELT + 0.018), (0, BELT + 0.024)], 0.004), back)
+    # shoulders and arms
     sh_ok = np.maximum((0.3 - arm) * 0.1, 0.165 - x)
-    D['pauldron'] = np.maximum(poly(s, aa, [(-0.06, -0.06), (-0.01, -0.095), (0.06, -0.085), (0.085, -0.04), (0.085, 0.04), (0.06, 0.085), (-0.01, 0.095), (-0.06, 0.06), (-0.075, 0)], 0.006), sh_ok)
-    D['lame'] = np.maximum(poly(s, aa, [(0.07, -0.075), (0.125, -0.06), (0.14, 0), (0.125, 0.06), (0.07, 0.075)], 0.005), onarm)
-    # forearm
-    D['gauntlet'] = np.maximum.reduce([G0 - s, s - G1, onarm])
-    D['bracer'] = np.maximum(poly(s, aa, [(G0 + 0.005, -0.035), (G0 + 0.03, -0.055), (G1 - 0.02, -0.045), (G1 - 0.008, -0.02), (G1 - 0.008, 0.02), (G1 - 0.02, 0.045), (G0 + 0.03, 0.055), (G0 + 0.005, 0.035)], 0.004), onarm)
-    D['elbow'] = np.maximum(np.hypot((s - L1 - 0.01) / 1.2, aa + 0.07) - 0.035, onarm)
+    D['pauldron'] = np.maximum(poly(s, aa, [(-0.05, -0.04), (-0.01, -0.075), (0.05, -0.072), (0.10, -0.03), (0.115, 0), (0.10, 0.03), (0.05, 0.072), (-0.01, 0.075), (-0.05, 0.04), (-0.06, 0)], 0.008), sh_ok)
+    D['gauntlet'] = np.maximum.reduce([(G0 + 0.3 * np.abs(aa)) - s, s - G1, onarm])
+    D['bracer'] = np.maximum(poly(s, aa, [(G0 + 0.015, 0), (G0 + 0.045, -0.05), (G1 - 0.03, -0.04), (G1 - 0.012, 0), (G1 - 0.03, 0.04), (G0 + 0.045, 0.05)], 0.006), onarm)
     # legs
-    D['thigh'] = np.maximum(poly(ls, la, [(0.14, 0.03), (0.27, 0.02), (0.31, 0.06), (0.30, 0.14), (0.25, 0.17), (0.15, 0.165), (0.12, 0.10)], 0.006), onleg)
-    st = np.minimum(np.abs(ls - 0.17), np.abs(ls - 0.27)) - 0.014
-    D['strap'] = np.maximum(st, onleg)
-    D['knee'] = np.maximum(poly(ls - T1, la, [(-0.06, -0.03), (-0.035, -0.062), (0.03, -0.06), (0.065, -0.025), (0.065, 0.025), (0.03, 0.06), (-0.035, 0.062), (-0.06, 0.03)], 0.006), onleg)
-    D['kneecap'] = np.maximum(poly(ls - T1, la, [(-0.035, 0), (-0.01, -0.035), (0.03, -0.025), (0.04, 0), (0.03, 0.025), (-0.01, 0.035)], 0.004), onleg)
-    D['boot'] = np.maximum((B0 + 0.15 * np.abs(la)) - ls, onleg)
-    D['shin'] = np.maximum(poly(ls - T1, la, [(0.10, -0.03), (0.13, -0.065), (0.25, -0.06), (0.37, -0.04), (0.39, 0), (0.37, 0.04), (0.25, 0.06), (0.13, 0.065), (0.10, 0.03)], 0.005), onleg)
-    D['calf'] = np.maximum(poly(ls - T1, np.abs(la), [(0.14, 0.09), (0.26, 0.085), (0.28, 0.13), (0.16, 0.15)], 0.005), onleg)
+    D['thigh'] = np.maximum(poly(ls, la, [(0.10, 0.10), (0.16, 0.06), (0.33, 0.07), (0.36, 0.11), (0.30, 0.16), (0.14, 0.17)], 0.008), onleg)
+    D['ham'] = np.maximum(poly(ls, rear(la), [(0.16, -0.1), (0.16, 0.05), (0.22, 0.065), (0.34, 0.04), (0.36, -0.1)], 0.008), onleg)
+    D['knee'] = np.maximum(poly(k_, la, [(-0.065, 0), (-0.03, -0.055), (0.03, -0.05), (0.06, 0), (0.03, 0.05), (-0.03, 0.055)], 0.008), onleg)
+    D['boot'] = np.maximum(boot_top(la) - ls, onleg)
+    D['shin'] = np.maximum(poly(k_, la, [(0.095, 0), (0.13, -0.07), (0.24, -0.065), (0.38, -0.035), (0.40, 0), (0.38, 0.035), (0.24, 0.065), (0.13, 0.07)], 0.007), onleg)
+    D['calf'] = np.maximum(poly(k_, rear(la), [(0.15, -0.1), (0.15, 0.03), (0.18, 0.075), (0.26, 0.065), (0.36, 0.02), (0.37, -0.1)], 0.008), onleg)
     return D
 
 
 # name: (height, material, bevel)
 PLATE_STYLE = {
-    'vest': (0.006, 'pad', 0.006), 'strap': (0.004, 'strap', 0.003), 'gauntlet': (0.005, 'pad', 0.005), 'boot': (0.006, 'pad', 0.005),
-    'abs': (0.010, 'shell', 0.006), 'lame': (0.011, 'shell', 0.006), 'belt': (0.011, 'strap', 0.004),
-    'cuirass': (0.012, 'shell', 0.007), 'pec': (0.018, 'shell2', 0.008), 'collar': (0.006, 'pad', 0.004), 'scap': (0.015, 'shell2', 0.008), 'spine': (0.013, 'shell', 0.005),
-    'thigh': (0.012, 'shell2', 0.008), 'knee': (0.014, 'shell', 0.008), 'shin': (0.013, 'shell2', 0.008), 'calf': (0.011, 'shell', 0.006),
-    'bracer': (0.012, 'shell2', 0.007), 'elbow': (0.010, 'shell', 0.008),
-    'sternum': (0.023, 'metal', 0.006), 'buckle': (0.017, 'metal', 0.004), 'pauldron': (0.019, 'shell2', 0.01),
-    'kneecap': (0.020, 'shell2', 0.006), 'pouch': (0.02, 'accent', 0.008),
+    'abs': (0.0, 'flex', 0.006), 'lumbar': (0.0, 'flex', 0.006), 'ham': (0.0, 'flex', 0.006),
+    'gauntlet': (0.0, 'boot', 0.005), 'boot': (0.0, 'boot', 0.005), 'collar': (0.0, 'flex', 0.005),
+    'lat': (0.006, 'shell', 0.006), 'thigh': (0.007, 'shell2', 0.008), 'calf': (0.007, 'shell', 0.008),
+    'belt': (0.008, 'trim', 0.005), 'chest': (0.009, 'shell2', 0.01), 'mantle': (0.009, 'shell2', 0.01),
+    'bracer': (0.008, 'shell2', 0.008), 'shin': (0.008, 'shell2', 0.008), 'knee': (0.011, 'shell', 0.01),
+    'pauldron': (0.008, 'shell2', 0.012),
+    'buckle': (0.013, 'metal', 0.005), 'buckleb': (0.012, 'shell', 0.006),
 }
+SOFT = ('boot', 'gauntlet', 'abs', 'lumbar', 'ham', 'belt', 'collar')
 
 
 def folds(along, around, p, amt, f=38.0):
@@ -279,6 +280,9 @@ def folds(along, around, p, amt, f=38.0):
     ph = along * f * 2 * np.pi / 3 + w * 2.2 + around * 12
     r = np.sin(ph); r = np.sign(r) * np.abs(r) ** 0.7
     return r * amt * (0.4 + 1.2 * noise(p, 16, 3))
+
+
+def _g(x, c, w): return np.exp(-((x - c) / w) ** 2)
 
 
 def surface(c, n, ao_b, ao_p):
@@ -292,159 +296,167 @@ def surface(c, n, ao_b, ao_p):
     only = lambda m, d: np.where(m, d, 1.0)
 
     # --- fabric panelling ---
-    # accent panels: shoulders and outer upper arm, outer thigh yoke
-    acc_t = only(T_, np.maximum(1.40 - 0.5 * (x - 0.12) - y, 0.10 - x))
-    acc_a = only(isarm, np.maximum(s - (L1 - 0.05) + 0.6 * np.abs(aa), np.abs(aa) - 0.10))
-    acc_l = only(isleg, np.maximum(np.abs(la - 0.08) - (0.12 - 0.16 * ls), ls - 0.42))
-    acc = np.minimum.reduce([acc_t, acc_a, acc_l])
+    # the mantle colour runs unbroken from chest over the shoulders and down the outer arm
+    acc_t = yoke(x, y, z) - y
+    acc_a = np.maximum(s - (L1 - 0.06) + 0.7 * np.abs(aa), np.abs(aa) - 0.11 + 0.25 * np.maximum(s - 0.05, 0))
+    acc = np.where(isleg, 1.0, np.where(isarm, np.minimum(acc_a, np.where(s < 0.02, acc_t, 1.0)), np.minimum(acc_t, np.where(arm > 0.25, acc_a, 1.0))))
     S.put(acc, 'accent', 0.0006, 0.003); S.seam(acc, pv + pu)
-    # stretch knit: flanks, inner arm, inner thigh, joints, neck
-    kn_t = only(T_, np.maximum(np.maximum(0.115 - x + 0.3 * np.maximum(y - 1.25, 0), y - 1.36), 1.08 - y))
-    kn_t = np.minimum(kn_t, only(T_, 1.555 - y + 0.2 * np.maximum(z - 0.06, 0)))
-    kn_a = only(isarm, np.minimum(0.105 - np.abs(aa), np.abs(s - L1) - 0.045))
-    kn_l = only(isleg, np.minimum(la + 0.10, np.maximum(np.abs(ls - T1) - 0.06, 0.10 - np.abs(la))))
+    # thin trim line under the mantle
+    S.put(only(T_, np.abs(acc_t - 0.012) - 0.003), 'trim', 0.0008, 0.002)
+    S.put(only(T_, -(neck_cut(p) + 0.05)), 'flex')
+    # outer leg stripe sweeping from the belt to the knee
+    stripe = only(~isarm & (y < BELT), np.abs(la - (0.13 + 0.1 * (ls - 0.2))) - (0.012 + 0.02 * ss(0.4, 0.0, ls)))
+    stripe = np.where(ls > T1 + 0.1, 1.0, stripe)
+    S.put(stripe, 'accent', 0.0006, 0.003); S.seam(stripe, ls)
+    # stretch knit at the flanks and joints
+    kn_t = only(T_, np.maximum.reduce([0.125 - x + 0.25 * np.maximum(y - 1.25, 0), y - 1.36, 1.09 - y]))
+    kn_a = only(isarm, np.minimum(0.115 - np.abs(aa), np.abs(s - L1) - 0.035))
+    kn_l = only(isleg, np.minimum(la + 0.12, np.maximum(np.abs(ls - T1) - 0.06, rear(la) - 0.09)))
     kn = np.minimum.reduce([kn_t, kn_a, kn_l])
     S.put(kn, 'knit', -0.0006, 0.003); S.seam(kn, pv + pu)
-    rib = np.sin(pv * 2 * np.pi / 0.008)
-    S.h += 0.0005 * rib * (kn < 0)
+    S.h += 0.0004 * np.sin(pv * 2 * np.pi / 0.008) * (kn < 0)
     # construction seams
     S.seam(only(T_ & (y < 1.03), x - 0.0), y, stitch=False)
-    S.seam(only(isleg, la + 0.01 + 0.05 * ls), ls)
-    S.seam(only(isleg, np.abs(la) - 0.235), ls)
+    S.seam(only(isleg, la + 0.02 + 0.08 * ls), ls)
+    S.seam(only(isleg & (ls < 0.15), rear(la) - 0.0), ls)
     S.seam(only(T_, y - (0.95 + 0.5 * x)), x)
-    S.seam(only(isarm & (s < G0), aa - 0.0 + 0.1 * (s - 0.15)), s, (s > 0.15).astype(float))
-    # cloth folds concentrated at joints and waist
-    fa = np.where(isarm, np.exp(-((s - L1) / 0.07) ** 2) + 0.6 * np.exp(-((s - 0.08) / 0.05) ** 2), 0)
-    fl = np.where(isleg, np.exp(-((ls - T1) / 0.08) ** 2) + 0.8 * np.exp(-((ls - 0.06) / 0.06) ** 2) + 0.5 * np.exp(-((ls - 0.36) / 0.05) ** 2), 0)
-    ft = np.where(T_, np.exp(-((y - 1.12) / 0.05) ** 2) + 0.8 * np.exp(-((y - 0.99) / 0.04) ** 2) + 0.7 * np.exp(-((y - 1.36) / 0.05) ** 2) * (x > 0.12), 0)
-    S.h += 0.0026 * folds(pv, pu, p, np.minimum(fa + fl + ft, 1.2) + 0.18)
-    # gloves
+    S.seam(only(isarm & (s < G0), aa + 0.1 * (s - 0.15)), s, (s > 0.15).astype(float))
+    # sculpted muscle definition pressed into the fabric
+    S.h += 0.004 * _g(ls, 0.22, 0.1) * _g(la, 0.0, 0.05) * isleg
+    S.h -= 0.002 * _g(la, -0.05 + 0.1 * ls, 0.008) * _g(ls, 0.28, 0.1) * isleg
+    S.h += 0.003 * _g(s, 0.17, 0.06) * _g(np.abs(aa), 0.07, 0.04) * isarm
+    S.h -= 0.0015 * _g(aa, 0.03, 0.008) * _g(s, 0.18, 0.06) * isarm
+    S.h -= 0.0015 * _g(np.mod(y + 0.6 * x, 0.045) - 0.022, 0, 0.006) * _g(y, 1.27, 0.05) * ss(0.09, 0.12, x) * T_ * (z > 0.03)
+    # cloth folds at joints
+    fa = np.where(isarm, np.exp(-((s - L1) / 0.06) ** 2) + 0.5 * np.exp(-((s - 0.08) / 0.05) ** 2), 0)
+    fl = np.where(isleg, np.exp(-((ls - T1) / 0.07) ** 2) + 0.7 * np.exp(-((ls - 0.06) / 0.06) ** 2), 0)
+    ft = np.where(T_, 0.7 * np.exp(-((y - 1.11) / 0.04) ** 2) + 0.7 * np.exp(-((y - 1.0) / 0.04) ** 2) + 0.6 * np.exp(-((y - 1.36) / 0.05) ** 2) * (x > 0.12), 0)
+    S.h += 0.0022 * folds(pv, pu, p, np.minimum(fa + fl + ft, 1.2) + 0.12)
+    # gloves continue the gauntlet
     gl = only(isarm, (G1 - 0.01) - s)
     S.h *= 1 - (gl < 0)
-    S.put(gl, 'pad', 0, tint=0.7)
+    S.put(gl, 'boot', 0)
     hs = s - (L1 + L2)
-    knuckle = only(isarm & (u > -0.005), box(hs, aa, L3 - 0.005, 0.0, 0.014, 0.05, 0.006))
+    knuckle = only(isarm & (u > -0.005), box(hs, aa, L3 - 0.005, 0.0, 0.012, 0.045, 0.006))
     S.put(knuckle, 'shell', 0.002, 0.004)
-    back_hand = only(isarm & (u > 0.0), box(hs, aa, 0.055, 0.0, 0.025, 0.035, 0.01))
-    S.put(back_hand, 'rubber', 0.0012, 0.004); S.seam(back_hand, hs + aa)
-    # subtle conduits in fabric (high mastery)
+    back_hand = only(isarm & (u > 0.0), poly(hs, aa, [(0.0, -0.03), (0.06, -0.03), (0.075, 0), (0.06, 0.03), (0.0, 0.03)], 0.006))
+    S.put(back_hand, 'shell2', 0.0012, 0.004)
     S.lit(only(T_ & (y > 1.10) & (y < 1.30), kn_t - 0.012), 0.0014, 2)
-    S.lit(only(isleg & (ls > 0.05) & (ls < 0.38), acc_l - 0.012), 0.0014, 2)
-    S.lit(only(isarm & (s > 0.15) & (s < G0), np.abs(aa) - 0.118), 0.0013, 2)
+    S.lit(only(isleg & (ls > 0.05) & (ls < 0.38), stripe - 0.01), 0.0014, 2)
+    S.lit(only(isarm & (s > 0.15) & (s < G0), np.abs(aa) - 0.125), 0.0013, 2)
 
     D = plates(c)
     names = sorted(PLATE_STYLE, key=lambda k: PLATE_STYLE[k][0])
     top = np.full(N, -1); edge = np.full(N, 1.0); contact = np.zeros(N)
     for i, k in enumerate(names):
         hh, mat, bev = PLATE_STYLE[k]; d = D[k]
-        sh_ = ss(0.006 + hh, 0.0, d) * (d > 0)
+        sh_ = ss(0.006 + hh, 0.0, d) * (d > 0) * (1 if hh else 0.5)
         ins = d < 0
         contact = np.where(ins, 0, np.maximum(contact, sh_))
         S.g[ins] = 0; S.h[ins] = 0; S.cav[ins] = 0
-        S.put(d, mat, tint=0.55 if k == 'pouch' else 1.0)
+        S.put(d, mat, 0 if hh else 0.004, 0.008)
         top[ins] = i; edge[ins] = d[ins]
     on = lambda k: (top == names.index(k)).astype(float)
     M_ = lambda k, d: np.where(top == names.index(k), d, 1.0)
 
-    # vest quilting and webbing
-    m = on('vest')
-    S.seam(D['vest'] + 0.008, x + y, m)
-    q = np.abs(np.mod(y + 0.3 * x, 0.03) - 0.015)
-    S.groove(q, 0.0015, 0.001, m * (y < 1.33)); S.h += 0.0012 * ss(0, 0.012, q) * m * (y < 1.33)
-    web = np.abs(np.mod(y, 0.035) - 0.0175) - 0.011
-    S.put(M_('vest', np.maximum(web, np.maximum(y - 1.32, 0.09 - x))), 'strap', 0.0015, 0.002)
-    m = on('cuirass'); d = D['cuirass']
-    S.groove(d + 0.007, mask=m)
-    for i in range(3): S.groove(seg(x, y, (0.07 + i * 0.014, 1.312 + i * 0.006), (0.074 + i * 0.014, 1.324 + i * 0.006)), 0.0018, 0.002, m)
-    S.lit(seg(x, y, (0.0, 1.30), (0.0, 1.35)), 0.0018, 1, m)
-    for a, b in [(0.098, 1.498), (0.132, 1.37)]: S.rivet(np.where(m > 0, np.hypot(x - a, y - b), 1), 0.003)
-    m = on('pec'); d = D['pec']
-    S.groove(d + 0.008, mask=m); S.h += 0.0015 * ss(-0.008, -0.013, d) * m
-    cut_ = line(x, y, [(0.04, 1.385), (0.085, 1.395), (0.13, 1.425)])
-    S.groove(cut_, mask=m * (d < -0.009))
-    S.put(M_('pec', np.maximum(y - np.interp(x, [0.04, 0.085, 0.13], [1.385, 1.395, 1.425]), d + 0.011)), 'shell', 0.0006, 0.003, 0.8)
-    S.lit(line(x, y, [(0.058, 1.44), (0.075, 1.462), (0.098, 1.46)]), 0.0013, 1, m)
-    m = on('sternum')
-    e1, e2 = emblem(x, y, 0, 1.424, 0.026)
-    S.put(M_('sternum', D['sternum'] + 0.004), 'rubber', -0.0015, 0.002)
-    S.put(M_('sternum', e1 - 0.001), 'metal', 0.002, 0.004)
-    S.fill_lit(e1 + 0.0012, 0, m); S.fill_lit(e2, 1, m)
-    m = on('collar'); S.seam(D['collar'] + 0.006, ang, m)
-    S.put(M_('collar', box(x, neck_cut(p) + 0.018, 0, 0, 0.018, 0.008, 0.003) + (z < 0.03)), 'shell', 0.0015, 0.003)
-    m = on('abs'); S.groove(D['abs'] + 0.006, mask=m)
-    S.put(M_('abs', D['abs'] + 0.009), 'pad', -0.0005, 0.003)
-    S.h += 0.0005 * np.sin(x * 2 * np.pi / 0.008) * m * (D['abs'] < -0.011)
-    # back
-    m = on('scap'); d = D['scap']
-    S.groove(d + 0.009, mask=m); S.h += 0.0015 * ss(-0.009, -0.014, d) * m
-    S.put(M_('scap', np.maximum(y - (1.43 - 0.45 * (x - 0.05)), d + 0.013)), 'shell', 0.0008, 0.003, 0.8)
-    for i in range(4): S.groove(seg(x, y, (0.06, 1.35 + i * 0.014), (0.105, 1.365 + i * 0.014)), 0.0022, 0.002, m)
-    S.lit(seg(x, y, (0.058, 1.425), (0.115, 1.40)), 0.0016, 1, m)
-    for a, b in [(0.065, 1.49), (0.122, 1.435), (0.09, 1.325)]: S.rivet(np.where(m > 0, np.hypot(x - a, y - b), 1), 0.0035)
-    m = on('spine'); S.lit(x, 0.0025, 0, m * (D['spine'] < -0.008) * (y > 1.3)); S.lit(x, 0.0025, 1, m * (D['spine'] < -0.008) * (y <= 1.3))
-    # belt, buckle, pouches
-    m = on('belt'); S.seam(D['belt'] + 0.006, ang, m); S.h += 0.0004 * np.sin(ang * 2 * np.pi / 0.004) * m
-    m = on('buckle'); S.put(M_('buckle', D['buckle'] + 0.008), 'rubber', -0.001); S.fill_lit(box(x, y, 0, 1.055, 0.014, 0.003, 0.002), 0, m)
-    m = on('pouch')
-    S.put(M_('pouch', 1.055 - y), 'pad', 0.0015, 0.003); S.groove(y - 1.055, mask=m); S.seam(D['pouch'] + 0.006, ang + y, m)
-    for a0 in (0.14, 0.36): S.put(M_('pouch', box(ang, y, a0, 1.052, 0.008, 0.012, 0.002)), 'shell', 0.002, 0.002)
-    # generic hard plate treatment
-    for k in ['lame', 'thigh', 'knee', 'shin', 'calf', 'bracer', 'elbow', 'pauldron', 'kneecap']:
+    # abdomen: one panel with soft sculpted relief
+    m = on('abs'); d = D['abs']
+    S.seam(d + 0.007, x + y, m)
+    inner = ss(-0.008, -0.025, d) * m
+    rows = np.mod(y - 1.12 + 0.15 * x, 0.058) / 0.058
+    S.h += inner * (0.0035 * np.sin(rows * np.pi) ** 0.8 * ss(0.0, 0.02, x) * ss(0.085, 0.05, x))
+    S.cav = np.maximum(S.cav, inner * 0.35 * (1 - np.sin(rows * np.pi)) ** 3 * ss(0.08, 0.05, x) + inner * 0.3 * _g(x, 0, 0.006))
+    # lumbar: sculpted erectors and a recessed spine
+    m = on('lumbar'); d = D['lumbar']
+    S.seam(d + 0.007, x + y, m)
+    inner = ss(-0.008, -0.025, d) * m
+    S.h += inner * 0.005 * _g(x, 0.04, 0.025)
+    S.cav = np.maximum(S.cav, inner * 0.4 * _g(x, 0, 0.008))
+    S.put(M_('lumbar', np.maximum(np.abs(x - (0.012 + 0.35 * np.maximum(y - 1.12, 0))) - 0.004, d + 0.012)), 'accent', 0.001, 0.002)
+    S.lit(x, 0.002, 1, m * (d < -0.02))
+
+    # chest and mantle
+    for k, sgn in (('chest', 1), ('mantle', -1)):
         m = on(k); d = D[k]
-        S.groove(d + 0.008, mask=m); S.h += 0.0012 * ss(-0.008, -0.012, d) * m
+        S.groove(d + 0.009, mask=m); S.h += 0.0015 * ss(-0.009, -0.015, d) * m
+        edge_y = yoke(x, y, np.full(N, 0.1 if sgn > 0 else -0.1))
+        band = y - (edge_y + 0.055)
+        S.put(M_(k, np.maximum(band, d + 0.013)), 'shell', 0.0008, 0.003)
+        S.put(M_(k, np.maximum(np.abs(band - 0.008) - 0.0035, d + 0.013)), 'trim', 0.001, 0.002)
+        S.groove(line(x, y, [(0.07, 1.47), (0.12, 1.47), (0.16, 1.44)]), mask=m * (d < -0.012))
+        S.lit(band + 0.014, 0.0018, 1, m * (d < -0.02) * (x > 0.04))
+    for k, cy, sc in (('chest', 1.425, 0.06), ('mantle', 1.435, 0.078)):
+        m = on(k)
+        e1, e2 = emblem(x, y, 0, cy, sc)
+        e = np.minimum(e1, e2)
+        S.g *= (1 - ss(0.012, 0.006, e) * m)[:, None]
+        S.put(M_(k, e - 0.004), 'rubber', 0.001, 0.003)
+        S.put(M_(k, e), 'trim', 0.003, 0.004, 1.15)
+        S.h += 0.003 * ss(0, -0.012, e1) * m
+        S.fill_lit(e1 + 0.004, 0, m * 0.45); S.fill_lit(e2 + 0.003, 1, m * 0.4)
+    m = on('collar'); S.seam(D['collar'] + 0.006, ang, m)
+    S.put(M_('collar', np.abs(neck_cut(p) + 0.056) - 0.003), 'trim', 0.001, 0.002)
+    m = on('lat'); S.groove(D['lat'] + 0.006, mask=m)
+    # belt
+    m = on('belt'); S.groove(D['belt'] + 0.006, mask=m)
+    S.put(M_('belt', np.abs(np.mod(ang, 0.09) - 0.045) - 0.006), 'shell', 0.0015, 0.003)
+    m = on('buckle'); S.put(M_('buckle', D['buckle'] + 0.007), 'rubber', -0.001); S.fill_lit(mpoly(x, y, [(0, BELT - 0.018), (0.014, BELT - 0.008), (0, BELT + 0.004)]), 0, m)
+    m = on('buckleb'); S.groove(D['buckleb'] + 0.006, mask=m); S.lit(y - BELT, 0.002, 0, m * (x < 0.03))
+
+    for k in ['thigh', 'knee', 'shin', 'calf', 'bracer', 'pauldron']:
+        m = on(k); d = D[k]
+        S.groove(d + 0.008, mask=m); S.h += 0.0012 * ss(-0.008, -0.013, d) * m
     m = on('pauldron'); d = D['pauldron']
-    S.put(M_('pauldron', np.maximum(np.abs(s - 0.04 + 0.25 * np.abs(aa)) - 0.007, d + 0.014)), 'shell3', 0.0006, 0.002, 0.8)
-    S.groove(s - 0.0 - 0.2 * np.abs(aa), mask=m * (d < -0.01))
-    S.lit(s - 0.062, 0.0016, 1, m * (np.abs(aa) < 0.04))
-    for b in (-0.07, 0.07): S.rivet(np.where(m > 0, np.hypot(s - 0.0, aa - b), 1))
+    S.put(M_('pauldron', np.maximum(np.abs(s - 0.06 + 0.5 * np.abs(aa)) - 0.006, d + 0.014)), 'trim', 0.0008, 0.002)
+    S.put(M_('pauldron', np.maximum(0.075 - s + 0.5 * np.abs(aa), d + 0.014)), 'shell', 0.0006, 0.003)
+    S.lit(s - 0.03 + 0.5 * np.abs(aa), 0.0018, 1, m * (np.abs(aa) < 0.05))
     m = on('bracer'); d = D['bracer']
-    S.put(M_('bracer', np.maximum(np.abs(aa) - 0.016, d + 0.016)), 'shell', 0.001, 0.003)
-    for i in range(3): S.fill_lit(box(s, aa, G0 + 0.07 + i * 0.03, 0, 0.009, 0.004, 0.002), 0 if i == 0 else 1, m)
-    S.groove(np.abs(aa) - 0.03, mask=m * (d < -0.012))
-    m = on('gauntlet')
-    for o in (0.05, 0.15):
-        S.put(M_('gauntlet', np.abs(s - G0 - o) - 0.011), 'strap', 0.0015, 0.002)
-        S.put(M_('gauntlet', box(s, aa, G0 + o, 0.085, 0.014, 0.01, 0.003)), 'metal', 0.002, 0.002)
-    S.seam(D['gauntlet'] + 0.008, aa, m)
-    m = on('strap'); S.h += 0.0004 * np.sin(la * 2 * np.pi / 0.004) * m
+    S.put(M_('bracer', np.maximum(np.abs(aa) - 0.012, d + 0.016)), 'shell', 0.001, 0.003)
+    S.lit(aa, 0.002, 0, m * (np.abs(s - G0 - 0.1) < 0.04))
+    S.put(M_('bracer', np.maximum(np.abs(s - G1 + 0.05 - 0.5 * np.abs(aa)) - 0.004, d + 0.014)), 'trim', 0.0008, 0.002)
+    m = on('gauntlet'); S.seam(D['gauntlet'] + 0.008, aa, m)
+    S.put(M_('gauntlet', np.abs(D['gauntlet'] + 0.016) - 0.005), 'shell', 0.002, 0.003)
     m = on('thigh'); d = D['thigh']
-    S.put(M_('thigh', np.maximum(np.abs(la - 0.12) - 0.02, d + 0.016)), 'shell', 0.001, 0.003)
-    S.groove(ls - 0.22 + 0.3 * (la - 0.1), mask=m * (d < -0.01))
-    for a, b in [(0.155, 0.05), (0.165, 0.145), (0.285, 0.06), (0.28, 0.13)]: S.rivet(np.where(m > 0, np.hypot(ls - a, la - b), 1))
-    S.lit(la - 0.06, 0.0015, 2, m * (np.abs(ls - 0.22) < 0.04))
+    S.put(M_('thigh', np.maximum(np.abs(la - 0.125) - 0.014, d + 0.016)), 'shell', 0.001, 0.003)
+    S.lit(la - 0.125, 0.0016, 2, m * (np.abs(ls - 0.23) < 0.05))
+    m = on('ham'); d = D['ham']; S.seam(d + 0.007, ls + la, m)
+    S.h += 0.004 * _g(rear(la), 0.03, 0.02) * ss(-0.005, -0.02, d) * m
+    S.put(M_('ham', np.maximum(np.abs(ls - 0.2 - 0.5 * rear(la)) - 0.006, d + 0.012)), 'accent', 0.001, 0.002)
+    m = on('knee'); S.put(M_('knee', D['knee'] + 0.02), 'shell2', 0.0015, 0.004)
     m = on('shin'); d = D['shin']; k_ = ls - T1
-    S.put(M_('shin', np.maximum(np.abs(la) - 0.018, d + 0.014)), 'shell', 0.0012, 0.003)
-    S.groove(np.mod(k_, 0.09) - 0.045 + np.abs(la) * 0.4, mask=m * (d < -0.012) * (np.abs(la) > 0.02))
-    S.lit(la, 0.0016, 1, m * (np.abs(k_ - 0.2) < 0.05))
+    S.put(M_('shin', np.maximum(np.abs(la) - 0.014, d + 0.016)), 'shell', 0.0012, 0.003)
+    S.put(M_('shin', np.maximum(np.abs(k_ - 0.16 - 0.6 * np.abs(la)) - 0.005, d + 0.014)), 'trim', 0.0008, 0.002)
+    S.lit(la, 0.0018, 1, m * (np.abs(k_ - 0.26) < 0.05))
+    m = on('calf'); d = D['calf']
+    S.put(M_('calf', np.maximum(np.abs(k_ - 0.2 - 0.6 * rear(la)) - 0.008, d + 0.014)), 'shell2', 0.001, 0.003)
+    S.h += 0.003 * _g(rear(la), 0.03, 0.02) * _g(k_, 0.23, 0.06) * m
+    S.lit(rear(la), 0.0018, 2, m * (np.abs(k_ - 0.27) < 0.04))
     m = on('boot')
-    S.seam(D['boot'] + 0.01, la, m); S.seam(np.abs(la) - 0.2, ls, m)
-    S.h += 0.0015 * folds(ls, la, p, np.exp(-((ls - (T1 + T2 - 0.06)) / 0.04) ** 2)) * m
-    for o in (0.2, 0.32): S.put(M_('boot', np.abs(k_ - o) - 0.012), 'strap', 0.0015, 0.002)
+    S.seam(D['boot'] + 0.01, la, m); S.seam(rear(la), ls, m)
+    S.put(M_('boot', np.abs(D['boot'] + 0.016) - 0.006), 'shell', 0.002, 0.003)
+    S.put(M_('boot', np.abs(D['boot'] + 0.028) - 0.0025), 'trim', 0.001, 0.002)
+    S.put(M_('boot', np.abs(np.abs(la) - 0.125) - 0.012), 'flex', 0.0008, 0.003)
+    S.h += 0.0012 * folds(ls, la, p, np.exp(-((ls - (T1 + T2 - 0.07)) / 0.035) ** 2)) * m
 
     ins = ss(0.002, -0.002, edge)
     ao = ao_b * (1 - ins) + ao_p * ins
-    ao = (0.3 + 0.7 * ao) * (1 - 0.55 * contact)
-    S.col *= (1 - 0.35 * contact)[:, None]
-    grime = ss(0.45, 0.0, y) * 0.6 + 0.25 * ss(0.1, 0.0, np.abs(ls - T1)) * isleg + contact * 0.3
+    ao = (0.3 + 0.7 * ao) * (1 - 0.5 * contact)
+    S.col *= (1 - 0.3 * contact)[:, None]
+    grime = ss(0.4, 0.0, y) * 0.4 + 0.15 * ss(0.1, 0.0, np.abs(ls - T1)) * isleg + contact * 0.2
     return S.finish(edge, grime, ao)
-
-
-def _pec_relief(p):
-    x, y = np.abs(p[:, 0]), p[:, 1]
-    return 0.006 * np.clip(1 - np.hypot((x - 0.085) / 0.06, (y - 1.40) / 0.07), 0, 1) + 0.003 * (y > np.interp(x, [0.04, 0.085, 0.13], [1.385, 1.395, 1.425]))
 
 
 def _dome(h, cx, cy, rx, ry):
     return lambda p: h * np.clip(1 - np.hypot((np.abs(p[:, 0]) - cx) / rx, (p[:, 1] - cy) / ry), 0, 1)
 
 
-def _ridge(h, kind):
+def _ridge(h, kind, w=0.05):
     def f(p):
         c = coords(p, np.ones(len(p)) if kind == 'a' else np.zeros(len(p)), np.zeros(len(p)))
         x, y, z, s, aa, ls, la, *_ = frames(c)
-        return h * np.clip(1 - np.abs(aa if kind == 'a' else la) / 0.04, 0, 1)
+        return h * np.clip(1 - np.abs(aa if kind == 'a' else la) / w, 0, 1)
     return f
 
 
-RELIEF = {'pec': _pec_relief, 'scap': _dome(0.006, 0.085, 1.42, 0.06, 0.1), 'sternum': _dome(0.004, 0, 1.424, 0.04, 0.06),
-          'bracer': _ridge(0.005, 'a'), 'shin': _ridge(0.007, 'l'), 'kneecap': _ridge(0.006, 'l'), 'pauldron': _ridge(0.005, 'a')}
+RELIEF = {'chest': _dome(0.008, 0.08, 1.40, 0.11, 0.11), 'mantle': _dome(0.010, 0.09, 1.42, 0.08, 0.11),
+                    'bracer': _ridge(0.005, 'a'), 'shin': _ridge(0.007, 'l'), 'knee': _ridge(0.008, 'l'), 'pauldron': _ridge(0.003, 'a', 0.08)}

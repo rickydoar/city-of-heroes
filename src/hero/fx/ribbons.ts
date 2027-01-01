@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { additive } from './particles';
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _s = new THREE.Vector3(), _v = new THREE.Vector3();
 
@@ -23,8 +24,9 @@ vec3 c=vC.rgb*halo*0.6+mix(vC.rgb,vec3(max(max(vC.r,vC.g),vC.b)),0.6)*core; gl_F
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 }`,
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
     });
+    additive(m);
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 12;
   }
   begin() { this.nv = this.ni = 0; }
@@ -69,7 +71,7 @@ export function bolt(out: Float32Array, a: THREE.Vector3, b: THREE.Vector3, jag:
 
 /** Short history of a moving point, drawn as a fading streak. */
 export class Trail {
-  private pts: Float32Array; private n = 0; life = 0;
+  private pts: Float32Array; private n = 0;
   constructor(private max = 14) { this.pts = new Float32Array(max * 3); }
   push(p: THREE.Vector3) { this.pts.copyWithin(3, 0, (this.max - 1) * 3); this.pts[0] = p.x; this.pts[1] = p.y; this.pts[2] = p.z; this.n = Math.min(this.max, this.n + 1); }
   reset() { this.n = 0; }
