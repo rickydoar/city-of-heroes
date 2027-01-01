@@ -9,15 +9,15 @@ const _v = V(), _p = V();
 const ALB = new THREE.Color(0.42, 0.38, 0.34), CHAR = new THREE.Color(0.02, 0.018, 0.016);
 
 /** The same feedback the stock effects give, so timing and sound stay as they were. */
-export function quakeFeel(fx: SynFx, g: Vec3, r: number, power = Math.min(1, 0.2 + r / 20), crater = true) {
+export function quakeFeel(fx: SynFx, g: Vec3, r: number, power = Math.min(1, 0.2 + r / 20), slabs = true) {
   const b = fx.base;
   b.shake(power, 0.25 + power * 0.6); b.wave(g, power * 0.45, 0.45, r * 1.5);
   if (r > 10) b.screen?.hitStop(0.04 + power * 0.05);
   b.sfx(r > 14 ? 'explosion.large' : r > 6 ? 'impact.heavy' : 'impact.medium', g, 0.6 + power * 0.4);
-  // The crater cuts real ground, so where it is kept it has the stock quake's size and lifetime.
+  // The crater cuts real ground, so it keeps the stock quake's size and lifetime. Its slabs can be hidden.
   const at = fx.ground(g);
   if (fx.ctx.world?.isWater?.(at.x, at.z)) fx.ph.splash(at, r);
-  else if (crater) fx.ph.crater(at, Math.max(1.6, Math.min(14, r * 0.55)), { life: 8 + r * 0.4, heave: 1.2 });
+  else fx.ph.crater(at, Math.max(1.6, Math.min(14, r * 0.55)), { life: 8 + r * 0.4, heave: 1.2 }).group.visible = slabs;
 }
 export function boomFeel(fx: SynFx, at: Vec3, r: number) {
   fx.base.shake(Math.min(1, 0.15 + r / 15), 0.4); fx.base.wave(at, r / 20, 0.45, r * 2);

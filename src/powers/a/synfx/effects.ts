@@ -208,7 +208,6 @@ function crags(fx: SynFx, g: Vec3, r: number, n: number, h: number, hold: number
 export function titanStart(k: K, g: Vec3, dur: number) {
   const fx = synFx(k.ctx);
   quakeFeel(fx, g, 18, undefined, false);
-  fx.ph.crater(fx.ground(g), 5, { life: 10, heave: 0.6 });
   quake(fx, g, 16, { dust: 0.25, debris: 0.6, c: EARTH });
   crags(fx, g, 18, 12, 9, 2.4);
   own(k, skin(fx, body(k), 'stone', dur, 0.8));
