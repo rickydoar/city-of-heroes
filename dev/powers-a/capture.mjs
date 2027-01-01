@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 const [script, w = '1280', h = '720', query = 'manual&q=high'] = process.argv.slice(2);
 const port = 9300 + Math.floor(Math.random() * 500);
 const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync('/tmp/pa-')}`, `--window-size=${w},${h}`,
-  '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--hide-scrollbars', '--mute-audio'], { stdio: 'ignore' });
+  '--ignore-gpu-blocklist', '--disable-gpu-watchdog', ...(process.env.GL === 'llvmpipe' ? ['--use-gl=angle', '--use-angle=gl-egl'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--no-sandbox', '--hide-scrollbars', '--mute-audio'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let target;
 for (let i = 0; i < 100 && !target; i++) { await sleep(200); try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'); } catch {} }

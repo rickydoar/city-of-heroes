@@ -58,42 +58,42 @@ const frag = /* glsl */`
 uniform sampler2D uNoise; uniform float uTime; uniform vec3 uLight; uniform float uAdd; uniform float uGain;
 varying vec2 vUv; varying vec4 vCol; varying float vAge; varying float vKind; varying float vSeed; varying float vShade;
 void main(){
-  float r = length(vUv);
-  if (r > 1.0 && vKind != 1.0 && vKind != 5.0) discard;
+  float r = length(vUv); int kind = int(floor(vKind + 0.5));
+  if (r > 1.0 && kind != 1 && kind != 5) discard;
   vec3 col = vCol.rgb; float a = 0.0;
   vec2 nuv = vUv*0.28 + vSeed*7.31;
-  if (vKind == 0.0) {
+  if (kind == 0) {
     float f = max(0., 1.-r); a = f*f*(0.6+0.4*f) + 0.6*exp(-r*r*18.);
     a *= smoothstep(0.,0.08,vAge)*(1.-vAge)*(1.-vAge);
-  } else if (vKind == 1.0) {
+  } else if (kind == 1) {
     float x = max(0., 1.-abs(vUv.x)); float y = smoothstep(-1.,0.6,vUv.y)*smoothstep(1.,0.7,vUv.y);
     a = x*x*y*(1.-vAge*vAge); col = mix(col, vec3(max(col.r,max(col.g,col.b))), x*x*x*0.5);
-  } else if (vKind == 2.0) {
+  } else if (kind == 2) {
     vec2 q = abs(vUv);
     float star = exp(-q.y*28.)*(1.-q.x) + exp(-q.x*34.)*(1.-q.y)*0.6;
     vec2 d = abs(vec2(vUv.x+vUv.y, vUv.x-vUv.y)*0.707);
     star += (exp(-d.y*40.)*(1.-d.x) + exp(-d.x*40.)*(1.-d.y))*0.35;
     a = (max(star,0.) + exp(-r*r*10.)*1.2 + exp(-r*4.)*0.35) * (1.-vAge)*(1.-vAge);
-  } else if (vKind == 3.0) {
+  } else if (kind == 3) {
     vec4 n = texture2D(uNoise, nuv + vec2(0., uTime*0.02));
     float n2 = texture2D(uNoise, nuv*2.1+0.3).g;
     float body = (1.-r) * 1.5 - (n.r*0.75 + n2*0.35) * 0.9 - vAge*0.45;
     a = smoothstep(0.0, 0.45, body) * smoothstep(0.,0.12,vAge) * (1.-smoothstep(0.45,1.,vAge));
     col *= uLight * vShade * (0.65+0.5*n.b+0.3*(n.g-0.5));
-  } else if (vKind == 4.0) {
+  } else if (kind == 4) {
     vec4 n = texture2D(uNoise, nuv*1.3 - vec2(0., vAge*0.35));
     float body = (1.-r)*1.4 - n.r*0.9 - n.g*0.3 - vAge*0.6;
     a = smoothstep(0.,0.5,body) * smoothstep(0.,0.1,vAge) * (1.-vAge);
     float hot = smoothstep(0.25,0.9,body)*(1.-vAge);
     col = mix(col*vec3(1.,0.55,0.4)*(1.-vAge*0.5), col*1.3 + vec3(1.2,1.0,0.7)*length(col)*0.25, hot);
-  } else if (vKind == 5.0) {
+  } else if (kind == 5) {
     float n = texture2D(uNoise, vec2(vUv.x*0.3+vSeed, vUv.y*0.25+vSeed*3.)).r;
     float x = max(0.,1.-abs(vUv.x)); float y = max(0.,1.-abs(vUv.y));
     a = x*x*y*y*(0.4+n) * sin(vAge*3.14159);
-  } else if (vKind == 6.0) {
-    float d = abs(vUv.x)*2.6 + abs(vUv.y);
-    a = step(d, 1.) * (1.-smoothstep(0.7,1.,vAge));
-    col *= (vUv.x > 0. ? 1.2 : 0.6) * (uAdd > 0.5 ? vec3(1.) : uLight);
+  } else if (kind == 6) {
+    float d = length(vUv*vec2(1.5,1.)) + (texture2D(uNoise, nuv).r-0.5)*0.7;
+    a = smoothstep(0.85,0.55,d) * (1.-smoothstep(0.7,1.,vAge));
+    col *= (0.8+0.4*vUv.y) * (uAdd > 0.5 ? vec3(1.) : uLight);
   } else {
     float fl = 0.65+0.35*sin(uTime*25.+vSeed*90.);
     a = exp(-r*r*6.)*fl*(1.-vAge);

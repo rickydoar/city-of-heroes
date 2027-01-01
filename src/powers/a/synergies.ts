@@ -26,7 +26,7 @@ function syn(id: string, name: string, powers: PowerId[], ic: string, type: Dama
     id: full, name, description: desc, powers, icon: icon(ic), requiresPoints: powers.length > 2 ? 10 : 5,
     ability: ability(full, name, desc, ic, act.cd, act.en, act.fn, { power: 'synergy', anim: act.anim, range: act.range ?? 60 }),
     // Hooks attach a tick later so the base powers' runtimes exist whatever the install order.
-    install(rt) { const k = new K(rt, full, type, pal); if (type === 'fire') k.ph.flip.warm('boom', 'boom2', 'flame', 'fireball'); if (passive) k.wait(0, () => { passive(k); k.commit(); }); },
+    install(rt) { const k = new K(rt, full, type, pal); if (type === 'fire') k.ph.flip.warm(); if (passive) k.wait(0, () => { passive(k); k.commit(); }); },
   };
 }
 
@@ -39,10 +39,12 @@ function dive(k: K, to: Vec3, h: number, land: () => void, tick?: (a: Vec3, b: V
 }
 
 function burnZone(k: K, at: Vec3, r: number, dur: number, dmg = 6) {
-  let a = 0, b = 0;
+  let a = 0.6, b = 0;
+  // fires stay rooted in a few uneven patches
+  const spots = Array.from({ length: Math.round(3 + r * 0.4) }, () => ({ p: k.ground(around(at, r * Math.sqrt(Math.random()), rand(0, 6.28))), s: (1 + r * 0.1) * rand(0.6, 1.6) })).filter((f) => !k.inBuilding(f.p));
   k.during(dur, (dt) => {
     a += dt; b += dt;
-    if (a > 0.15) { a = 0; for (let i = 0; i < 1 + r / 8; i++) k.ph.flames(k.ground(around(at, r * Math.sqrt(Math.random()), rand(0, 6.28))), 1 + r * 0.08, 2, 1.8); }
+    if (a > 0.6) { a = 0; for (const f of spots) if (Math.random() < 0.6) k.ph.flames(f.p, f.s, 2, 1.8); }
     if (b > 0.5) { b = 0; k.aoe(at, r, dmg, { kb: 0.1, up: 0, d: 0, type: 'fire', st: ['burn', 2, 4] }); }
   });
 }
@@ -129,7 +131,7 @@ export const synergies: SynergyDef[] = [
     'Fly forward at the head of a freezing gale. Everything in a wide path is frozen solid and left among spikes of ice.',
     { cd: 22, en: 35, fn: (k) => {
       flyer(k)?.takeoff(); k.buff('invulnerable', 1.5);
-      const d = k.aimFlat(), to = k.pos.clone().addScaledVector(d, 80); to.y = Math.max(k.ground(to).y + 4, Math.min(k.pos.y, k.ground(k.pos).y + 15));
+      const d = k.aimFlat(); let to = k.pos.clone().addScaledVector(d, 80); to.y = Math.max(k.ground(to).y + 4, Math.min(k.pos.y, k.ground(k.pos).y + 15)); to = k.clearTo(to, above(k.pos, 2), 3);
       const seen = new Set<Entity>(); let a = 0, n = 0;
       zip(k, to, 80, () => { k.p.velocity.copy(d).multiplyScalar(20); }, { tick: (dt) => {
         a += dt; if (a < 0.05) return; a = 0; n++;
@@ -183,12 +185,10 @@ export const synergies: SynergyDef[] = [
       const g = k.aimGround(150);
       dive(k, g, 130, () => {
         k.scr.flash(0xffd8b0, 0.25, 0.5); k.scr.slowMo(0.3, 0.8);
-        k.fx.quake(g, 45, PAL.fire, 1, { power: 1 });
-        k.ph.fireball(above(g, 10), 16); k.wait(0.35, () => k.ph.fireball(above(g, 26), 12));
-        for (let i = 0; i < 8; i++) k.wait(0.1 + i * 0.08, () => k.ph.fireball(around(g, 20, i * 0.785, 3), 7));
-        k.ph.dustRing(g, 45, 40, { a: 0.4, life: 5 }); k.fx.light(above(g, 15), PAL.fire.glow, 4, 45, 3);
+        k.fx.quake(g, 45, PAL.fire, 1, { power: 1, blast: true });
+        k.fx.light(above(g, 15), PAL.fire.glow, 4, 45, 3);
         k.blast(g, 50, 250, { kb: 40, up: 25, d: 100, st: ['burn', 6, 12], tags: ['ultimate'] }); k.scatter(g, 55, 40, 14);
-        burnZone(k, g, 25, 8, 10);
+        k.wait(2.5, () => burnZone(k, g, 25, 8, 10));
         flyer(k)?.land(); k.p.onGround = true;
       }, (a, b) => { k.ph.fireTrail(a, b, 3); });
     } }),

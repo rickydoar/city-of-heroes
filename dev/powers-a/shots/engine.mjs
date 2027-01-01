@@ -1,6 +1,6 @@
 // Run inside the real engine:
 // PAGE='/?manual&fixedres&freeze&nohud&nolock&god&ambient=0&level=60&powers=strength' URL=http://127.0.0.1:5190 \
-//   MODE=test|shots IDS=strength.slam@0.5,... node dev/powers-a/capture.mjs dev/powers-a/shots/engine.mjs 1280 720 '&quality=medium'
+//   MODE=test|city|shots IDS=strength.slam@0.5,... node dev/powers-a/capture.mjs dev/powers-a/shots/engine.mjs 1280 720 '&quality=medium'
 import { writeFileSync, mkdirSync } from 'node:fs';
 
 export default async ({ ev }) => {
@@ -15,7 +15,11 @@ export default async ({ ev }) => {
       writeFileSync(`${out}/${spec.replace('@', '_')}.jpg`, Buffer.from(img.split(',')[1], 'base64'));
       console.log(spec, Date.now() - t0, 'ms');
     }
+  } else if (process.env.MODE === 'city') {
+    await ev('__a.go(575.4, -455.1, 674.2, -470.6)');
+    console.log(JSON.stringify(await ev('__a.cityChecks()'), null, 1));
   } else {
+    if (await ev('!!__a.W.settle')) await ev('__a.go(1117, -104, 1047, -175)');
     console.log(JSON.stringify(await ev('__a.checks()')));
     for (const id of ids) console.log(JSON.stringify(await ev(`__a.exercise('${id}')`)));
   }

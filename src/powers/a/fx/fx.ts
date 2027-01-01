@@ -3,7 +3,7 @@ import type { GameContext, Vec3 } from '@/contracts';
 import { Particles, P, type Emit } from './particles';
 import { geos } from './geo';
 import { decalMaterial, ribbonMaterial, vaporMaterial } from './shaders';
-import { surfaceMat } from './assets';
+import { surfaceMat, syncFill } from './assets';
 import { env, syncEnv } from './env';
 import { Physical, VAPOR } from './physical';
 
@@ -92,7 +92,7 @@ export class Fx {
   root = new THREE.Group();
   add: Particles; smoke: Particles; phys: Physical;
   time = 0; q: number;
-  items: Item[] = []; trails: Trail[] = [];
+  items: Item[] = []; trails: Trail[] = []; hooks: (() => void)[] = [];
   private mats = new Map<string, THREE.Material>();
   private e: Emit = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, s0: 1, s1: 1, r: 1, g: 1, b: 1, a: 1, drag: 0, grav: 0, kind: 0, stretch: 0, delay: 0 };
   private lastCtx = -1;
@@ -125,7 +125,8 @@ export class Fx {
 
   update(dt: number) {
     this.time += dt;
-    syncEnv(this.ctx);
+    for (const h of this.hooks) h();
+    syncEnv(this.ctx); syncFill();
     (this.smoke.uniforms.uLight.value as THREE.Color).copy(env.uSunC.value).multiplyScalar(0.5).add(env.uSky.value);
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
@@ -326,15 +327,16 @@ export class Fx {
     this.light(at, pal.glow, 1.2 * k, 8 + 4 * k, 0.2);
   }
   /** Ground slam. r in meters. */
-  quake(at: Vec3, r: number, pal: Pal, m = 0.5, o: { rim?: boolean; silent?: boolean; power?: number } = {}) {
+  quake(at: Vec3, r: number, pal: Pal, m = 0.5, o: { rim?: boolean; silent?: boolean; power?: number; blast?: boolean } = {}) {
     const g = at.clone(); g.y = this.floorAt(at);
-    this.phys.slam(g, r, m, { crater: o.rim });
+    this.phys.slam(g, r, m, { crater: o.rim, dust: o.blast ? 0.35 : 1 });
     const pw = o.power ?? Math.min(1, 0.2 + r / 20);
     if (!pal.phys) {
       this.decal(g, r * 0.8, { col: pal.glow, heat: 0.5 + m * 0.6, life: 5 + r * 0.3, mode: pal === PAL.ice ? 2 : 1 });
       this.light(g.clone().setY(g.y + 3), pal.glow, 2 + r * 0.08, r * 1.8 + 8, 0.8);
       this.burst(g, { n: 20 + r * 3, kind: P.STREAK, col: pal.c, i: 5, flat: true, up: 8 + r, speed: 6 + r, size: 0.03, life: [0.4, 1], grav: 20, drag: 1, r: r * 0.3 });
-      if (pal === PAL.fire) this.phys.fireball(g.clone().setY(g.y + r * 0.2), r * 0.6);
+      if (o.blast) this.phys.cataclysm(g, r * 0.6);
+      else if (pal === PAL.fire) this.phys.fireball(g.clone().setY(g.y + r * 0.2), r * 0.6);
       else { this.one(g.clone().setY(g.y + 1), P.GLOW, pal.c, r * 0.7, 0.35, 2.5); this.phys.dustRing(g, r * 0.7, 8 + r * 0.6, { c: new THREE.Color(pal.c).lerp(this.phys.dust, pal === PAL.ice ? 0 : 0.6), a: 0.3, life: 1.6 }); }
     }
     this.shake(pw, 0.25 + pw * 0.6);
@@ -369,6 +371,8 @@ export class Fx {
 }
 
 const registry = new WeakMap<object, Fx>();
+/** Tick effects that already exist; never creates them. */
+export function tickFx(ctx: GameContext) { registry.get(ctx)?.sync(); }
 export function getFx(ctx: GameContext): Fx {
   let fx = registry.get(ctx);
   if (!fx) { fx = new Fx(ctx); registry.set(ctx, fx); }

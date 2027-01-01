@@ -30,7 +30,7 @@ void main(){
     em=uC*e*uK*fl*(1.-smoothstep(0.,0.6,uT))*uGain;
   } else {
     vec4 n=texture2D(uNoise,vW.xz*0.08+uSeed);
-    float m=smoothstep(1.,0.35,r+(n.r-0.5)*0.8);
+    float m=smoothstep(1.,0.35,r+(n.r-0.5)*0.8)*smoothstep(1.,0.8,r);
     vec3 ice=texture2D(tIce,vW.xz*0.25).rgb;
     a=m*(0.15+0.35*n.g*n.a+0.2*n.g); col=mix(vec3(0.75,0.8,0.85),ice,0.3)*light;
   }

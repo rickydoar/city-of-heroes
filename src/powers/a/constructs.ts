@@ -5,7 +5,7 @@ import { surfaceMat } from './fx/assets';
 import { chunkGeometry, randomSlab } from './fx/fracture';
 
 /** A broken piece of concrete. */
-export function chunkObj(k: K, r: number, mat: THREE.Material = surfaceMat('rubble', 0xc8c2ba, { vc: true })) {
+export function chunkObj(k: K, r: number, mat: THREE.Material = surfaceMat('agg', 0xd0ccc6, { vc: true })) {
   const m = k.fx.mesh(k.ph.chunkGeos[(Math.random() * 3) | 0], mat);
   m.scale.setScalar(r); m.rotation.set(rand(0, 6), rand(0, 6), 0);
   return m;
@@ -14,7 +14,7 @@ export function chunkObj(k: K, r: number, mat: THREE.Material = surfaceMat('rubb
 /** A torn-out piece of pavement. */
 export function slabObj(k: K, r: number, at: Vec3 = k.pos) {
   const m = new THREE.Mesh(k.ph.slabGeos[(Math.random() * 4) | 0], k.ph.slabMats(k.ph.topFor(at) === 'concrete' ? 'concrete' : 'asphalt'));
-  m.scale.set(r, r * 1.4, r); m.castShadow = m.receiveShadow = true;
+  m.scale.set(r, r, r); m.castShadow = m.receiveShadow = true;
   const g = new THREE.Group(); g.add(m); return g;
 }
 
@@ -24,8 +24,8 @@ const tile = (g: THREE.BufferGeometry, k: number) => { const c = g.clone(), uv =
 export function blockObj(k: K, r: number) {
   blockGeos ??= [randomSlab(9, 1, 0.12), randomSlab(9, 0.95, 0.4), randomSlab(21, 0.75, 0.4), randomSlab(33, 0.5, 0.3), chunkGeometry(41, 3)].map((g) => tile(g, 3));
   const g = new THREE.Group(), vc = { vc: true };
-  const conc = surfaceMat('concrete', 0xc0bab2, vc), grav = surfaceMat('gravel', 0x9a948c, vc), dirt = surfaceMat('dirt', 0xa89e98, vc);
-  const layers: [THREE.Material[], number][] = [[[surfaceMat('asphalt', 0xb4b4b4, vc), grav], 0.5], [[conc, conc], 0.38], [[grav, grav], 0], [[dirt, dirt], -0.38]];
+  const conc = surfaceMat('agg', 0xffffff, vc), grav = surfaceMat('gravel', 0xc8c2ba, vc), dirt = surfaceMat('dirt', 0xc0b8b0, vc);
+  const layers: [THREE.Material[], number][] = [[[surfaceMat('asphalt', 0xffffff, vc), surfaceMat('tar', 0xffffff, vc)], 0.5], [[conc, conc], 0.38], [[grav, grav], 0], [[dirt, dirt], -0.38]];
   layers.forEach(([m, y], i) => {
     const s = new THREE.Mesh(blockGeos![i], m); s.scale.setScalar(r * 1.15); s.position.y = y * r; s.rotation.y = i > 1 ? i : 0;
     s.castShadow = s.receiveShadow = true; g.add(s);
@@ -45,19 +45,25 @@ export function blockObj(k: K, r: number) {
 
 /** Follow a thrown prop or enemy until it strikes something. */
 export function trackThrown(k: K, o: Prop | Entity, onImpact: (at: Vec3) => void, tick?: (p: Vec3, v: Vec3, dt: number) => void, max = 4) {
-  let last = 0; const prev = o.position.clone(); const at = o.position.clone();
+  let last = 0, hit: Vec3 | null = null; const prev = o.position.clone(); const at = o.position.clone();
+  const prop = isProp(o);
+  // The city reports the exact contact of a thrown prop; the checks below cover everything else.
+  const off = prop ? k.ctx.events.onAny?.('city:propImpact', (e: { prop: Prop; point: Vec3 }) => { if (e.prop === o && !hit) hit = e.point.clone(); }) : undefined;
+  // A car's radius reaches its corners, so its centre rests far lower than that.
+  const clear = prop ? Math.min(o.radius * 0.8, 0.5 + o.radius * 0.15) : 0.1;
   k.during(max, (dt, t) => {
+    if (hit) { at.copy(hit); return false; }
     at.copy(o.position);
     const v = at.clone().sub(prev).divideScalar(Math.max(dt, 1e-3)); prev.copy(at);
     const sp = Math.max(v.length(), o.velocity.length());
     tick?.(at, v, dt);
     if (t < 0.08) { last = Math.max(last, sp); return; }
-    const r = o.radius + 1.2;
+    const r = Math.min(o.radius, 2.5) + 0.8;
     const floor = k.ctx.world.floorHeight(at.x, at.z, at.y + 1);
-    const struck = k.foes(at, r).some((e) => e !== o) || (t > 0.15 && at.y - floor < (isProp(o) ? o.radius * 0.8 : 0.1) + 0.2) || (last > 8 && sp < last * 0.4) || !o.object.parent;
+    const struck = k.foes(at, r).some((e) => e !== o) || (t > 0.15 && v.y <= 0.5 && at.y - floor < clear + 0.2) || (last > 8 && sp < last * 0.4) || !o.object.parent;
     last = Math.max(last, sp);
     if (struck) return false;
-  }, () => { if (!k.dead) onImpact(at.clone()); });
+  }, () => { off?.(); if (!k.dead) onImpact(at.clone()); });
 }
 
 /** A crack racing through the pavement, buckling plates upward as it goes. */
@@ -71,6 +77,8 @@ export function fissure(k: K, from: Vec3, dir: Vec3, len: number, o: { w?: numbe
       done += stepLen; i++;
       const p = start.clone().addScaledVector(d, done); p.y = k.ctx.world.floorHeight(p.x, p.z, cur.y + 4);
       if (Math.abs(p.y - cur.y) > 5) return false;
+      // A crack that reaches a building breaks against its wall.
+      if (k.inBuilding(p)) { k.smash(above(p, 2), w + 3, (o.d ?? 12) * 2, d); k.ph.chunks(above(cur, 1.5), 14, 10, 0.3, { dir: d.clone().negate(), kind: 2 }); k.ph.dustBurst(above(cur, 1), w, 4); return false; }
       cur = p;
       k.ph.buckle(p, d, w, o.h ?? 2.5, 5);
       k.ph.chunks(p, 7, 10, 0.12 + w * 0.05, { r: w * 0.6 });
@@ -78,8 +86,8 @@ export function fissure(k: K, from: Vec3, dir: Vec3, len: number, o: { w?: numbe
       k.ph.grit(p, 10, 12);
       if (i % 2 === 0) k.ph.cracks(p, w * 2, 6);
       for (const e of k.foes(p, w + 1)) if (!seen.has(e)) { seen.add(e); k.hit(e, o.dmg ?? 25, { kb: 4, up: o.up ?? 13, dir: d, st: o.st, type: o.type, tags: o.main ? ['aoe'] : ['proc'] }); }
-      for (const pr of k.props(p, w, 5000).slice(0, 2)) k.fling(pr, V(rand(-4, 4), 12, rand(-4, 4)), 10);
-      if (i % 3 === 0) k.smash(p, w + 1.5, o.d ?? 12, d);
+      for (const pr of k.props(p, w, 5000).slice(0, 2)) if (pr.velocity.lengthSq() < 100) k.fling(pr, V(rand(-4, 4), 12, rand(-4, 4)), 10);
+      if (i % 4 === 0) k.smash(p, w + 1.5, o.d ?? 12, d);
       o.onStep?.(p, i);
     }
   }, () => { if (!k.dead) o.onEnd?.(cur); });
