@@ -3,16 +3,15 @@
 Regular and elite monsters, their AI, animation and attack effects. Bosses live in `src/bosses/`.
 
 ## Entry point
-`createMonsters(ctx)` in `src/monsters/index.ts` returns a `MonsterSystem & GameModule`. It preloads the detail maps and up to four creatures for the starting level; the rest stream in on demand. Assets are in `public/monsters/` (about 26 MB). There are no extra runtime dependencies.
+`createMonsters(ctx)` in `src/monsters/index.ts` returns a `MonsterSystem & GameModule`. It preloads the detail maps and up to four creatures for the starting level; the rest stream in on demand. Assets are in `public/monsters/` (about 42 MB). There are no extra runtime dependencies.
 
 - `roster.ts`: creature stats, attacks, variants and elite affixes.
 - `system.ts`: spawning, AI, attacks, projectiles, physics, deaths.
 - `monster.ts`: the `Entity` implementation.
 - `model.ts`, `anim.ts`: packed meshes and procedural IK animation.
-- `clips.ts`: pre-animated glTF creatures with procedural layering.
-- `material.ts`, `looks.ts`: skin shader and per-creature tuning.
+- `material.ts`: skin shader.
 - `fx.ts`: particles, projectiles and ground telegraphs.
-- `creatures.ts`, `creatures/<kind>.ts`: remade models in `public/monsters/creatures/`, which take precedence over the older ones. See `dev/monsters/sculpt/README.md`.
+- `creatures.ts`, `creatures/<kind>.ts`: per-creature style, look, variants and text overrides for the models in `public/monsters/creatures/`. See `dev/monsters/sculpt/README.md`.
 
 ## Roster
 | Kind | Name | Tier | Levels | Family | Cost | Weak to | Resists | Counters |
@@ -76,16 +75,14 @@ Sounds: `monster.<small|medium|large|flyer>.<growl|roar|attack>`, `monster.bite`
 - Have `kit` skip entities tagged `immovable` when choosing an enemy to grab.
 
 ## Harness
-Run `npx vite` and open `/dev/monsters/index.html?k=stalker,hound&level=10`. Keys 1-4 hit the first monster, F freezes, C converts, G spawns a group. `&ambient`, `&powers=flight` and `&q=low` are supported. `view.html` and `clips.html` inspect single models.
+Run `npx vite` and open `/dev/monsters/index.html?k=stalker,hound&level=10`. Keys 1-4 hit the first monster, F freezes, C converts, G spawns a group. `&ambient`, `&powers=flight` and `&q=low` are supported. `sculpt/view.html` inspects single models.
 
 `node dev/monsters/tools/smoke.mjs [baseUrl]` runs the gameplay smoke test (needs `playwright-core` and Chrome). `tools/showcase.js` stages the lineup and action reel inside the running engine.
 
-`tools/*.py` and `tools/clips.mjs` are the offline asset scripts. They read source files from local scratch paths.
+`sculpt/tools/` builds the creatures. `tools/detail.py` and `tools/rock.mjs` are the offline scripts for the detail maps and the thrown rock.
 
 ## Known gaps
 - Navigation is local steering around obstacles, with no pathfinding, so monsters can get hung up on large buildings.
 - Ground telegraphs are flat quads and can clip on slopes and stairs.
-- Pre-animated creatures have no reduced mesh LOD (they only drop shadows) and reuse a few clips across attacks. Five of them die with a procedural topple.
 - Stalkers, hounds, crocodiles and hornbacks have no base answer to a flier; the spawner compensates by mixing in anti-air kinds.
 - Balance and frame rate were checked under software rendering only.
-- Six models are CC BY 4.0, so the credits in `CREDITS.md` must be shown to players.

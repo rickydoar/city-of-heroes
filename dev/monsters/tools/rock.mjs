@@ -1,4 +1,4 @@
-// Prepares the scanned rock thrown by large monsters. Same setup as clips.mjs: node rock.mjs <in.glb> <out.glb>
+// Prepares the scanned rock thrown by large monsters. Run from a folder with @gltf-transform/{core,extensions,functions}, meshoptimizer and sharp installed: node rock.mjs <in.glb> <out.glb>
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, prune, textureCompress, meshopt, simplify, weld, dequantize } from '@gltf-transform/functions';

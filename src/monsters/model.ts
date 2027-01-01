@@ -39,7 +39,7 @@ async function texAt(url: string, srgb = false) {
 export function loadModel(kind: string): Promise<ModelAsset> {
   let p = cache.get(kind);
   if (!p) {
-    p = loadModelAt(kind, assetUrl(CREATURES[kind] ? `creatures/${kind}/model` : `models/${kind}`)).then((a) => { loaded.set(kind, a); return a; });
+    p = loadModelAt(kind, assetUrl(`creatures/${kind}/model`)).then((a) => { loaded.set(kind, a); return a; });
     cache.set(kind, p);
   }
   return p;

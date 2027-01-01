@@ -857,7 +857,7 @@ export class Monsters implements MonsterSystem, GameModule {
     const vis = camD < 400 + size * 30 && this.frustum.intersectsSphere(this.sph);
     body.root.visible = vis;
     const rel = camD / Math.max(1, size * 0.6);
-    if (body.lodAt) body.lodAt(rel); else body.setLod(rel > (this.low ? 12 : 28));
+    body.lodAt(rel);
     const u = body.u;
     m.fade = Math.min(1, m.fade + dt * 3); u.uFade.value = m.fade;
     m.flash = Math.max(0, m.flash - dt * 6); u.uFlash.value.set(1, 0.85, 0.75, m.flash * 0.5);
