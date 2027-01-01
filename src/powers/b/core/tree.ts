@@ -114,7 +114,7 @@ export function synergy(id: string, name: string, powers: PowerId[], ic: string,
     // Several synergies may share one runtime.
     const key = 'powersB.syn.' + id;
     let k = rt.state[key] as Kit | undefined;
-    if (!k || k.disposed) { k = new Kit(rt, pal, type, powers[0]); k.id = 'syn.' + id; rt.state[key] = k; k.m = Math.max(k.m, 0.5); k.s = 1 + k.m * 1.3; }
+    if (!k || k.disposed) { k = new Kit(rt, pal, type, powers[0]); k.id = k.ability = 'syn.' + id; rt.state[key] = k; k.m = Math.max(k.m, 0.5); k.s = 1 + k.m * 1.3; }
     return k;
   };
   return {

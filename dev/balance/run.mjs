@@ -1,10 +1,10 @@
 // Usage: node dev/balance/run.mjs [suite,...] [--powers a,b] [--levels 1,10] [--seeds 3] [--workers 6] [--out file.json] [--root dir] [--job '{...}'] [--eval file.js]
-// Suites: opening, pack, hits, talents, group, elite, boss, dummy, synergy, freeze, pace, all (default: group,elite)
+// Suites: targets, opening, pack, growth, hits, talents, group, elite, boss, dummy, synergy, freeze, pace, all (default: group,elite)
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { launch, ROOT, serve, sleep } from './browser.mjs';
-import { report } from './report.mjs';
+import { report, targets, TARGETS, TARGET_POWERS } from './report.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
@@ -46,7 +46,7 @@ if (opt('job')) jobs.push(...[].concat(JSON.parse(opt('job'))));
 else for (const s of suites) {
   if (s === 'opening') for (const power of powers) for (const seed of S(seeds * 2)) jobs.push({ kind: 'opening', power, level: 1, seed });
   if (s === 'group' || s === 'elite') for (const level of levels) for (const power of powers) for (const seed of S()) jobs.push({ kind: s, power, level, seed, limit, build: opt('build', 'solo') });
-  if (s === 'pack' || s === 'hits') for (const level of opt('levels', '1,3,6,10').split(',').map(Number)) for (const power of powers) for (const seed of S(s === 'hits' ? 2 : seeds)) jobs.push({ kind: s, power, level, seed, limit });
+  if (s === 'pack' || s === 'hits' || s === 'growth') for (const level of opt('levels', '1,3,6,10').split(',').map(Number)) for (const power of powers) for (const seed of S(s === 'hits' ? 2 : seeds)) jobs.push({ kind: s, power, level, seed, limit });
   if (s === 'talents') for (const power of powers) {
     // Every talent reachable in the first few levels, alone with its prerequisites.
     const level = Number(opt('talentLevel', 6)), all = talents[power];
@@ -56,13 +56,17 @@ else for (const s of suites) {
       for (const n of all) if (n.pts < level) { const t = [...path(n.id)]; if (t.length <= level) jobs.push({ kind: 'pack', power, level, seed, talents: t, talent: n.id }); }
     }
   }
+  if (s === 'targets') {
+    for (const power of TARGET_POWERS) for (const level of Object.keys(TARGETS.boss).map(Number)) jobs.push({ kind: 'boss', power, level, seed: 1, build: 'campaign' });
+    for (const power of allPowers) for (const level of Object.keys(TARGETS.pack).map(Number)) for (const seed of S(3)) jobs.push({ kind: 'pack', power, level, seed });
+  }
   if (s === 'dummy') for (const level of levels) for (const power of powers) jobs.push({ kind: 'dummy', power, level, seed: 1, limit: limit ?? 40 });
   if (s === 'boss') for (const level of bossLevels) for (const power of powers) for (const seed of S(Number(opt('bossSeeds', 1)))) jobs.push({ kind: 'boss', power, level, seed, limit, build: opt('build', 'campaign') });
   if (s === 'freeze') for (const level of [1, 10, 20, 40, 60]) jobs.push({ kind: 'freeze', power: 'ice', level, seed: 1 });
   if (s === 'synergy') for (const y of synergies) {
     if (opt('syn') && !opt('syn').split(',').some((k) => y.id.includes(k))) continue;
     const level = y.powers.length > 2 ? 50 : 30;
-    for (const seed of S(Math.min(seeds, 2))) for (const off of [false, true]) jobs.push({ kind: 'synergy', power: y.powers[0], powers: y.powers, build: 'even', level, seed, syn: y.id, off, limit: 30 });
+    for (const seed of S(Math.min(seeds, 2))) for (const off of [false, true]) jobs.push({ kind: 'synergy', power: y.powers[0], powers: y.powers, build: 'even', level, seed, syn: y.id, off, limit: 24 });
   }
   if (s === 'pace') {
     const sample = opt('powers') ? powers : ['strength', 'fire', 'lightning', 'gravity'];
@@ -101,7 +105,7 @@ const retire = async (b) => {
 };
 await Promise.all(Array.from({ length: Math.min(workers, Math.max(1, jobs.length)) }, (_, i) => work(i ? undefined : first)));
 save();
-console.log(report({ tables, synergies, errors, results }));
+console.log(suites[0] === 'targets' ? targets({ results }) : report({ tables, synergies, errors, results }));
 if (logs.size) console.log([...logs].slice(0, 8).join('\n'));
 console.log(`${results.length} fights in ${((Date.now() - t0) / 1000).toFixed(0)}s -> ${out}`);
 await server.close();

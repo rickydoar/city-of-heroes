@@ -46,7 +46,7 @@ export function pace(data) {
     while (L < need && guard++ < 200) {
       const s = near(L);
       t += (avg(s.map((r) => r.time)) + travel(L)) * OVERHEAD;
-      L += avg(s.map((r) => r.xp)) + 0.1; // a few ambient kills on the way
+      L += avg(s.map((r) => r.xp + (r.reward ?? 0) * 1.1)) + 0.05; // a few ambient kills on the way
       sides++;
     }
   };
@@ -61,7 +61,8 @@ export function pace(data) {
       t += (time + (ch + i ? travel(L) + 20 : 5)) * OVERHEAD;
       L += killXp;
       const next = c.steps[i + 1]?.level ?? c.boss - 1;
-      L += Math.min(1.6, Math.max(0.4, 0.5 + (next - L) * 0.6)) * 1.1;
+      const sp = data.tables.storyPay;
+      L += (sp ? sp[Math.max(0, Math.min(sp.length - 1, Math.round((next - L + 5) * 10)))] : Math.min(1.6, Math.max(0.4, 0.5 + (next - L) * 0.6))) * 1.1;
       if (!ch && !i) first = t;
     });
     gate(c.boss - 2);
@@ -73,6 +74,26 @@ export function pace(data) {
     rows.push({ ch: ch + 1, title: c.title, minutes: (t - t0) / 60, total: t / 60, sides: sides - s0, atBoss: at, after: L });
   });
   return { rows, first, total: t / 60 };
+}
+
+/** Target median fight lengths in seconds. */
+export const TARGETS = {
+  boss: { 10: [40, 70], 20: [50, 90], 30: [60, 105], 40: [75, 125], 50: [90, 145], 60: [110, 175] },
+  pack: { 20: [5, 8], 40: [5, 10], 60: [6, 12] },
+};
+export const TARGET_POWERS = ['strength', 'speed', 'gravity', 'energy', 'fire', 'lightning'];
+
+export function targets(data) {
+  const out = [`Median fight length. Bosses: ${TARGET_POWERS.join(', ')}. Packs: all twelve powers.`];
+  let ok = 0, n = 0;
+  for (const [kind, rows] of Object.entries(TARGETS)) for (const [l, [lo, hi]] of Object.entries(rows)) {
+    const rs = data.results.filter((r) => r.kind === kind && r.level === +l && !r.error);
+    const t = med(rs.map(ttk)), pass = t >= lo && t <= hi;
+    n++; if (pass) ok++;
+    out.push(`  ${(kind === 'boss' ? 'Boss' : 'Pack') + ' at level ' + l}: ${f(t, 1).padStart(6)} s   target ${lo}-${hi} s   ${pass ? 'inside' : t < lo ? 'TOO SHORT' : 'TOO LONG'}`);
+  }
+  out.push(`${ok} of ${n} inside target`);
+  return out.join('\n');
 }
 
 export function report(data) {
@@ -102,7 +123,7 @@ export function report(data) {
       out.push(`${p} (none ${f(base, 1)}s): ` + rows.map((r) => `${r.id.split('.')[1]} ${f(r.t, 1)}s/${f(r.taken)}%`).join(', '));
     }
   }
-  for (const k of ['pack', 'group', 'elite', 'boss', 'dummy']) {
+  for (const k of ['pack', 'growth', 'group', 'elite', 'boss', 'dummy']) {
     const rs = of(k).filter((r) => !r.talents); if (!rs.length) continue;
     const lv = uniq(rs.map((r) => r.level)).sort((a, b) => a - b), ps = uniq(rs.map((r) => r.power)).sort();
     out.push(`\n${k.toUpperCase()} ${k === 'dummy' ? '(sustained dps, level-1 units)' : '(ttk s / damage taken % / deaths)'}`);

@@ -6,6 +6,7 @@ import { preload } from '@/monsters/monster';
 import { ROSTER } from '@/monsters/roster';
 import { ACT_XP, createActivity, type ActKind, type Activity } from '@/missions/activities';
 import { CHAPTERS } from '@/missions/story';
+import * as progression from '@/game/progression';
 import { killReward, killsPerLevel, xpToNext } from '@/game/progression';
 import { Bot } from './bot';
 import { barFor, isBasic, campaignBuild, evenBuild, ranksFor, soloBuild, type Build } from './builds';
@@ -14,6 +15,8 @@ const g = (window as any).__game;
 const ctx: GameContext = g.ctx;
 const pw: any = ctx.powers, game: any = ctx.game, p: any = ctx.player, mon: any = ctx.monsters;
 const DT = 1 / 30;
+// Older checkouts measured with this harness keep the budget inline.
+const packBudget = (l: number): number => mon.packBudget?.(l) ?? 3 + Math.min(4, l / 10);
 const GROUND = 5;
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // Nothing is drawn, so drop pending buffer uploads and age lights the way a drawn frame would.
@@ -21,7 +24,7 @@ for (const C of [THREE.BufferAttribute, THREE.InterleavedBuffer] as any[]) C.pro
 const step = (n = 1) => { g.step(n, DT, false); g.render.lights?.update?.(DT * n, ctx.camera.position, 1); };
 
 export interface Job {
-  kind: 'group' | 'elite' | 'boss' | 'opening' | 'dummy' | 'synergy' | 'activity' | 'freeze' | 'pack' | 'hits';
+  kind: 'group' | 'elite' | 'boss' | 'opening' | 'dummy' | 'synergy' | 'activity' | 'freeze' | 'pack' | 'hits' | 'growth';
   power: PowerId; level: number; seed: number;
   build?: 'solo' | 'campaign' | 'even'; powers?: PowerId[];
   boss?: string; syn?: string; off?: boolean; act?: ActKind; ch?: number; stepIdx?: number;
@@ -214,9 +217,18 @@ export async function run(j: Job) {
       // A roaming pack met on a furnished street with every cooldown ready.
       setup(b, j.seed, { spend: j.spend, talents: j.talents });
       for (let i = 0; i < 6; i++) ctx.props.spawn(i % 2 ? 'car' : 'bin', new THREE.Vector3(i % 2 ? 7 : -7, GROUND + 1, -12 - i * 3), 1);
-      const list: Entity[] = neutral(() => mon.spawnGroup(at, j.level, 3.5 + Math.min(4, j.level / 10), { group: 'sim', alert: true }));
+      const list: Entity[] = neutral(() => mon.spawnGroup(at, j.level, packBudget(j.level) + 0.5, { group: 'sim', alert: true }));
       const f = await fight(j.seed, j.limit ?? 60, () => !foes().length);
       return result(j, { won: !f.dead && !foes().length, left: left(list), kinds: list.map((e) => e.kind).join(','), casts: f.casts });
+    }
+    case 'growth': {
+      // The same four monsters, with doubled health to steady the timing, at every level to check that leveling up makes the hero feel stronger.
+      setup(b, j.seed, { spend: j.spend, talents: j.talents });
+      const kinds = j.seed % 2 ? ['hound', 'hound', 'stalker', 'stalker'] : ['stalker', 'stalker', 'stalker', 'hound'];
+      const list: Entity[] = kinds.map((k, i) => mon.spawn(k, new THREE.Vector3((i % 2) * 4 - 2, GROUND, -18 - (i >> 1) * 4), { level: j.level, group: 'sim', alert: true }));
+      for (const e of list) { e.resist = {}; e.maxHealth = e.health = e.maxHealth * 2; }
+      const f = await fight(j.seed, j.limit ?? 60, () => !foes().length, { sustain: true });
+      return result(j, { won: !foes().length, left: left(list), kinds: kinds.join(','), casts: f.casts });
     }
     case 'hits': {
       // Basic attacks needed to drop one passive monster.
@@ -281,7 +293,11 @@ export async function run(j: Job) {
         bot.goal = act.focus; bot.use = kind === 'rescue';
         bot.engage = seek && act.mobs.length ? (kind === 'recover' ? 12 : 30) : 400;
       } });
-      return result(j, { act: kind, won: act.state === 'won', reason: act.reason, reward: ACT_XP[kind] * act.bonus });
+      // The side slot pays out on completion, including the first-clear bonus; keep kill XP and the repeat reward apart.
+      const reward = act.state === 'won' ? ACT_XP[kind] * act.bonus : 0;
+      const paid = act.state === 'won' ? reward * 1.25 * ((game.state.cityHealth ?? 0.8) > 0.75 ? 1.1 : 1) : 0;
+      xp = Math.max(0, xp - paid * xpToNext(Math.min(59, j.level)));
+      return result(j, { act: kind, won: act.state === 'won', reason: act.reason, reward });
     }
     case 'dummy': case 'synergy': {
       // Sustained output against a passive, unkillable target (or a cluster for synergies).
@@ -327,6 +343,8 @@ export function tables() {
     chapters: CHAPTERS.map((c) => ({ title: c.title, boss: c.boss.level, at: c.boss.at, steps: c.steps.map((s) => ({ id: s.id, kind: s.kind, level: s.level, at: s.at })) })),
     curve: Array.from({ length: 60 }, (_, i) => ({ level: i + 1, kills: killsPerLevel(i + 1), bossKill: killReward(i + 1, i + 1, 15) / xpToNext(Math.min(59, i + 1)) })),
     actXp: ACT_XP,
+    // Absent in older checkouts measured with this harness.
+    storyPay: (progression as any).storyPay && Array.from({ length: 151 }, (_, i) => (progression as any).storyPay(i / 10 - 5)),
   };
 }
 export const errors = () => g.errors();

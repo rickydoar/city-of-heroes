@@ -145,7 +145,7 @@ export const quake = (o: Base & { r: number; n?: number }) => mk(o, 'aoe', o.r *
     if (i) { b.act(i % 2 ? 'slam' : 'stomp', 0.6, 0.2, 0.3); yield 0.6; }
     b.sound('earth.quake', c, 1.3); b.fx.impact(c, b.radius * 1.4, el(b, o), 1.2);
     b.blast(c, b.radius * 1.5, o.dmg, ty(o), { knock: 20, lift: 14, wreck: 1.3, status: o.status });
-    shockwave(b, c, b.radius, o.r, o.dmg * 0.7, ty(o), el(b, o), 30 + b.H * 0.5);
+    shockwave(b, c, b.radius, o.r, o.dmg * 0.55, ty(o), el(b, o), 30 + b.H * 0.5);
     yield 0.5;
   }
   yield 0.6;
@@ -211,7 +211,7 @@ export const volley = (o: Base & { n: number; kind: Shot; r: number; size?: numb
       b.sound(ELEM[e].hot ? 'explosion.medium' : o.kind === 'glob' ? 'monster.splat' : 'impact.heavy', p, 0.8);
       const hit = b.blast(near ? g : p, o.r, o.dmg, ty(o), { knock: o.knock ?? 10, lift: b.airborne ? -15 : 6, status: o.status, sphere: !near, wreck: o.wreck ?? 0.6, tags: ['projectile'] });
       if (direct && !hit.includes(direct)) b.hurt(direct, o.dmg, ty(o), { knock: 10, status: o.status, tags: ['projectile'] });
-      if (o.pool && near) pool(b, g, o.r, o.pool, o.dmg * 0.3, ty(o), e, o.status);
+      if (o.pool && near) pool(b, g, o.r, o.pool, o.dmg * 0.2, ty(o), e, o.status);
     } });
     yield o.gapT ?? 0.12;
   }
@@ -260,7 +260,7 @@ export const breath = (o: Base & { len: number; dur?: number; sweep?: number; wi
     }
     fxT -= dt; if (fxT <= 0) { fxT = 0.12; const g = b.onGround(end); if (end.y - g.y < width * 1.5) { b.fx.dust(g, width * 1.5, 2, E.hot ? undefined : E.smoke); if (E.hot) { b.fx.glowPuff(g, V(0, width * 2, 0), width * 1.6, 0.6, E.glow, { glow: 0.5 }); if (beam && Math.random() < 0.3) b.fx.explode(g, width, E.glow); if (Math.random() < 0.3) b.fx.decal(g, width * 1.3, 1, E.glow, 1, 8); } b.wreck(g, width * 1.5, o.wreck ?? 0.8, ty(o, 'fire'), dir); } else b.wreck(end, width * 1.5, o.wreck ?? 0.8, ty(o, 'fire'), dir); b.fx.shake(end, 0.25, 0.2, 80 + b.H * 2); }
     if (o.pool) { poolT -= dt; if (poolT <= 0) { poolT = 0.6; pool(b, end, width * 1.2, 5, o.dmg * 0.15, ty(o, 'fire'), e); } }
-    tick -= dt; if (tick <= 0) { tick = 0.25; for (const h of b.hostiles(m.clone().lerp(end, 0.5), L * 0.5 + width * 2)) { const c = mid(h); const along = c.distanceTo(m) / o.len; const under = V(c.x, 0, c.z), m0 = V(m.x, 0, m.z), e0 = V(end.x, 0, end.z); if (segDist(c, m, end) < width * (beam ? 0.8 : 0.5 + along) + h.radius || (end.y - b.floor(end.x, end.z) < width * 1.5 && c.y - b.floor(c.x, c.z) < width + 2 && segDist(under, m0, e0) < width * 0.8 + h.radius)) b.hurt(h, o.dmg * 0.25, ty(o, 'fire'), { knock: o.knock ?? 4, status: o.status, tags: ['beam'] }); } }
+    tick -= dt; if (tick <= 0) { tick = 0.25; for (const h of b.hostiles(m.clone().lerp(end, 0.5), L * 0.5 + width * 2)) { const c = mid(h); const along = c.distanceTo(m) / o.len; const under = V(c.x, 0, c.z), m0 = V(m.x, 0, m.z), e0 = V(end.x, 0, end.z); if (segDist(c, m, end) < width * (beam ? 0.8 : 0.5 + along) + h.radius || (end.y - b.floor(end.x, end.z) < width * 1.5 && c.y - b.floor(c.x, c.z) < width + 2 && segDist(under, m0, e0) < width * 0.8 + h.radius)) b.hurt(h, o.dmg * 0.2, ty(o, 'fire'), { knock: o.knock ?? 4, status: o.status, tags: ['beam'] }); } }
   });
   beam?.end(); jet?.end(); b.state2.aura = 0; yield 0.8;
 });
@@ -308,12 +308,13 @@ function pillar(b: Boss, c: THREE.Vector3, r: number, kind: 'rock' | 'spike') {
 /** Anti-air: flak bursts around a flier that knock them down. */
 export const flak = (o: Base & { n?: number; r: number; kind?: Shot; range?: number }) => mk(o, 'antiAir', o.range ?? 250, 5, function* (b) {
   const w = o.wind ?? 0.6, e = el(b, o), E = ELEM[e]; b.act(o.act ?? 'cast', w, 0.8, 0.4); yield* windup(b, w, 1);
+  const grounded = !b.airborne;
   for (let i = 0; i < (o.n ?? 5); i++) {
     const from = b.sock('mouth'); const sp = 110 + b.H; const T = from.distanceTo(b.tpos()) / sp; const to = b.tcenter(T).add(i ? V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(o.r) : V());
     shoot(b, from, to, { kind: o.kind ?? 'fire', e, r: Math.max(0.5, o.r * 0.12), speed: sp, splash: o.r, onHit: (p) => {
       if (e === 'fire') b.fx.explode(p, o.r * 0.6, undefined, true); else { for (let j = 0; j < 6; j++) b.fx.puff(p, V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(o.r), o.r * 0.6, 1.2, E.smoke, 0.6); b.fx.sparks(p, 20, o.r * 4, E.glow, 0.15); if (E.hot) b.fx.glowPuff(p, V(), o.r * 1.5, 0.4, E.glow); }
       b.sound('explosion.small', p);
-      b.blast(p, o.r, o.dmg, ty(o), { sphere: true, lift: -35, knock: 6, status: o.status ?? ['slow', 2, 0.4], tags: ['projectile', 'antiAir'], wreck: 0.3 });
+      b.blast(p, o.r, o.dmg * (grounded ? 0.6 : 1), ty(o), { sphere: true, lift: -35, knock: 6, status: o.status ?? ['slow', 2, 0.4], tags: ['projectile', 'antiAir'], wreck: 0.3 });
     } });
     b.sound('whoosh.large', from, 0.7, 1.4); yield 0.15;
   }

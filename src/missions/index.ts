@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Entity, GameContext, GameModule, MissionSystem, Objective, Vec3 } from '@/contracts';
 import { preload } from './assets';
+import { storyPay } from '@/game/progression';
 import { ACT_KINDS, ACT_XP, createActivity, pace, raceStyle, type ActKind, type Activity, type Env } from './activities';
 import { chooseFamily, type Family, type FamilyId } from './families';
 import { Fx } from './fx';
@@ -347,11 +348,11 @@ class Missions implements MissionSystem, Env {
         this.main = null; this.end(a);
         this.save.step++; this.city(0.03);
         this.mainObj = null; this.mainAt = null; this.mainDelay = 5;
-        // Story pay tracks the intended curve: generous when behind, modest when ahead,
-        // so side content fills roughly a third of each chapter.
+        // Story pay tracks the intended curve: more when behind, less when ahead,
+        // leaving room for side content in each chapter.
         const next = c.steps[this.save.step]?.level ?? c.boss.level - 1;
         const behind = next - (this.L + this.ctx.game.state.xp / Math.max(1, this.ctx.game.state.xpToNext));
-        this.pay(this.L, clamp(0.5 + behind * 0.6, 0.4, 1.6), o.id, s.title);
+        this.pay(this.L, storyPay(behind), o.id, s.title);
         this.say(s.done);
       } else if (a.state === 'lost') this.retryMain(a.reason);
       return;

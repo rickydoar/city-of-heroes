@@ -5,8 +5,10 @@ export function xpToNext(level: number): number {
   if (level >= MAX_LEVEL) return 0;
   return Math.round((100 + 45 * (level - 1) + 6 * (level - 1) ** 2) / 5) * 5;
 }
-/** On-level basic kills per level if the player only fought: ~6 early, ~26 at the end. */
-export const killsPerLevel = (level: number) => 6 + (level - 1) * 0.34;
+/** On-level basic kills per level if the player only fought: 6 at the start, 24 at level 10 and 84 at level 60. */
+export const killsPerLevel = (level: number) => 6 + Math.min(level - 1, 9) * 2 + Math.max(0, level - 10) * 1.2;
+/** Share of a level paid for a story step, given how far the hero is behind the next one. */
+export const storyPay = (behind: number) => Math.min(1, Math.max(0.3, 0.4 + behind * 0.15));
 export const killXp = (level: number) => xpToNext(Math.min(level, MAX_LEVEL - 1)) / killsPerLevel(level);
 
 /** Reward for a kill. `weight` is the monster's relative worth (1 = basic). */
@@ -15,6 +17,7 @@ export function killReward(playerLevel: number, monsterLevel: number, weight: nu
   const mod = diff >= 0 ? 1 + Math.min(diff, 8) * 0.08 : Math.max(0.1, 1 + diff * 0.12);
   // Cap the reference level so one lucky high-level kill cannot skip many levels.
   const ref = Math.min(monsterLevel, playerLevel + 5);
+  if (weight >= 15) return Math.round(xpToNext(Math.min(Math.max(1, ref), MAX_LEVEL - 1)) * 0.6 * mod); // bosses
   return Math.max(1, Math.round(killXp(Math.max(1, ref)) * weight * mod));
 }
 /** Fraction of a level, as XP. */

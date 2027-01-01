@@ -261,7 +261,7 @@ export class Kit {
     const held = this.ctx.kit?.held?.();
     return (this.ctx.props?.query(p, r, maxMass) ?? []).filter((q) => !q.held && q !== held && !claimed.has(q) && q.mass <= maxMass);
   }
-  movable(e: Entity, maxMass = 3000) { return e.alive && !e.tags.has('boss') && !e.tags.has('huge') && !e.tags.has('anchored') && !e.tags.has('immovable') && e.mass <= maxMass && !claimed.has(e) && !e.statuses.has('held'); }
+  movable(e: Entity, maxMass = 3000) { return e.alive && !e.tags.has('braced') && !e.tags.has('boss') && !e.tags.has('huge') && !e.tags.has('anchored') && !e.tags.has('immovable') && e.mass <= maxMass && !claimed.has(e) && !e.statuses.has('held'); }
 
   // ---------- combat ----------
   info(base: number, o: { type?: DamageType; tags?: string[]; at?: THREE.Vector3 } = {}): DamageInfo {
@@ -400,7 +400,7 @@ export class Kit {
       g.t += dt;
       if (isProp(b) ? !b.held : !b.alive) { g.release(); return false; }
       if (g.stiff < 0) return;
-      if (g.t > (o.maxTime ?? 12)) { g.release(); return false; }
+      if (g.t > (o.maxTime ?? (prop ? 12 : 5))) { g.release(); return false; }
       if (g.stiff > 0) { const a = 1 - Math.exp(-g.stiff * dt); g.vel.subVectors(g.target, g.pos).multiplyScalar(a / Math.max(dt, 1e-3)); g.pos.addScaledVector(g.vel, dt); }
       b.position.copy(g.pos); b.velocity.set(0, 0, 0);
       if (isProp(b)) { b.object.rotation.x += g.spin * dt; b.object.rotation.z += g.spin * 0.6 * dt; }

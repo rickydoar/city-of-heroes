@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { powerScale, type AreaDamage, type CombatSystem, type DamageInfo, type DamageType, type Entity, type GameContext, type StatusEffect, type Team, type Vec3 } from '@/contracts';
-import { outputScale } from './balance';
+import { GuardBudget, outputScale } from './balance';
 import { bodyDist, isHostile } from './entities';
 import type { Bus } from './events';
 import { clamp, reportError } from './util';
@@ -34,6 +34,10 @@ export class Combat implements CombatSystem {
   /** Set false if entities tick their own statuses. */
   manageStatuses = true;
 
+  private guard = new GuardBudget();
+  private dodgedAt = -9;
+  private rescuedAt = -9;
+
   constructor(private ctx: GameContext) {}
 
   addModifier(fn: Modifier) {
@@ -54,16 +58,35 @@ export class Combat implements CombatSystem {
 
   private resolve(target: Entity, input: DamageInfo): number {
     let info: DamageInfo = { ...input };
-    if (info.source && info.source === this.ctx.player && target.team === 'monster' && !target.tags?.has('boss')) info.amount *= outputScale(this.ctx.powers, info);
+    const hero = this.ctx.player;
+    if (target === hero) { const d = (this.ctx.game as { difficulty?: number } | undefined)?.difficulty; if (d && d !== 1) info.amount *= d; }
+    const raw = info.amount;
+    if (info.source && info.source === hero && target.team === 'monster') info.amount *= outputScale(this.ctx.powers, info, target.tags?.has('boss'));
+    const hp = target.health;
+    let negated = false;
     for (const m of this.mods) {
       try {
         const r = m(target, info);
-        if (r === null) return 0;
+        if (r === null) { negated = true; break; }
         if (r) info = r;
       } catch (err) {
         reportError('combat modifier', err);
       }
     }
+    const kept = negated ? 0 : Math.max(0, info.amount);
+    if (target === hero && kept < raw && input.source?.team === 'monster') {
+      const now = this.ctx.time;
+      // Talents that save the hero from a near-lethal blow keep their full effect, including the grace that follows.
+      if (kept <= 0 && hp - raw < target.maxHealth * 0.3 && now - this.rescuedAt > 20) this.rescuedAt = now;
+      const h = hero as Entity & { invulnerable?: boolean; iframes?: number };
+      const exempt = (kept <= 0 && now - this.dodgedAt < 0.5) || now - this.rescuedAt < 2.6 || h.invulnerable || (h.iframes ?? 0) > 0 || target.statuses.has('invulnerable');
+      if (!exempt) {
+        info = { ...info, amount: this.guard.settle(raw, kept, target.maxHealth, now) };
+        if (info.amount <= 0 && negated) return 0;
+        negated = false;
+      }
+    }
+    if (negated) return 0;
     const src = info.source;
     if (target.statuses?.has('invulnerable')) return 0;
 
@@ -153,6 +176,7 @@ export class Combat implements CombatSystem {
   }
 
   update(dt: number) {
+    if (this.ctx.input?.pressed?.('dodge')) this.dodgedAt = this.ctx.time;
     if (!this.manageStatuses || dt <= 0) return;
     this.tickAcc += dt;
     const tick = this.tickAcc >= TICK;

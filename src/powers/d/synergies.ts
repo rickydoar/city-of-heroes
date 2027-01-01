@@ -18,7 +18,8 @@ function syn(id: string, name: string, powers: PowerId[], type: DamageType, pal:
     install(rt) {
       const k = new K(rt, type, powers[0]);
       // Synergies unlock early in both trees; keep them visibly grand from the start.
-      k.m = clamp(0.3 + k.m * (powers.length > 2 ? 1.4 : 0.95)); // averaged mastery tops out at 0.75 (pairs) or 0.5 (triples) k.s.pal = pal; k.cur = sid; k.ability = sid;
+      k.m = clamp(0.3 + k.m * (powers.length > 2 ? 1.4 : 0.95)); // averaged mastery tops out at 0.75 (pairs) or 0.5 (triples)
+      k.s.pal = pal; k.cur = sid; k.ability = sid;
       setup(k); k.commit();
     },
   };

@@ -43,7 +43,8 @@ export function maelstrom(k: Kit, c: THREE.Vector3, o: { r: number; dur: number;
       scan = 0.3;
       const n = items.filter((i) => i.g.held).length;
       if (n < max) for (const g of k.gather(c, o.r, Math.min(6, max - n), { foes: o.foes ?? true, fill: false, maxMass: o.maxMass ?? 3000, foeMass: o.foeMass ?? 800, heavy: true })) take(g);
-      for (const e of k.foes(c, o.r)) { k.pull(e, c, 8); if (o.dps) k.zap(e, o.dps * 0.3, { tags: ['dot'] }); }
+      // Bosses can't be lifted, so the strain of the pull grinds them harder.
+      for (const e of k.foes(c, o.r)) { k.pull(e, c, 8); if (o.dps) k.zap(e, o.dps * (e.tags.has('boss') ? 0.9 : 0.3), { tags: ['dot'] }); }
     }
     for (const it of items) {
       const g = it.g; if (!g.held) continue;

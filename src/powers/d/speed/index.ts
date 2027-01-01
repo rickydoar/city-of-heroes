@@ -54,7 +54,7 @@ export function cyclone(k: K, at: V3, scale = 1, dur = k.lv(4, 7), o: CycloneOpt
     for (const e of k.foes(vx.pos, r * 1.6)) {
       if (caught.has(e)) continue;
       if (e.tags.has('flying') && k.use('downdraft')) { k.push(e, v3(0, -30 * dt * 10, 0)); }
-      if (k.heavy(e)) continue;
+      if (k.heavy(e) || e.tags.has('braced')) continue;
       const d = v3().subVectors(vx.pos, e.position).setY(0);
       if (d.length() < r) { e.setHeld(true, k.p); caught.set(e, { a: Math.atan2(e.position.z - vx.pos.z, e.position.x - vx.pos.x), y: e.position.y - vx.pos.y }); }
       else k.push(e, d.normalize().multiplyScalar(40 * dt));

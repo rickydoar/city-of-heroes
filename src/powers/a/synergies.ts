@@ -98,7 +98,7 @@ export const synergies: SynergyDef[] = [
     'Pull the bedrock up around your body and grow into a stone giant for 12 seconds. Your blows raise spikes of rock and your steps shake the street.',
     { cd: 45, en: 50, anim: 'powerUp', fn: (k) => {
       const g = k.ground(k.pos), S = 3;
-      k.s.titan = true; k.scale(S); k.toughen('titan', 12, 0.4); k.buff('empower', 12, 0.4);
+      k.s.titan = true; k.scale(S); k.toughen('titan', 12, 0.5); k.buff('empower', 12, 0.25);
       k.fx.quake(g, 18, PAL.earth, 1); k.blast(g, 18, 60, { kb: 20, up: 14, d: 60 });
       k.p.avatar.setAura('earth', 0x8a7058, 0.8);
       let step = 0;
@@ -147,7 +147,7 @@ export const synergies: SynergyDef[] = [
   syn('gammaColossus', 'Gamma Colossus', ['strength', 'radiation'], 'rad', 'radiation', PAL.gamma,
     'Flood your muscles with radiation and swell into a colossus for 12 seconds. Your body irradiates everyone near you, and each blow releases a pulse of gamma energy.',
     { cd: 45, en: 50, anim: 'roar', fn: (k) => {
-      k.s.gamma = true; k.scale(2.6); k.toughen('gamma', 12, 0.45); k.buff('empower', 12, 0.4); k.buff('regen', 12, 4);
+      k.s.gamma = true; k.scale(2.6); k.toughen('gamma', 12, 0.5); k.buff('empower', 12, 0.25); k.buff('regen', 12, 4);
       k.p.avatar.setAura('radiation', PAL.gamma.c, 1);
       const g = k.ground(k.pos); k.fx.quake(g, 18, PAL.gamma, 1); k.blast(g, 18, 60, { kb: 20, up: 12, d: 50, st: ['irradiated', 6, 8] });
       let a = 0;
