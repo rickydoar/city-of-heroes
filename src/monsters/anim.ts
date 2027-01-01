@@ -276,7 +276,7 @@ export class Animator {
       this.R('hips', rear - hit * lean * 0.5 + this.hitX * 0.5, twist * 0.4, this.hitZ * 0.5 + sin(ph) * 0.04 * mv);
       this.R('chest', this.hitX * 0.4 - lean * 0.3, twist * 0.4 + this.lookY * 0.3, 0);
       this.R('head', this.lookP * 0.5 + wind * 0.3, this.lookY * 0.4 + tw, 0);
-      this.R('abdomen', sin(t * 2.2) * 0.04 + sin(ph * 2) * 0.05 * mv + -(A === 'cast' || A === 'summon' ? hold * 0.3 : 0) - rear * 0.8, sin(t * 1.3) * 0.06, 0);
+      this.R('abdomen', sin(t * 2.2) * 0.04 + sin(ph * 2) * 0.05 * mv - (A === 'cast' || A === 'summon' ? hold * 0.3 : 0) - rear * 0.8, sin(t * 1.3) * 0.06, 0);
       for (let s = 0; s < 2; s++) {
         const N = s ? 'R' : 'L', sx = s ? 1 : -1; const main = !((A === 'swipe' && s === 0) || (A === 'swipe2' && s === 1));
         const k = main ? 1 : 0.3; const fl = sin(t * 14 + s * 2) * flail;
