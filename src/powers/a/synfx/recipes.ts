@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Vec3 } from '@/contracts';
 import { DUST, HUE, P, R, S, SIM, SOOT, VAPOR, type SynFx, type Task, type Trail } from './core';
-import { TAU, UP, V, dir3, in3, mix, out3, pick, polar, rr, sat, smooth, type Hue } from './glsl';
-import { BOOMS } from './sims';
+import { TAU, UP, V, dir3, in3, mix, out3, pick, polar, rr, sat, shader, smooth, type Hue } from './glsl';
+import { BOOMS, FIRES, type SimId, type SimOpts } from './sims';
 
 const up = (p: Vec3, h: number) => V(p.x, p.y + h, p.z);
 const _v = V(), _p = V();
@@ -58,11 +58,92 @@ export function column(fx: SynFx, at: Vec3, r: number, hgt: number, h: Hue | nul
   }, o.delay);
 }
 /** Angle on the ground pointing away from the camera. */
-export const away = (fx: SynFx, at: Vec3) => Math.atan2(at.z - fx.cam.z, at.x - fx.cam.x);
+export const away = (fx: SynFx, at: Vec3) => (Math.hypot(at.x - fx.cam.x, at.z - fx.cam.z) < 12 ? fx.heading() : Math.atan2(at.z - fx.cam.z, at.x - fx.cam.x));
 /** Pick an angle around `at`, favouring the side the player is looking at when `at` is under the hero. */
 export function around(fx: SynFx, at: Vec3, i: number, n: number, r: number) {
   const near = Math.hypot(at.x - fx.cam.x, at.z - fx.cam.z) < r + 8;
   return near ? away(fx, at) + ((i + rr(0.1, 0.9)) / n - 0.5) * 4.2 : (i / n) * TAU + rr(-0.3, 0.3);
+}
+
+/** Jagged fissure running from `a` along `dir`. */
+export function rift(fx: SynFx, a: Vec3, dir: Vec3, len: number, w: number, h: Hue | null, o: { life?: number; heat?: number; cool?: number; reveal?: number; delay?: number; hold?: number } = {}) {
+  const life = o.life ?? 8, heat = o.heat ?? 1.1, cool = o.cool ?? 3, hold = o.hold ?? 0.3, half = len / 2, W = Math.max(w * 4, 1.5);
+  const c = a.clone().addScaledVector(dir, half);
+  return fx.decal('rift', c, half, { h: h ?? undefined, heat, occ: 0.8, alb: CHAR, x: [0, (w * 0.6) / W, 0, 0] }, life, (s, k, t) => {
+    s.x.x = (t / (o.reveal ?? 0.4)) * 1.1; s.heat = h ? heat * Math.max(0, 1 - Math.max(0, t - hold) / cool) ** 1.5 : 0; s.a = Math.min(1, ((1 - k) * life) / 1.5);
+  }, o.delay, dir, W / half);
+}
+/** Crisp shock front expanding in the plane of `n`. */
+export function shock(fx: SynFx, at: Vec3, r: number, h: Hue | null, o: { life?: number; n?: Vec3; heat?: number; occ?: number; alb?: THREE.ColorRepresentation; delay?: number; r0?: number } = {}) {
+  const t = fx.temp('shock', { h: h ?? undefined, at, heat: o.heat ?? (h ? 1.1 : 0), occ: o.occ ?? 0.3, alb: o.alb ?? VAPOR, soft: r * 0.08 }, o.life ?? 0.6, (s, k) => { s.s(mix(o.r0 ?? r * 0.15, r, out3(k))); s.k = k; s.a = 1 - k * k; }, o.delay);
+  if (o.n) t.s.face(o.n);
+  return t;
+}
+/** Fire or plasma simulation whose size on screen is capped, so it never fills the view. */
+export function fire(fx: SynFx, at: Vec3, size: number, o: SimOpts & { id?: SimId; h?: Hue; cap?: number } = {}) {
+  const grow = o.grow ?? 1.3, max = (Math.max(4, at.distanceTo(fx.cam)) * (o.cap ?? 0.3)) / grow;
+  return fx.sims.play(o.id ?? pick(FIRES), at, Math.min(size, max), o.h ?? HUE.fire, { life: 1.5, start: 0.05, end: 0.8, heat: 1.05, cool: 0.6, smoke: 0.55, ...o, grow });
+}
+const SHARD = (() => {
+  const a = new THREE.CylinderGeometry(0.8, 1, 0.62, 6, 1, true).translate(0, 0.31, 0).toNonIndexed(), b = new THREE.ConeGeometry(0.8, 0.38, 6, 1, true).translate(0.15, 0.81, 0).toNonIndexed(), out = new THREE.BufferGeometry();
+  const pos = [...a.attributes.position.array, ...b.attributes.position.array], edge: number[] = [];
+  // distance across each facet, 0 on its long edges and 1 in the middle
+  const mid = (i: number) => { const x = (pos[i] + pos[i + 3] + pos[i + 6]) / 3, z = (pos[i + 2] + pos[i + 5] + pos[i + 8]) / 3; return Math.atan2(z, x); };
+  for (let i = 0; i < pos.length; i += 9) {
+    const tip = i >= a.attributes.position.array.length, cx = tip ? 0.15 : 0, c = mid(i);
+    for (let j = i; j < i + 9; j += 3) {
+      const d = Math.atan2(pos[j + 2], pos[j] - cx) - c;
+      edge.push(tip && pos[j + 1] > 0.9 ? 0 : Math.sign(Math.sin(d)));
+    }
+  }
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('edge', new THREE.Float32BufferAttribute(edge, 1));
+  out.computeVertexNormals(); return out;
+})();
+/** Cluster of crystal shards thrust out of the ground, lit from within. */
+export function crystals(fx: SynFx, at: Vec3, n: number, hgt: number, h: Hue, life: number, delay = 0) {
+  const u = { uMid: { value: h.mid }, uDeep: { value: h.deep }, uI: { value: 1 } };
+  const mat = shader(`attribute float edge; varying vec3 vN; varying vec3 vW; varying float vY; varying float vS; varying float vE;
+void main(){ vec4 w=modelMatrix*instanceMatrix*vec4(position,1.); vW=w.xyz; vY=position.y; vE=edge; vS=instanceMatrix[3].x*.37+instanceMatrix[3].z*.11;
+  vN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*w; }`,
+  `uniform vec3 uMid,uDeep; uniform float uI; varying vec3 vN; varying vec3 vW; varying float vY; varying float vS; varying float vE;
+void main(){ vec3 N=normalize(vN), Vd=normalize(cameraPosition-vW);
+  float fr=pow(1.-abs(dot(N,Vd)),2.), face=fract(sin(dot(floor(N*4.),vec3(12.9,78.2,37.7))+vS)*437.5);
+  float across=abs(vE), core=1.-across, rim=smoothstep(.78,1.,across);
+  vec3 n=nz(vec2(vE*.12+face,vY*.8-uTime*.35)*.9+vS);
+  float vein=smoothstep(.7,.98,n.g);
+  float t=(core*core*(1.05-vY*.75)*.8+vein*.35*(1.-vY*.5)+fr*.3+rim*.28+face*.12)*uI;
+  vec3 base=uDeep*.06*(uSky+uSunC*max(dot(N,uSun),0.))+uSky*fr*.15+uSunC*pow(max(dot(reflect(-Vd,N),uSun),0.),24.)*1.2;
+  gl_FragColor=vec4(fogged(base,length(vW-cameraPosition))+ramp(t,uMid,uDeep)*uGain,1.); OUT; }`, u, { side: THREE.FrontSide });
+  mat.transparent = false; mat.depthWrite = true; mat.blending = THREE.NoBlending;
+  const mesh = new THREE.InstancedMesh(SHARD, mat, n), M = new THREE.Matrix4(), sc = V();
+  const L = Array.from({ length: n }, (_, i) => {
+    const a = i * 2.4 + rr(), lean = i ? rr(0.25, 0.8) : 0.1, H = hgt * (i ? rr(0.3, 0.7) : 1);
+    return { p: polar(at, i ? hgt * rr(0.08, 0.22) : 0, a, -0.3), q: new THREE.Quaternion().setFromUnitVectors(UP, V(Math.cos(a) * lean, 1, Math.sin(a) * lean).normalize()), H, w: H * rr(0.1, 0.15), d: i * 0.04 };
+  });
+  mesh.frustumCulled = false; mesh.count = 0; fx.root.add(mesh);
+  return fx.anim(life, (k, _dt, t) => {
+    mesh.count = n;
+    L.forEach((l, i) => { const e = Math.max(0.001, out3((t - l.d) / 0.3) * sat((life - t) / 0.8)); mesh.setMatrixAt(i, M.compose(l.p, l.q, sc.set(l.w * e, l.H * e, l.w * e))); });
+    mesh.instanceMatrix.needsUpdate = true;
+    u.uI.value = (0.85 + 0.15 * Math.sin(t * 4 + at.x) + Math.max(0, 0.6 - t)) * (1 - k * 0.3);
+  }, () => { mesh.removeFromParent(); mesh.dispose(); mat.dispose(); }, delay);
+}
+/** Arcs of thrown matter, each drawing a tapering streak. */
+export function spray(fx: SynFx, at: Vec3, n: number, speed: number, h: Hue | THREE.Color, o: { life?: number; w?: number; r0?: number; el?: [number, number]; arc?: number; grav?: number; a?: number } = {}) {
+  const life = o.life ?? 0.9, w = o.w ?? 0.3, a0 = away(fx, at), arc = o.arc ?? 3.6, grav = o.grav ?? 22, el = o.el ?? [0.5, 1.2];
+  const air = h instanceof THREE.Color;
+  const L = Array.from({ length: Math.max(4, fx.n(n)) }, (_, i) => {
+    const a = a0 + rr(-0.5, 0.5) * arc, e = rr(el[0], el[1]), s = speed * rr(0.6, 1.2);
+    return { p: polar(at, (o.r0 ?? 1) * rr(0.6, 1.2), a, 0.3), v: V(Math.cos(a) * Math.cos(e) * s, Math.sin(e) * s, Math.sin(a) * Math.cos(e) * s), w: w * rr(0.6, 1.4), i, d: rr(0, 0.12) };
+  });
+  fx.anim(life, (k, _dt, t) => {
+    for (const l of L) {
+      const T = Math.max(0, t - l.d), tail = air ? 0.5 : 0.22;
+      fx.b.ribbon(fx.path(10, (q, p) => { const u = Math.max(0, T - q * tail); p.copy(l.p).addScaledVector(l.v, u); p.y -= 0.5 * grav * u * u; }),
+        (q) => l.w * (air ? 0.5 + q * 1.6 + k : 1 - q * 0.85), h, (q) => (o.a ?? 1) * (1 - q) * (1 - k * k), air ? R.AIR : R.FLOW, { seed: l.i, tile: 0.5 / Math.max(0.3, l.w * 2), speed: 2 });
+    }
+  });
 }
 
 /** Rolling ring of dust that starts outside the hero and keeps clear of the camera. */

@@ -7,6 +7,8 @@ const SHEETS = {
   boom: { file: 'boom', cols: 5, rows: 5, loop: false, alpha: true },
   boom2: { file: 'boom2', cols: 5, rows: 5, loop: false, alpha: true },
   boom3: { file: 'boom3', cols: 5, rows: 5, loop: false, alpha: true },
+  boom4: { file: 'boom4', cols: 5, rows: 5, loop: false, alpha: true },
+  aboom: { file: 'aboom', cols: 8, rows: 8, loop: false, alpha: true },
   gboom: { file: 'gboom', cols: 8, rows: 8, loop: false, alpha: true, base: 0.74 },
   ball: { file: 'fireball', cols: 8, rows: 8, loop: true, alpha: false },
   ball2: { file: 'fireball2', cols: 8, rows: 8, loop: true, alpha: false },
@@ -15,6 +17,7 @@ const SHEETS = {
 } satisfies Record<string, Sheet>;
 export type SimId = keyof typeof SHEETS;
 export const BOOMS: SimId[] = ['boom', 'boom2', 'boom3'];
+export const FIRES: SimId[] = ['boom', 'boom2', 'boom3', 'boom4', 'aboom'];
 
 const vert = /* glsl */`
 attribute vec3 iPos; attribute vec4 iA; attribute vec4 iC; attribute vec4 iD; attribute vec4 iS;
@@ -26,7 +29,7 @@ void main(){
   vec2 c=vec2(position.x*uShape.x*abs(iA.w),position.y+uShape.y);
   mv.xy+=vec2(c.x*cs-c.y*sn,c.x*sn+c.y*cs)*size;
   vUv=vec2(position.x*sign(iA.w),position.y)*.5+.5; vC=iC; vD=iD; vS=iS; vF=vec3(iA.z,-mv.z,size);
-  vC.a*=smoothstep(.5,1.5+size*1.3,-mv.z);
+  vC.a*=smoothstep(1.+size*1.2,2.+size*2.6,-mv.z);
   gl_Position=projectionMatrix*mv;
   float pull=min(size*.6,max(0.,-mv.z-.5));
   vec4 q=projectionMatrix*vec4(mv.xyz*((-mv.z-pull)/max(-mv.z,.5)),1.);
@@ -56,8 +59,8 @@ void main(){
   vec3 col=smoke*al*vS.a*(1.-glow*.8)+ramp(t*1.35,vC.rgb,vD.rgb)*glow*al*uGain;
   gl_FragColor=vec4(col*soft,occ*soft);
 #else
-  float m=smoothstep(.0,.25,lum);
-  gl_FragColor=vec4(ramp(t*1.3,vC.rgb,vD.rgb)*m*soft*uGain,m*vS.a*soft);
+  float m=smoothstep(.02,.3,lum);
+  gl_FragColor=vec4(ramp(t*1.5,vC.rgb,vD.rgb)*m*soft*uGain,m*vS.a*soft);
 #endif
   OUT;
 }`;

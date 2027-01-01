@@ -27,10 +27,14 @@ const KINDS: Record<SkinKind, { push: string; field: string; surf: string; glow:
       float bulk=.05+.05*limb*smoothstep(.9,1.1,position.y)+.06*sh+.035*(1.-smoothstep(.3,.6,position.y));
       bulk*=mix(1.,.35,smoothstep(1.58,1.66,position.y));`,
     field: 'vR.y/1.9',
-    surf: `vec3 ce=tri(tCells,vR*1.6,tw); vec3 rk=tri(tRock,vR*2.2+ce.g,tw); vec3 rk2=tri(tRock,vR*6.,tw);
-      float crack=smoothstep(.55,.95,ce.r);
-      float lum=dot(rk,vec3(.33)); diffuseColor.rgb=mix(vec3(lum),rk,.55)*(.75+ce.g*.7)*(.6+rk2.r*2.2)*(1.-crack*.85);`,
-    glow: `totalEmissiveRadiance+=diffuseColor.rgb*.06+vec3(1.,.5,.2)*edge*.8;`, rough: '.92',
+    surf: `vec3 ce=tri(tCells,vR*1.1,tw); vec3 rk=tri(tRock,vR*1.6+ce.g,tw); vec3 rk2=tri(tRock,vR*4.,tw);
+      float crack=smoothstep(.6,.95,ce.r);
+      float lum=dot(rk,vec3(.33));
+      vec3 stone=mix(vec3(lum),rk,.3)*vec3(.5,.56,.7);
+      diffuseColor.rgb=stone*(.75+ce.g*.5)*(.8+rk2.r*1.2)*(1.-crack*.9);`,
+    glow: `float d=length(vR-vec3(0.,1.4,0.)); float beat=pow(.5+.5*sin(d*10.-uTime*3.),3.);
+      float seam=smoothstep(.7,1.,ce.r)*smoothstep(.3,.6,n.r+.15);
+      totalEmissiveRadiance+=diffuseColor.rgb*.1+rampS(seam*(.7+beat*.35+uPulse*.6)+exp(-d*7.)*.8)*uGain+vec3(3.,1.2,.3)*edge;`, rough: '.9',
   },
   magma: {
     push: `float bulk=.012+.03*smoothstep(.38,.6,ax);`,
@@ -57,7 +61,7 @@ const KINDS: Record<SkinKind, { push: string; field: string; surf: string; glow:
 
 /** A second skin grown over the hero's body. */
 export function skin(fx: SynFx, root: THREE.Object3D, kind: SkinKind, life: number, grow = 0.6): Skin {
-  const K = KINDS[kind], h = kind === 'gamma' ? HUE.gamma : HUE.fire;
+  const K = KINDS[kind], h = kind === 'gamma' ? HUE.gamma : kind === 'stone' ? HUE.earth : HUE.fire;
   const u = { uGrow: { value: 0 }, uPulse: { value: 0 }, uMid: { value: h.mid }, uDeep: { value: h.deep }, tRock: { value: tex('rock_diff.jpg', true) }, tRockN: { value: tex('rock_nor.jpg') } };
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
   mat.customProgramCacheKey = () => 'synfx-skin-' + kind;
@@ -138,14 +142,17 @@ const both = (b: string, p: [number, number, number], s: [number, number, number
   [[b + '_l', p, s, sh, d], [b + '_r', [-p[0], p[1], p[2]], s, sh, d && [-d[0], d[1], d[2]]]];
 const PLATES: Record<'stone' | 'magma', Plate[]> = {
   stone: [
-    ...both('upperarm', [-0.27, 1.5, -0.01], [0.19, 0.16, 0.2], 'boulder'),
-    ...both('upperarm', [-0.3, 1.56, 0.02], [0.34, 0.24, 0.34], 'spike', [-0.6, 1, 0.3]),
-    ...both('lowerarm', [-0.49, 1.2, -0.12], [0.13, 0.13, 0.18], 'boulder', [-0.6, -0.55, -0.8]),
-    ...both('hand', [-0.6, 1.07, -0.3], [0.12, 0.12, 0.12], 'boulder'),
+    ...both('upperarm', [-0.28, 1.5, -0.01], [0.22, 0.17, 0.22], 'boulder'),
+    ...both('upperarm', [-0.32, 1.58, 0.02], [0.42, 0.4, 0.42], 'spike', [-0.7, 1, 0.25]),
+    ...both('upperarm', [-0.38, 1.5, 0.06], [0.3, 0.26, 0.3], 'spike', [-1, 0.5, 0.4]),
+    ...both('lowerarm', [-0.49, 1.2, -0.12], [0.15, 0.15, 0.2], 'boulder', [-0.6, -0.55, -0.8]),
+    ...both('lowerarm', [-0.47, 1.26, -0.06], [0.24, 0.26, 0.24], 'spike', [-0.5, 0.7, 0.8]),
+    ...both('hand', [-0.6, 1.07, -0.3], [0.15, 0.15, 0.15], 'boulder'),
     ['spine_03', [0, 1.42, 0.1], [0.24, 0.22, 0.14], 'boulder'],
     ['spine_03', [0, 1.4, -0.14], [0.2, 0.16, 0.1], 'boulder'],
-    ['spine_03', [0.08, 1.5, 0.16], [0.3, 0.28, 0.3], 'spike', [0.3, 1, 0.7]],
-    ['spine_03', [-0.1, 1.44, 0.17], [0.26, 0.22, 0.26], 'spike', [-0.4, 0.8, 0.9]],
+    ['spine_03', [0.08, 1.5, 0.16], [0.36, 0.42, 0.36], 'spike', [0.3, 1, 0.7]],
+    ['spine_03', [-0.1, 1.44, 0.17], [0.32, 0.34, 0.32], 'spike', [-0.4, 0.8, 0.9]],
+    ['spine_02', [0.03, 1.25, 0.14], [0.26, 0.24, 0.26], 'spike', [0.1, 0.5, 1]],
     ['spine_02', [0, 1.22, 0.06], [0.17, 0.13, 0.14], 'boulder'],
     ...both('calf', [-0.17, 0.32, -0.04], [0.12, 0.19, 0.12], 'boulder'),
     ...both('thigh', [-0.16, 0.78, 0], [0.12, 0.17, 0.13], 'boulder'),
@@ -165,7 +172,7 @@ export function plates(fx: SynFx, root: THREE.Object3D, kind: 'stone' | 'magma',
   let mat = plateMats.get(kind);
   const probe = rockGeometry('boulder', 0);
   if (!probe.attributes.uv) return { stop() {} };
-  if (!mat) { mat = kind === 'stone' ? rockMaterial({ tint: 0xb0aaa4 }) : rockMaterial({ glow: 0xff4a08, glowAmt: 5, char: 0.8 }); plateMats.set(kind, mat); }
+  if (!mat) { mat = kind === 'stone' ? rockMaterial({ tint: new THREE.Color(0.55, 0.65, 0.95), glow: HUE.earth.hex, glowAmt: 0.6 }) : rockMaterial({ glow: 0xff4a08, glowAmt: 5, char: 0.8 }); plateMats.set(kind, mat); }
   const sk = src.skeleton, items: { m: THREE.Mesh; s: THREE.Vector3; p: THREE.Vector3; from: THREE.Vector3; d: number }[] = [];
   PLATES[kind].forEach(([b, p, s, shape, d], i) => {
     const bi = sk.bones.findIndex((x) => x.name === b); if (bi < 0) return;

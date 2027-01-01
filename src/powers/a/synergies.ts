@@ -59,7 +59,7 @@ export const synergies: SynergyDef[] = [
       dive(k, g, 70, () => {
         fl.stop(); vfx.meteorImpact(k, g); k.scr.slowMo(0.35, 0.5);
         k.blast(g, 30, 120, { kb: 28, up: 18, d: 95, st: ['stun', 2.5], tags: ['ultimate'] }); k.scatter(g, 35, 28, 10);
-        for (let i = 0; i < 6; i++) fissure(k, g, around(V(), 1, i * 1.047), 36, { dmg: 30, w: 3, h: 3.5, d: 40, calm: 12, onStep: (p, j) => vfx.fissureStep(k, p, j) });
+        for (let i = 0; i < 6; i++) fissure(k, g, around(V(), 1, i * 1.047), 36, { dmg: 30, w: 3, h: 3.5, d: 40, calm: 99, onStep: (p, j) => vfx.fissureStep(k, p, j) });
         flyer(k)?.land(); k.p.onGround = true;
       });
     } }),
@@ -97,7 +97,7 @@ export const synergies: SynergyDef[] = [
     (k) => k.on('melee', (e) => {
       if (!k.s.titan || !k.cd('tt', 0.4)) return;
       const d = flat(e.dir);
-      fissure(k, k.pos, d, 28, { dmg: 40, w: 3.5, h: 3, d: 50, calm: 5, onStep: (p, i) => { if (i % 2) vfx.titanSpike(k, p, d, i); } });
+      fissure(k, k.pos, d, 28, { dmg: 40, w: 3.5, h: 3, d: 50, calm: 99, onStep: (p, i) => { if (i % 2) vfx.titanSpike(k, p, d, i); } });
     })),
 
   syn('stormRider', 'Storm Rider', ['flight', 'lightning'], 'bolt', 'electric', PAL.storm,

@@ -23,8 +23,10 @@ export const HUE = {
   volt: hue(0x4a78ff, 0x3a18c8, [0.09, 0.1, 0.13]),
   gamma: hue(0x48ff18, 0x0a7a2a, [0.1, 0.13, 0.08]),
   ion: hue(0x1c8cff, 0x0a1cc0, [0.08, 0.1, 0.14]),
-  solar: hue(0xffa020, 0xd02808, [0.1, 0.08, 0.08]),
+  solar: hue(0xff8a10, 0xc81c04, [0.1, 0.08, 0.08]),
   cosmic: hue(0xff9a40, 0x7020d0, [0.1, 0.08, 0.12]),
+  kinetic: hue(0xff8a2a, 0xb02a04, [0.2, 0.18, 0.16]),
+  earth: hue(0xff8c1a, 0xa03004, [0.2, 0.17, 0.13]),
   warp: hue(0x8a70ff, 0x2a1880, [0.2, 0.19, 0.2]),
 };
 

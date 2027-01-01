@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext, Vec3 } from '@/contracts';
+import type { CalmInfo } from '@/core/calm';
 import { Rocks, loadScans } from '@/powers/d/fx/rocks';
 import { getFx as iceFx } from '@/powers/g/vfx/fx';
 import { tex } from '../fx/assets';
@@ -8,7 +9,7 @@ import { P, type Emit } from '../fx/particles';
 import { SIM, type Puff } from '../fx/smoke';
 import { Batch, R, S } from './batch';
 import { HUE, TAU, UP, V, dir3, loadShared, out3, rr, sat, shared, type Hue } from './glsl';
-import { Shape, type ShapeId, type ShapeOpts } from './shapes';
+import { bodies, Shape, type ShapeId, type ShapeOpts } from './shapes';
 import { Sims } from './sims';
 
 export interface Task { t: number; life: number; done: boolean; stop(): void }
@@ -53,7 +54,7 @@ export class SynFx {
   time = 0; q: number;
   cam = V();
   private items: Item[] = []; private trails: Trail[] = [];
-  private pool = new Map<ShapeId, Shape[]>(); private live = new Set<Shape>();
+  private pool = new Map<ShapeId, Shape[]>(); private projPool = new Map<ShapeId, Shape[]>(); private live = new Set<Shape>();
   private marks: Task[] = [];
   private _rocks: Rocks | null = null;
   private scratch = Array.from({ length: 96 }, () => V());
@@ -76,7 +77,7 @@ export class SynFx {
     if (!this._rocks) {
       void loadScans();
       this._rocks = new Rocks(Math.max(0.5, this.q), (x, y, z) => this.floor(x, y, z));
-      this._rocks.onTrail = (r, s) => this.cloud(r.pos, 0.2 + s, { s1: 0.6 + s * 3, life: rr(0.6, 1.1), a: 0.3, c: r.glowAmt > 0.3 ? SOOT : DUST, heat: r.glowAmt > 0.3 ? 1 : 0, burn: 3 });
+      this._rocks.onTrail = (r, s) => this.cloud(r.pos, 0.2 + s, { s1: 0.6 + s * 3, life: rr(0.5, 0.9), a: 0.2, c: r.glowAmt > 0.3 ? SOOT : DUST, heat: r.glowAmt > 0.3 ? 1 : 0, burn: 3 });
       this.root.add(this._rocks.group);
     }
     return this._rocks;
@@ -89,6 +90,7 @@ export class SynFx {
     if (!this.items.length && !this.trails.length && !this.b.mesh.visible) { this.sims.update(dt, this.cam); this._rocks?.update(dt); return; }
     this.b.begin(this.ctx.camera);
     for (const s of this.live) s.u.uT.value += dt;
+    if (this.live.size) this.maskBodies();
     const L = this.items;
     for (let i = 0; i < L.length; i++) {
       const it = L[i]; if (it.done) continue;
@@ -100,6 +102,13 @@ export class SynFx {
     if (this.trails.length) this.trails = this.trails.filter((t) => t.draw());
     this.b.end();
     this.sims.update(dt, this.cam); this._rocks?.update(dt);
+  }
+  private maskBodies() {
+    const pl = this.ctx.player, B = bodies.value; let n = 0;
+    if (pl) B[n++].set(pl.position.x, pl.position.y, pl.position.z, (pl.radius || 0.4) * 1.6);
+    const list = pl && this.ctx.entities?.hostiles?.('player', pl.position, 45);
+    if (list) for (const e of list) { if (n >= B.length) break; B[n++].set(e.position.x, e.position.y, e.position.z, Math.max(0.6, e.radius * 1.4)); }
+    if (n < B.length) B[n].w = 0;
   }
   clearing = false;
   clear() {
@@ -128,6 +137,29 @@ export class SynFx {
     if (b && b.topY > ref + 1.5 && b.baseY < ref + 3) return false;
     return Math.abs(p.y - ref) < 4;
   }
+  /** Thin the destruction module's dust, fire and debris around a blast. Call before the damage. */
+  calm(point: Vec3, radius: number, duration = 6, o: Partial<CalmInfo> = {}) {
+    if (!this.base.quiet) this.ctx.events?.emitAny?.('destruction:calm', { point, radius, duration, ...o } satisfies CalmInfo);
+  }
+  /** Ground angle the camera looks along. */
+  heading() {
+    const e = this.ctx.camera.matrixWorld.elements;
+    return Math.atan2(-e[10] + e[6] * 0.01, -e[8] + e[4] * 0.01);
+  }
+  /** How far open ground runs from `at` along angle `a`. */
+  run(at: Vec3, a: number, max: number) {
+    for (let d = 3; d <= max; d += 3) if (!this.open(this.ground(_p.set(at.x + Math.cos(a) * d, at.y, at.z + Math.sin(a) * d), _p), at.y)) return d - 3;
+    return max;
+  }
+  /** Open ground in front of the camera, `d` metres from `at`, sliding along the street when a wall is in the way. */
+  ahead(at: Vec3, d: number, spread = 0.9) {
+    const a0 = this.heading() + rr(-spread, spread);
+    for (let i = 0; i < 8; i++) {
+      const a = a0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.3, q = this.ground(_v.set(at.x + Math.cos(a) * d, at.y, at.z + Math.sin(a) * d));
+      if (this.open(q, at.y)) return q;
+    }
+    return this.ground(_v.set(at.x + Math.cos(a0) * d * 0.4, at.y, at.z + Math.sin(a0) * d * 0.4));
+  }
   /** 0 close to the camera, so heavy smoke can be kept out of the view. */
   clearView(p: Vec3, r = 6) {
     const d = Math.hypot(p.x - this.cam.x, p.z - this.cam.z);
@@ -135,8 +167,8 @@ export class SynFx {
   }
 
   // ---------- shapes ----------
-  shape(id: ShapeId, o: ShapeOpts = {}) {
-    const s = (this.pool.get(id)?.pop() ?? new Shape(id)).reset(o);
+  shape(id: ShapeId, o: ShapeOpts = {}, proj = false) {
+    const s = ((proj ? this.projPool : this.pool).get(id)?.pop() ?? new Shape(id, proj)).reset(o);
     if (this.lifted && s.mesh.renderOrder > 6) s.mesh.renderOrder += 10;
     this.live.add(s); this.root.add(s.mesh); return s;
   }
@@ -149,7 +181,7 @@ export class SynFx {
   free(s: Shape) {
     if (!this.live.delete(s)) return;
     s.mesh.removeFromParent();
-    let l = this.pool.get(s.id); if (!l) this.pool.set(s.id, (l = []));
+    const pool = s.proj ? this.projPool : this.pool; let l = pool.get(s.id); if (!l) pool.set(s.id, (l = []));
     if (l.length < 16) l.push(s); else s.mesh.material.dispose();
   }
   temp(id: ShapeId, o: ShapeOpts, life: number, fn: (s: Shape, k: number, t: number, dt: number) => void, delay = 0) {
@@ -158,17 +190,20 @@ export class SynFx {
     return Object.assign(task, { s });
   }
   /** Lay a flat shape over the terrain. */
-  decal(id: 'mark' | 'pool' | 'wave', at: Vec3, r: number, o: ShapeOpts, life: number, fn: (s: Shape, k: number, t: number) => void, delay = 0) {
-    const g = this.ground(at);
-    const d = this.ph.drape(g, r, 0.08);
-    const s = this.shape(id, { ...o, geo: d.geo, at: g, s: d.scale });
+  decal(id: 'mark' | 'pool' | 'wave' | 'rift', at: Vec3, r: number, o: ShapeOpts, life: number, fn: (s: Shape, k: number, t: number) => void, delay = 0, dir?: Vec3, aspect = 1) {
+    const g = this.ground(at), proj = shared.uDepthP.value.w > 0;
+    if (dir && !proj) return this.anim(0, () => {});
+    // With scene depth, marks are projected so they follow craters dug after they were laid.
+    const d = proj ? null : this.ph.drape(g, r, 0.08);
+    const s = d ? this.shape(id, { ...o, geo: d.geo, at: g, s: d.scale }) : this.shape(id, { ...o, at: g, s: [r, Math.min(5, 1.5 + r * 0.3), r * aspect] }, true);
     if (id === 'mark') s.x.w = sat((r - 6) / 12);
-    s.pos.y += 0.06 + rr(0, 0.04); s.mesh.rotateY(d.rot);
+    if (d) s.pos.y += 0.06 + rr(0, 0.04);
+    s.mesh.rotateY(dir ? Math.atan2(-dir.z, dir.x) : d ? d.rot : rr(0, TAU));
     fn(s, 0, 0); if (delay) s.mesh.visible = false;
     const task = this.anim(life, (k, _dt, t) => { s.mesh.visible = true; fn(s, k, t); }, () => {
-      this.free(s); this.ph.dropDrape(d.geo); const i = this.marks.indexOf(task); if (i >= 0) this.marks.splice(i, 1);
+      this.free(s); if (d) this.ph.dropDrape(d.geo); const i = this.marks.indexOf(task); if (i >= 0) this.marks.splice(i, 1);
     }, delay);
-    if (id !== 'wave') { this.marks.push(task); if (this.marks.length > 14) this.marks[0].stop(); }
+    if (id === 'mark' || id === 'pool') { this.marks.push(task); if (this.marks.length > 20) this.marks[0].stop(); }
     return task;
   }
 

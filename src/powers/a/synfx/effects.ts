@@ -2,11 +2,10 @@ import * as THREE from 'three';
 import type { Entity, HeroSocket, Vec3 } from '@/contracts';
 import { cluster, encase, frostWalls, linger as coldLinger, nova as iceNova } from '@/powers/g/vfx/effects';
 import type { K } from '../core';
-import { BOOMS as FIRE } from '../fx/flipbook';
-import { DUST, HUE, P, R, S, SIM, SOOT, synFx, type SynFx, type Task } from './core';
+import { DUST, HUE, P, R, S, SIM, SOOT, VAPOR, synFx, type SynFx, type Task } from './core';
 import { TAU, UP, V, dir3, in3, mix, out3, pick, polar, rr, sat, smooth } from './glsl';
-import { around, away, blast, boomFeel, column, comet, jets, linger, mark, pool, quake, quakeFeel, shell, strike, surge, wall, wave } from './recipes';
-import { BOOMS } from './sims';
+import { around, away, blast, boomFeel, column, comet, fire, jets, linger, mark, pool, quake, quakeFeel, rift, shell, shock, spray, strike, surge, wall, wave } from './recipes';
+import { BOOMS, FIRES } from './sims';
 import { plates, sheath, skin, type Skin } from './skin';
 
 const up = (p: Vec3, h: number) => V(p.x, p.y + h, p.z);
@@ -20,9 +19,9 @@ const sock = (k: K, s: HeroSocket, o = V()) => k.p.avatar.socketWorld(s, o);
 /** Load what a synergy will need before its first cast. */
 export function warm(k: K) {
   const fx = synFx(k.ctx);
-  if (k.id === 'syn.titanForm') void fx.rocks;
+  if (k.id === 'syn.titanForm' || k.id === 'syn.meteorDive') void fx.rocks;
   if (k.id === 'syn.blizzardFront') void fx.ice;
-  if (k.type === 'fire') fx.sims.warm('ball', 'ball2', 'flame', 'blaze', ...BOOMS);
+  if (k.type === 'fire') fx.sims.warm('ball', ...FIRES);
   else if (k.type !== 'physical' && k.type !== 'cold') fx.sims.warm(...BOOMS);
   return fx;
 }
@@ -44,99 +43,143 @@ function diveTrack(k: K, fx: SynFx, to: Vec3, onApex: (p: Vec3, d: Vec3) => void
   return keep(k, task)!;
 }
 
+const KIN = HUE.kinetic;
 export function meteorFlight(k: K, to: Vec3) {
   const fx = synFx(k.ctx), g0 = fx.ground(k.pos), air = new THREE.Color(0.8, 0.82, 0.85);
-  quake(fx, g0, 7, { dust: 0.6, debris: 0.5 });
-  const trails = [0, 1, 2, 3].map((i) => fx.trail(air, i < 2 ? 0.35 : 0.6, i < 2 ? 0.9 : 0.5, R.AIR, 0.6, 3));
+  fx.calm(to, 70, 9, { dust: 0.15, fire: 0.15, debris: 0.35, slabs: 0.2, id: 'meteor' });
+  quake(fx, g0, 7, { dust: 0.2, debris: 0.4 });
+  shock(fx, up(g0, 0.5), 12, null, { occ: 0.6, life: 0.5 });
+  const trails = [0, 1, 2, 3].map((i) => fx.trail(air, i < 2 ? 0.3 : 0.5, i < 2 ? 0.9 : 0.5, R.AIR, 0.6, 3));
+  const hot = [0, 1, 2].map(() => fx.trail(KIN, 0.5, 0.35, R.FLOW, 0.9));
+  const bow = fx.shape('sheath', { h: KIN, heat: 1.1, occ: 0.3, alb: VAPOR, x: [5, 0, 0, 0], soft: 1 }); bow.a = 0;
   let ring = 0;
   const t1 = V(), t2 = V();
   return diveTrack(k, fx, to, (p, d) => {
-    fx.ph.vaporRing(p, d, 9, { n: 30, a: 0.5, life: 0.8 }); fx.ph.pressure(p, 14, { k: 1.5, life: 0.5 });
+    shock(fx, p, 16, null, { n: d, occ: 0.7, life: 0.6 }); shock(fx, p, 10, KIN, { n: d, life: 0.4, delay: 0.05 });
+    fx.ph.pressure(p, 14, { k: 1.5, life: 0.5 }); fx.flash(p, KIN, 6, 0.25);
     fx.ctx.cam?.fovKick(10, 0.5);
+    // the landing zone is marked by converging pressure
+    fx.decal('wave', to, 22, { h: KIN, heat: 0.9, occ: 0.3 }, 0.5, (s, u) => { s.k = 0.8 * (1 - u); s.a = u; });
   }, (p, _prev, d, down, dt, t) => {
     trails[0].push(sock(k, 'handL', _p)); trails[1].push(sock(k, 'handR', _p));
     t1.crossVectors(d, UP); if (t1.lengthSq() < 1e-3) t1.set(1, 0, 0); t1.normalize(); t2.crossVectors(d, t1);
     for (let i = 0; i < 2; i++) { const a = t * 30 + i * Math.PI; trails[2 + i].push(_p.copy(p).addScaledVector(t1, Math.cos(a) * 1.6).addScaledVector(t2, Math.sin(a) * 1.6)); }
     if (down) {
-      // streaks of torn air peeling off the bow shock
-      for (let j = 0; j < 7; j++) {
-        const a = j * 0.9 + t * 3, w = 1.2 + (j % 3) * 0.7;
-        fx.b.ribbon(fx.path(12, (s, q) => { const r = 0.3 + w * Math.sqrt(s) * 1.6; q.copy(p).addScaledVector(d, 1.5 - s * 12).addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r); }), (s) => 0.15 + s * 0.5, air, (s) => Math.sin(s * Math.PI) * 0.6, R.AIR, { seed: j, tile: 0.2, speed: 4 });
+      // air compressed ahead of the fists glows with friction
+      bow.pos.copy(p).addScaledVector(d, -4); bow.face(d); bow.s(1.5, 6.5, 1.5); bow.a = 0.9;
+      fx.b.sprite(_p.copy(p).addScaledVector(d, 1.6), 1.6, KIN, 1, S.CORE, 2);
+      hot.forEach((x, i) => { const a = t * 20 + i * 2.09; x.push(_p.copy(p).addScaledVector(t1, Math.cos(a)).addScaledVector(t2, Math.sin(a))); });
+      for (let j = 0; j < 6; j++) {
+        const a = j * 1.05 + t * 3, w = 1.2 + (j % 3) * 0.6;
+        fx.b.ribbon(fx.path(12, (s, q) => { const r = 0.4 + w * Math.sqrt(s) * 1.5; q.copy(p).addScaledVector(d, 1.8 - s * 9).addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r); }), (s) => 0.15 + s * 0.3, j % 2 ? KIN : air, (s) => Math.sin(s * Math.PI) * (j % 2 ? 0.8 : 0.5), j % 2 ? R.FLOW : R.AIR, { seed: j, tile: 0.3, speed: 4 });
       }
-      if ((ring -= dt) <= 0) { ring = 0.1; fx.ph.vaporRing(p, d, 5, { n: 14, a: 0.3, life: 0.4 }); }
-      fx.ph.airStreaks(p.clone().addScaledVector(d, 6), d.clone().negate(), 14, 90, { r: 5, spread: 0.05, len: 0.1, a: 0.6 });
+      if ((ring -= dt) <= 0) { ring = 0.08; shock(fx, p, 6, null, { n: d, occ: 0.5, life: 0.35 }); }
+      fx.ph.airStreaks(p.clone().addScaledVector(d, 6), d.clone().negate(), 10, 90, { r: 5, spread: 0.05, len: 0.1, a: 0.5 });
+      fx.sparks(p, KIN, { n: 8, speed: 30, dir: d.clone().negate(), spread: 0.5, life: 0.4, size: 0.05, grav: 0 });
       // the ground below starts to tremble under the pressure front
-      const h = p.y - to.y;
-      if (h < 40) { fx.ph.grit(to, 10, 8); if (Math.random() < 0.5) fx.cloud(polar(to, rr(2, 10), rr(0, TAU), 0.5), 1.5, { s1: 4, life: 1, a: 0.3, floor: to.y }); }
+      if (p.y - to.y < 40) fx.ph.grit(to, 10, 8);
     }
-  }, () => { trails.forEach((t) => t.end()); });
+  }, () => { trails.forEach((t) => t.end()); hot.forEach((t) => t.end()); fx.free(bow); });
+}
+
+/** Crown of heaved pavement framing the hero, open toward the camera. */
+function crown(fx: SynFx, g: Vec3, r: number, n: number, size: number, hold: number, glow?: number) {
+  const a0 = away(fx, g), m = Math.max(6, fx.n(n));
+  for (let i = 0; i < m; i++) {
+    const a = a0 + ((i + rr(0.2, 0.8)) / m - 0.5) * 4.4, d = r * rr(0.85, 1.2), p = fx.ground(polar(g, d, a));
+    if (!fx.open(p, g.y)) continue;
+    // lower in the middle of the view so the street beyond stays visible
+    const mid = Math.abs(Math.sin((a - a0) * 0.5)), s = size * rr(0.7, 1.2) * (0.65 + mid), lean = rr(0.7, 1.3);
+    fx.rocks.erupt(p, { shape: 'roadslab', width: s, height: s * 1.2, dir: V(Math.cos(a) * lean, 1, Math.sin(a) * lean), hold: hold * rr(0.85, 1.1), sink: 1.5, rise: 0.18, delay: rr(0, 0.08), glow, glowAmt: 2.5 });
+  }
 }
 
 export function meteorImpact(k: K, g: Vec3) {
   const fx = synFx(k.ctx), ph = fx.ph;
-  quakeFeel(fx, g, 30, 1);
+  fx.calm(g, 70, 8, { dust: 0.15, fire: 0.15, debris: 0.35, slabs: 0.2, id: 'meteor' });
+  quakeFeel(fx, g, 30, 1, false);
   fx.base.wave(g, 0.45, 0.5, 42); fx.base.screen?.chromatic(0.3, 0.3); fx.ctx.cam?.fovKick(12, 0.6); fx.base.sfx('thunder', g, 0.8, 1.3);
-  quake(fx, g, 30, { dust: 0.5, debris: 0.8 });
-  // supersonic pressure: stacked condensation rings
-  ph.pressure(g, 36, { dome: true, k: 1.5, life: 0.6 });
-  for (let i = 0; i < 2; i++) fx.after(i * 0.08, () => ph.vaporRing(up(g, 8 + i * 10), UP, 16 - i * 4, { n: 28, a: 0.35, life: 0.8, drift: 6 }));
-  wall(fx, g, 46, 4, null, { life: 1.4, occ: 0.3, r0: 18, delay: 0.1 });
-  wave(fx, g, 48, null, { life: 1, occ: 0.5, delay: 0.12 });
-  // crown of heaved roadbed
-  const n = Math.max(8, fx.n(16));
-  for (let i = 0; i < n; i++) {
-    const a = around(fx, g, i, n, 20), d = rr(11, 17), p = fx.ground(polar(g, d, a));
-    if (!fx.open(p, g.y)) continue;
-    const s = rr(1.4, 2.8);
-    fx.rocks.erupt(p, { shape: 'roadslab', width: s, height: s * 1.3, dir: V(Math.cos(a) * rr(0.8, 1.6), 1, Math.sin(a) * rr(0.8, 1.6)), hold: rr(6, 8), sink: 1.5, delay: 0.05 + (d - 11) * 0.02 });
+  const a0 = away(fx, g), c = polar(g, 3, a0, 1.5);
+  // impact: a white-hot instant, then concentric fronts
+  fx.flash(c, KIN, 6, 0.25, 0.8); fx.light(up(g, 4), KIN.hex, 4, 40, 0.8);
+  ph.pressure(g, 36, { dome: true, k: 1.5, life: 0.6 }); ph.pressure(g, 40, { ground: true, k: 1, life: 0.7 });
+  shock(fx, up(g, 0.8), 34, KIN, { life: 0.55, heat: 1, r0: 8 });
+  shock(fx, up(g, 2), 46, null, { life: 0.9, occ: 0.55, delay: 0.08 });
+  for (let i = 0; i < 3; i++) shock(fx, up(g, 6 + i * 9), 20 - i * 4, null, { life: 0.6, occ: 0.5, delay: 0.04 + i * 0.07 });
+  wave(fx, g, 40, KIN, { life: 0.8, heat: 0.75 }); wave(fx, g, 50, null, { life: 1.1, occ: 0.5, delay: 0.12 });
+  wall(fx, g, 40, 3, null, { life: 1.1, occ: 0.35, r0: 12, delay: 0.05 });
+  mark(fx, g, 16, KIN, { life: 12, heat: 1, hold: 0.2, cool: 2.2, reveal: 0.2, occ: 0.9 });
+  ph.cracks(g, 22, 12);
+  for (let i = 0; i < 6; i++) { const a = i * 1.047, d = V(Math.cos(a), 0, Math.sin(a)); rift(fx, g.clone().addScaledVector(d, 3), d, Math.max(8, Math.min(34, fx.run(g, a, 36))), 0.7, KIN, { life: 10, reveal: 0.8, cool: 2.5 }); }
+  crown(fx, g, 12, 14, 1.7, 8);
+  crown(fx, g, 18, 10, 1.4, 7);
+  // bedrock punched up through the road along both flanks
+  for (let i = 0; i < 8; i++) {
+    const s = i % 2 ? 1 : -1, j = i >> 1, a = a0 + s * (1.1 - j * 0.25), d = Math.min(14 + j * 6, fx.run(g, a, 36) - 2), p = fx.ground(polar(g, d, a));
+    if (d > 8 && fx.open(p, g.y)) fx.rocks.erupt(p, { shape: 'crag', height: 5 + j * 2.2, width: 5 + j * 1.6, dir: V(Math.cos(a) * 0.7, 1, Math.sin(a) * 0.7), hold: 7, sink: 1.5, delay: 0.08 + j * 0.08, tint: 0.7 });
   }
-  jets(fx, g, 26, 8, { r0: 16, power: 1.1, size: 1.3 });
-  // columns of dust boiling up around the rim, leaving the middle open
-  for (let i = 0, m = fx.n(12); i < m; i++) {
-    const a = around(fx, g, i, m, 24), p = polar(g, rr(24, 34), a, 2);
-    fx.cloud(p, rr(2.5, 4), { v: V(Math.cos(a) * 6, rr(10, 26), Math.sin(a) * 6), s1: rr(5, 7), life: rr(3, 4.5), a: 0.3, drag: 1.6, rise: 1.5, floor: g.y, delay: rr(0.1, 0.6), c: DUST.clone().multiplyScalar(rr(0.7, 1)) });
+  // ejecta thrown up and away from the camera
+  spray(fx, g, 12, 30, KIN, { life: 1, w: 0.25, r0: 11, grav: 30, arc: 2.6 });
+  spray(fx, g, 8, 30, DUST.clone().multiplyScalar(0.7), { life: 1.1, w: 0.5, r0: 10, grav: 26, a: 0.45 });
+  for (let i = 0; i < 5; i++) { const a = a0 + (i - 2) * 0.7; fx.rocks.debris(polar(g, 10, a, 1), 7, 16, 0.4, { shape: i % 2 ? 'plate' : 'chunk', radius: 2, dir: V(Math.cos(a) * 0.6, 0.3, Math.sin(a) * 0.6), trail: 0.1, life: 5, up: 1.1 }); }
+  fx.sparks(up(g, 1), KIN, { n: 70, speed: 40, up: 16, life: 0.9, size: 0.06, r: 3 });
+  // a low skirt of dust and a few distant plumes
+  surge(fx, g, 36, { n: 16, r0: 14, size: 2, a: 0.3, life: 1.8, lift: 0.4 });
+  for (let i = 0; i < 3; i++) {
+    const p = fx.ahead(g, rr(35, 50), 0.8);
+    for (let j = 0; j < 3; j++) fx.cloud(up(p, 2 + j * 3), 2.5, { v: V(rr(-2, 2), 10 + j * 5, rr(-2, 2)), s1: 5 + j, life: rr(2.5, 3.5), a: 0.35, drag: 1.6, rise: 1.5, floor: g.y, delay: 0.3 + i * 0.08 + j * 0.1, sim: SIM.BILLOW });
   }
-  fx.rocks.debris(up(g, 1), 18, 26, 0.6, { shape: 'plate', radius: 8, trail: 0.25, life: 5, up: 1.2 });
-  ph.sparks(up(g, 0.5), 60, 30);
+  linger(fx, g, 14, 4, KIN, { rate: 30 });
 }
 /** Extra violence along one step of a fissure. */
 export function fissureStep(k: K, p: Vec3, i: number) {
   const fx = synFx(k.ctx);
-  if (i < 6) return;
-  if (i % 4 === 0) fx.ph.burstCloud(up(p, 1.5), rr(2, 3), { v: V(0, 6, 0), a: 0.4, life: 1.5 });
-  else if (i % 3 === 1) fx.ph.chunks(p, 4, 16, 0.4, { trails: 0.25, even: true, slabs: 0.5 });
+  if (i < 3 || fx.clearView(p, 10) < 0.5) return;
+  const d = p.clone().sub(k.pos).setY(0).normalize();
+  if (i % 2) fx.rocks.debris(p, 4, 14, 0.35, { radius: 1, up: 1.3, life: 3, shape: i % 2 ? 'plate' : 'chunk' });
+  fx.sparks(up(p, 0.3), KIN, { n: 10, speed: 14, up: 10, life: 0.6, size: 0.05 });
+  if (i % 2 === 0) {
+    const s = i % 4 ? 1 : -1, side = V(-d.z * s, 0, d.x * s);
+    fx.rocks.erupt(p.clone().addScaledVector(side, 1.6), { shape: 'roadslab', width: rr(0.9, 1.5), height: 1.4, dir: side.multiplyScalar(1.1).setY(1), hold: 6, sink: 1.2 });
+    if (i % 4 === 0) fx.cloud(up(p, 1), 1, { v: V(0, 9, 0), s1: 2.4, life: 1.2, a: 0.3, floor: p.y, sim: SIM.BILLOW });
+  }
 }
 
 // ---------------------------------------------------------------- magma
 export function burnField(k: K, at: Vec3, r: number, dur: number) {
-  const fx = synFx(k.ctx), n = Math.round(3 + r * 0.4);
+  const fx = synFx(k.ctx), n = Math.round(3 + r * 0.4), big = r > 10;
   for (let i = 0; i < n; i++) {
-    const p = fx.ground(polar(at, r * Math.sqrt(rr(0.1, 1)), rr(0, TAU)));
-    if (!fx.open(p, at.y) || fx.clearView(p, 10) < 0.5) continue;
-    const s = Math.min(1.8, (0.8 + r * 0.06) * rr(0.7, 1.3));
-    pool(fx, p, s * 1.3, HUE.fire, dur + 1.5);
-    fx.ph.flip.play(s > 1.3 ? 'blaze' : 'flame', p, s, { life: dur * rr(0.8, 1.1), i: 1.6, delay: rr(0, 0.3) });
-    fx.ph.flip.play('flame', polar(p, s * 0.6, rr(0, TAU)), s * 0.7, { life: dur * rr(0.6, 1), i: 1.5, delay: rr(0, 0.4) });
-    for (let j = 0; j < dur; j++) fx.cloud(up(p, s * 2), s * 0.6, { v: V(0, 2.5, 0), s1: s * 2, life: 3, a: 0.35, c: SOOT, rise: 2.5, drag: 1, delay: j + rr() });
+    const p = big ? fx.ahead(at, r * rr(0.45, 1.3), 1.6) : fx.ground(polar(at, r * Math.sqrt(rr(0.1, 1)), rr(0, TAU)));
+    if (!fx.open(p, at.y) || fx.clearView(p, big ? 14 : 9) < 0.6) continue;
+    const s = Math.min(1.6, (0.7 + r * 0.05) * rr(0.7, 1.2));
+    pool(fx, p, s * 1.4, HUE.fire, dur + 1.5);
+    fx.ph.flip.play('flame', p, s * 1.3, { life: dur * rr(0.8, 1.1), i: 1.5, delay: rr(0, 0.3) });
+    fx.ph.flip.play('blaze', polar(p, s * 0.5, rr(0, TAU)), s * 0.8, { life: dur * rr(0.6, 1), i: 1.4, delay: rr(0, 0.4) });
+    for (let j = 0; j < dur; j += 1.5) fx.cloud(up(p, s * 2.2), s * 0.5, { v: V(0, 2.5, 0), s1: s * 1.6, life: 2.6, a: 0.3, c: SOOT, rise: 2.5, drag: 1, delay: j + rr() });
   }
   linger(fx, at, r, dur, HUE.fire, { rate: 10 + r * 2 });
   fx.light(up(at, 2), HUE.fire.hex, 1.5, r * 2 + 6, dur);
 }
 
-/** Ring of fire racing outward from the hero. */
-function fireRing(fx: SynFx, g: Vec3, r: number, o: { n?: number; size?: number; r0?: number } = {}) {
-  const n = Math.max(6, fx.n(o.n ?? 12)), sz = o.size ?? r * 0.22, r0 = o.r0 ?? r * 0.25;
+/** Ring of fire racing outward from the hero, kept low and in front of the camera. */
+function fireRing(fx: SynFx, g: Vec3, r: number) {
+  const n = Math.max(6, fx.n(10)), a0 = away(fx, g);
   for (let i = 0; i < n; i++) {
-    const a = around(fx, g, i, n, r), p = polar(g, r0, a, sz * 0.5);
-    fx.ph.burnPuff(p, V(Math.cos(a) * r * 2.6, rr(1, 4), Math.sin(a) * r * 2.6), sz * rr(1, 1.5), { life: rr(1.4, 2.2), heat: 1.5, burn: 2.2, floor: g.y, rise: 2, drag: 2.6, a: 0.85 });
-    if (i % 2 === 0) fx.ph.flip.play(pick(FIRE), polar(g, r * rr(0.55, 0.85), a, sz * 0.7), sz * rr(0.9, 1.3), { life: rr(1.2, 1.8), grow: 1.4, delay: rr(0.05, 0.2), start: 0.05, v: V(Math.cos(a) * 4, 3, Math.sin(a) * 4), drag: 1.5 });
+    const a = a0 + ((i + 0.5) / n - 0.5) * 3.4, d = V(Math.cos(a), 0, Math.sin(a));
+    for (let j = 0; j < 3; j++) {
+      const p = fx.ground(polar(g, r * (0.4 + j * 0.25), a + rr(-0.1, 0.1)));
+      if (fx.open(p, g.y)) fx.ph.flip.play('flame', p, (1 + r * 0.1) * (1 + j * 0.25), { life: rr(0.5, 0.8), delay: j * 0.07, i: 1.7, grow: 1.3 });
+    }
+    if (i % 3 === 1) fire(fx, polar(g, r * 0.95, a, 1.2), 1 + r * 0.1, { life: 1.2, delay: 0.15, v: d.multiplyScalar(4).setY(3), drag: 1.5, smoke: 0.4 });
   }
-  wall(fx, g, r * 1.15, 1.5 + r * 0.25, HUE.fire, { life: 0.8, heat: 1.3, occ: 0.5, alb: 0x1a1512, r0 });
+  wall(fx, g, r * 1.15, 1 + r * 0.12, HUE.fire, { life: 0.7, heat: 1.2, occ: 0.4, alb: 0x1a1512, r0: r * 0.35 });
   wave(fx, g, r * 1.3, HUE.fire, { life: 0.6, heat: 1.3 });
+  shock(fx, up(g, 0.4), r * 1.3, HUE.fire, { life: 0.45 });
 }
 
 export function magmaStart(k: K, g: Vec3, dur: number) {
   const fx = synFx(k.ctx), ph = fx.ph;
+  fx.calm(g, 24, 11, { fire: 0.2, dust: 0.2, id: 'magma' });
   quakeFeel(fx, g, 10, undefined, false);
   ph.cracks(g, 9, 10); ph.pressure(g, 12, { ground: true, k: 1, life: 0.5 });
   mark(fx, g, 9, HUE.fire, { life: dur, heat: 0.95, hold: 1.5, cool: dur - 1.5, pulse: 4, reveal: 0.35 });
@@ -170,15 +213,18 @@ export function magmaStart(k: K, g: Vec3, dur: number) {
 export function magmaHit(k: K, at: Vec3, hot: boolean) {
   const fx = synFx(k.ctx), d = at.clone().sub(k.chest()).setY(0).normalize();
   fx.sparks(at, HUE.fire, { n: hot ? 40 : 14, speed: hot ? 16 : 9, dir: d, spread: 0.8, life: 0.6, size: 0.03 });
-  fx.ph.flip.play('fireball', at, hot ? 1.3 : 0.7, { life: 0.35, grow: 1.5, i: 1.6 });
+  fx.ph.flip.play('fireball', at, hot ? 0.9 : 0.6, { life: 0.3, grow: 1.4, i: 1.5 });
   if (!hot) return;
+  fx.calm(at, 20, 8, { fire: 0.2, dust: 0.2, id: 'magma' });
   boomFeel(fx, at, 4);
   if (k.s.skin) k.s.skin.pulse = 1;
   // the blast is thrown forward, away from the hero
   const far = at.clone().addScaledVector(d, 4);
   fx.flash(at, HUE.fire, 3, 0.18);
-  for (let i = 0; i < 3; i++) fx.ph.flip.play(pick(FIRE), far.clone().addScaledVector(d, i * 1.8).add(V(rr(-1, 1), 0.5 + i * 0.6, rr(-1, 1))), 1.8 + i * 0.7, { life: 1.2 + i * 0.2, grow: 1.4, delay: i * 0.05, start: 0.06, v: d.clone().multiplyScalar(6).setY(2), drag: 2 });
-  for (let i = 0, n = fx.n(10); i < n; i++) fx.ph.burnPuff(at, dir3().multiplyScalar(0.5).add(d).normalize().multiplyScalar(rr(10, 22)), rr(1.2, 2.2), { life: rr(0.8, 1.4), heat: 1.5, burn: 2, drag: 3, rise: 2 });
+  for (let i = 0; i < 3; i++) fire(fx, far.clone().addScaledVector(d, 1 + i * 2).add(V(rr(-1, 1), 0.3 + i * 0.7, rr(-1, 1))), 1.3 + i * 0.5, { life: 1 + i * 0.2, delay: i * 0.05, v: d.clone().multiplyScalar(6).setY(2), drag: 2, smoke: 0.45, cap: 0.22 });
+  const g1 = fx.ground(at);
+  spray(fx, g1, 10, 16, HUE.fire, { life: 0.7, w: 0.2, arc: 1.6, el: [0.1, 0.8], r0: 1 });
+  for (let i = 0; i < 4; i++) fx.ph.flip.play('flame', fx.ground(at.clone().addScaledVector(d, 2 + i * 1.8)), 1.3 + i * 0.35, { life: 0.7, delay: i * 0.05, i: 1.6 });
   fx.rocks.debris(at, 8, 12, 0.16, { glow: 0xff4a08, glowAmt: 6, dir: d, trail: 0.4, life: 2.5 });
   fx.ph.pressure(at, 6, { k: 1.2, life: 0.35 });
   const g = fx.ground(far);
@@ -187,65 +233,103 @@ export function magmaHit(k: K, at: Vec3, hot: boolean) {
 }
 export function magmaSlam(k: K, at: Vec3, r: number) {
   const fx = synFx(k.ctx), g = fx.ground(at);
+  fx.calm(g, r + 12, 6, { fire: 0.25, id: 'magma' });
   fireRing(fx, g, Math.max(6, r * 0.8)); mark(fx, g, Math.max(6, r * 0.8), HUE.fire, { life: 6, cool: 4 });
   fx.rocks.debris(up(g, 0.5), 12, 14, 0.2, { glow: 0xff4a08, glowAmt: 6, radius: 2, trail: 0.4 });
 }
 
 // ---------------------------------------------------------------- titan
-const EARTH = new THREE.Color(0.32, 0.26, 0.2);
+const EARTH = new THREE.Color(0.32, 0.26, 0.2), ORE = HUE.earth;
+const ore = { glow: ORE.hex, glowAmt: 0.7 };
 function crags(fx: SynFx, g: Vec3, r: number, n: number, h: number, hold: number) {
-  const m = Math.max(4, fx.n(n));
+  const m = Math.max(5, fx.n(n)), a0 = away(fx, g);
   for (let i = 0; i < m; i++) {
-    const a = around(fx, g, i, m, r), d = r * rr(0.6, 1), p = fx.ground(polar(g, d, a));
-    if (!fx.open(p, g.y)) continue;
-    const hh = h * rr(0.6, 1.3), delay = (d / r) * 0.25;
-    fx.rocks.erupt(p, { shape: 'spike', height: hh, width: hh * rr(0.8, 1.1), dir: V(Math.cos(a) * 0.6, 1, Math.sin(a) * 0.6), hold: hold * rr(0.8, 1.2), sink: 1, delay });
-    fx.rocks.erupt(polar(p, hh * 0.3, a + 1.5), { shape: 'spike', height: hh * 0.5, dir: V(Math.cos(a + 1) * 0.8, 1, Math.sin(a + 1) * 0.8), hold: hold * 0.8, delay: delay + 0.06 });
-    fx.after(delay, () => { if (i % 3 === 0) fx.ph.burstCloud(up(p, 1), hh * 0.3, { c: EARTH, a: 0.35, v: V(0, 3, 0) }); fx.rocks.debris(p, 6, 10, 0.25, { radius: 1 }); });
+    // two ranks flanking the titan, growing with distance, with the line of sight left open
+    const s0 = i % 2 ? 1 : -1, u = (i >> 1) / Math.max(1, (m >> 1) - 1), off = s0 * mix(0.95, 0.28, u) + rr(-0.08, 0.08), a = a0 + off;
+    const want = r * mix(0.75, 1.8, u), d = Math.min(want, fx.run(g, a, want + 3) - 2);
+    const p = fx.ground(polar(g, d, a));
+    if (d < 6 || !fx.open(p, g.y)) continue;
+    const hh = h * rr(0.85, 1.15) * mix(0.9, 1.6, u), delay = 0.05 + u * 0.3;
+    fx.rocks.erupt(p, { shape: 'crag', height: hh, width: hh * rr(1, 1.3), dir: V(Math.cos(a) * 0.45, 1, Math.sin(a) * 0.45), hold: hold * rr(0.85, 1.15), sink: 1, delay, tint: 0.6 });
+    for (const s of [-1, 1]) fx.rocks.erupt(polar(p, hh * 0.22, a + s * 1.5), { shape: 'crag', height: hh * rr(0.4, 0.6), width: hh * 0.6, dir: V(Math.cos(a + s) * 0.7, 1, Math.sin(a + s) * 0.7), hold: hold * 0.85, delay: delay + 0.06, tint: 0.6 });
+    fx.after(delay, () => {
+      if (i % 2) fx.cloud(up(p, 1), hh * 0.15, { c: EARTH, a: 0.3, v: V(0, 4, 0), s1: hh * 0.4, life: 1.4, floor: g.y, sim: SIM.BILLOW });
+      fx.rocks.debris(p, 6, 12, 0.3, { radius: 1.5 });
+      fx.sparks(up(p, 0.5), ORE, { n: 10, speed: 14, up: 8, life: 0.6, size: 0.05 });
+    });
   }
 }
 
 export function titanStart(k: K, g: Vec3, dur: number) {
   const fx = synFx(k.ctx);
+  fx.calm(g, 45, dur + 2, { dust: 0.15, fire: 0.1, debris: 0.3, slabs: 0.1, id: 'titan' });
   quakeFeel(fx, g, 18, undefined, false);
-  quake(fx, g, 16, { dust: 0.25, debris: 0.6, c: EARTH });
-  crags(fx, g, 18, 12, 9, 2.4);
-  own(k, skin(fx, body(k), 'stone', dur, 0.8));
+  quake(fx, g, 16, { dust: 0.1, debris: 0.3, c: EARTH });
+  mark(fx, g, 18, ORE, { life: dur, heat: 0.95, hold: 1, cool: dur * 0.8, pulse: 3, reveal: 0.5 });
+  for (let i = 0; i < 7; i++) { const a = away(fx, g) + (i - 3) * 0.6; rift(fx, polar(g, 2, a), V(Math.cos(a), 0, Math.sin(a)), rr(14, 24), 0.5, ORE, { life: dur, cool: 6, reveal: 0.35 }); }
+  shock(fx, up(g, 0.6), 24, ORE, { life: 0.6 }); wave(fx, g, 24, ORE, { life: 0.7 });
+  fx.light(up(g, 5), ORE.hex, 3, 30, 1);
+  crags(fx, g, 16, 10, 13, 3.2);
+  const sk = skin(fx, body(k), 'stone', dur, 0.8); own(k, sk); k.s.skin = sk;
   own(k, plates(fx, body(k), 'stone', dur));
-  // bedrock torn loose and drawn up into the body
+  // bedrock torn loose and drawn up into the body on streams of grit
   const c = V();
-  for (let i = 0, n = fx.n(26); i < n; i++) {
-    const a = rr(0, TAU), from = polar(g, rr(5, 11), a, 0), s = rr(0.25, 0.7), T = rr(0.4, 0.8), dl = rr(0, 0.25), hgt = rr(1, 5);
-    fx.rocks.add(i % 3 ? 'chunk' : 'boulder', from, 0.001, (r, dt) => {
+  for (let i = 0, n = fx.n(30); i < n; i++) {
+    const a = rr(0, TAU), from = polar(g, rr(6, 13), a, 0), s = rr(0.25, 0.7), T = rr(0.4, 0.8), dl = rr(0, 0.3), hgt = rr(1, 5);
+    const rk = fx.rocks.add(i % 3 ? 'chunk' : 'boulder', from, 0.001, (r, dt) => {
       const u = (r.t - dl) / T; if (u < 0) return; if (u >= 1) return false;
       const e = in3(u) * 0.7 + u * 0.3; c.copy(k.pos).y += hgt;
       polar(c, mix(Math.hypot(from.x - c.x, from.z - c.z), 0.5, e), a + e * 2, mix(from.y - c.y, 0, out3(u)), r.pos);
       r.scale.setScalar(s * Math.min(1, u * 5, (1 - u) * 4) + 0.001); r.quat.x += dt; r.quat.normalize();
     }, true);
+    rk.glow.copy(ORE.mid); rk.glowAmt = 0.8; rk.tint = 0.6;
   }
-  // grit sifting off the armour
-  keep(k, fx.anim(dur, (_u, dt) => {
+  fx.anim(1.1, (u, _dt, t) => {
+    for (let j = 0; j < 5; j++) fx.b.ribbon(fx.path(28, (s, p) => { const q = sat(u * 1.5 - s * 0.5); polar(g, mix(11, 1.5, q), j * 1.26 + q * 5 + t * 2, 0.3 + q * 6, p); }), (s) => (j % 2 ? 0.35 : 0.7) * (1 - s * 0.6), j % 2 ? ORE : EARTH, (s) => (1 - s) * (1 - u * u) * (j % 2 ? 1 : 0.6), j % 2 ? R.FLOW : R.AIR, { seed: j, tile: 0.5 });
+  });
+  // shards orbit the titan while it lasts, and grit sifts off the armour
+  const orbit = Array.from({ length: Math.max(5, fx.n(9)) }, (_, i) => ({ r: fx.rocks.add(i % 3 ? 'chunk' : 'boulder', g, 0.001, undefined, true), a: i * 2.4, d: rr(2.6, 3.8), y: rr(1, 5), s: rr(0.2, 0.5) }));
+  orbit.forEach((o) => { o.r.glow.copy(ORE.mid); o.r.glowAmt = 0.8; o.r.tint = 0.6; });
+  const L = fx.light(up(g, 4), ORE.hex, 1.2, 14, Infinity);
+  for (let i = 0; i < 4; i++) { const p = fx.ahead(g, rr(12, 24), 1); column(fx, p, 1.3, rr(14, 22), ORE, { life: 1, delay: 0.1 + i * 0.08, scroll: 3, heat: 1, occ: 0.2, alb: EARTH }); }
+  keep(k, fx.anim(dur, (_u, dt, t) => {
+    const e = out3((t - 0.5) / 0.6) * sat((dur - t) * 2);
+    for (const o of orbit) { o.a += dt * 0.9; polar(k.pos, o.d, o.a, o.y + Math.sin(t * 1.5 + o.a * 3) * 0.4, o.r.pos); o.r.scale.setScalar(o.s * e + 0.001); o.r.quat.y += dt * 0.5; o.r.quat.normalize(); }
     if (Math.random() < dt * 8) { const p = sock(k, pick(['chest', 'handL', 'handR', 'back'] as const)); fx.ph.grit(p, 5, 2); }
-  }));
+    if (Math.random() < dt * 14) fx.spark(polar(k.pos, 1.4, rr(0, TAU), rr(0.5, 5), _p), _v.set(rr(-0.5, 0.5), rr(1, 3), rr(-0.5, 0.5)), ORE.mid, 4, 0.06, 1.2, { kind: P.EMBER });
+    if (L) L.position.copy(k.pos).y += 3;
+  }, () => { orbit.forEach((o) => o.r.kill()); L?.release(); }));
 }
 export function titanStep(k: K, p: Vec3) {
   const fx = synFx(k.ctx);
+  fx.calm(p, 45, 6, { dust: 0.15, fire: 0.1, debris: 0.3, slabs: 0.1, id: 'titan' });
   fx.ph.cracks(p, 6, 6); fx.base.shake(0.25);
-  wave(fx, p, 9, null, { occ: 0.5, life: 0.5 }); surge(fx, p, 8, { n: 10, a: 0.35, life: 1.6, c: EARTH });
+  wave(fx, p, 9, ORE, { occ: 0.4, life: 0.5, heat: 0.7 }); surge(fx, p, 8, { n: 8, a: 0.25, life: 1.3, c: EARTH, size: 1 });
   fx.rocks.debris(p, 10, 7, 0.2, { radius: 3 }); fx.ph.pressure(p, 9, { ground: true, k: 0.7, life: 0.4 });
 }
 export function titanEnd(k: K) {
   const fx = synFx(k.ctx), c = up(k.pos, 2.5);
-  fx.rocks.debris(c, 50, 10, 0.4, { radius: 1.5, life: 4, trail: 0.2 });
-  surge(fx, fx.ground(k.pos), 8, { n: 14, c: EARTH, a: 0.45 });
+  fx.rocks.debris(c, 50, 10, 0.4, { radius: 1.5, life: 4, trail: 0.1, ...ore });
+  fx.embers(c, ORE, { n: 60, speed: 8, r: 2, size: 0.08 });
+  surge(fx, fx.ground(k.pos), 8, { n: 12, c: EARTH, a: 0.35 });
 }
 export function titanSpike(k: K, p: Vec3, d: Vec3, i: number) {
-  const fx = synFx(k.ctx), side = V(-d.z, 0, d.x), h = 5 + i * 1 + rr(0, 1.5);
-  const lean = V(d.x * 0.45, 1, d.z * 0.45);
-  fx.rocks.erupt(p, { shape: 'spike', height: h, width: h * rr(0.8, 1), dir: lean, hold: 2.4, rise: 0.18, onEnd: i % 4 === 1 ? (q) => { fx.rocks.debris(q, 14, 8, 0.5, { radius: 1.5 }); fx.ph.dustBurst(q, 3, 5, { c: EARTH, a: 0.5 }); } : undefined });
-  for (const s of [-1, 1]) fx.rocks.erupt(p.clone().addScaledVector(side, s * rr(3, 5)), { shape: 'spike', height: h * rr(0.5, 0.75), width: h * 0.6, dir: V(d.x * 0.4 + side.x * s * 0.8, 1, d.z * 0.4 + side.z * s * 0.8), hold: 2.2, delay: 0.05 });
-  fx.rocks.debris(p, 10, 13, 0.3, { radius: 1.5, trail: 0.2 });
-  if (i > 2) fx.ph.burstCloud(up(p, 1.5), 1.5 + h * 0.15, { c: EARTH, a: 0.35, v: V(d.x * 4, 4, d.z * 4) });
+  const fx = synFx(k.ctx), side = V(-d.z, 0, d.x), h = 5 + i * 1.1 + rr(0, 1.5);
+  if (i === 1) {
+    fx.calm(p, 50, 6, { dust: 0.15, fire: 0.1, debris: 0.3, slabs: 0.1, id: 'titan' });
+    if (k.s.skin) k.s.skin.pulse = 1.2;
+    rift(fx, p.clone().addScaledVector(d, -2), d, 28, 0.9, ORE, { life: 6, reveal: 0.7, cool: 3, hold: 0.8, heat: 1.2 });
+    shock(fx, up(p, 0.5), 10, ORE, { life: 0.4 });
+  }
+  const lean = V(d.x * 0.45, 1, d.z * 0.45), s0 = i % 4 === 1 ? 1 : -1;
+  // the tallest crags stand off the centre line so the row reads from behind
+  fx.rocks.erupt(p.clone().addScaledVector(side, s0 * 2.5), { shape: 'crag', height: h * 1.3, width: h * 1.1, dir: lean.clone().addScaledVector(side, s0 * 0.35), hold: 2.4, rise: 0.18, tint: 0.6, ...ore, onEnd: i % 4 === 1 ? (q) => { fx.rocks.debris(q, 14, 8, 0.5, { radius: 1.5 }); fx.ph.dustBurst(q, 3, 3, { c: EARTH, a: 0.35 }); } : undefined });
+  for (const s of [-1, 1]) fx.rocks.erupt(p.clone().addScaledVector(side, s * rr(4, 6.5)), { shape: 'crag', height: h * rr(0.7, 1), width: h * 0.8, dir: V(d.x * 0.4 + side.x * s * 0.7, 1, d.z * 0.4 + side.z * s * 0.7), hold: 2.2, delay: 0.05, tint: 0.6 });
+  fx.rocks.debris(p, 10, 15, 0.35, { radius: 2, trail: 0.1, up: 1.3 });
+  fx.sparks(up(p, 0.5), ORE, { n: 24, speed: 18, up: 12, life: 0.7, size: 0.06, r: 2 });
+  column(fx, p, 1.8, h * 1.8, ORE, { life: 0.6, scroll: 4, heat: 1.1, occ: 0.2 });
+  wave(fx, p, 7, ORE, { life: 0.4, occ: 0.2, heat: 0.8 });
+  if (i > 4) for (const s of [-1, 1]) fx.cloud(up(p, 1).addScaledVector(side, s * 4), 1.5, { c: EARTH, a: 0.25, v: V(side.x * s * 8, 4, side.z * s * 8), s1: 3.5, life: 1.5, floor: p.y, sim: SIM.BILLOW });
 }
 
 // ---------------------------------------------------------------- storm
@@ -291,6 +375,7 @@ export function stormStart(k: K, dur: number) {
 export function stormBolt(k: K, g: Vec3) {
   const fx = synFx(k.ctx), st = k.s.storm as { c: Vec3; flash(): void } | null;
   const top = st ? V(mix(g.x, st.c.x, 0.4) + rr(-6, 6), Math.max(st.c.y, g.y + 22), mix(g.z, st.c.z, 0.4) + rr(-6, 6)) : undefined;
+  fx.calm(g, 30, 5, { id: 'storm', fire: 0.15 });
   st?.flash(); strike(fx, g, 1.2, HUE.volt, top);
 }
 export function stormArc(k: K, e: Entity) {
@@ -379,6 +464,7 @@ function gammaRing(fx: SynFx, g: Vec3, r: number, power = 1) {
 }
 export function gammaStart(k: K, g: Vec3, dur: number) {
   const fx = synFx(k.ctx), h = HUE.gamma;
+  fx.calm(g, 40, dur + 2, { dust: 0.15, fire: 0.1, debris: 0.3, slabs: 0.1, id: 'gamma' });
   quakeFeel(fx, g, 18, undefined, false);
   quake(fx, g, 14, { dust: 0.15, debris: 0.5 });
   gammaRing(fx, g, 18);
@@ -414,6 +500,7 @@ export function gammaEnd(k: K) {
 }
 export function gammaPulse(k: K, at: Vec3) {
   const fx = synFx(k.ctx), h = HUE.gamma, d = at.clone().sub(k.pos).setY(0).normalize();
+  fx.calm(at, 40, 6, { dust: 0.15, fire: 0.1, debris: 0.3, slabs: 0.1, id: 'gamma' });
   boomFeel(fx, at, 6);
   if (k.s.skin) k.s.skin.pulse = 1.2;
   const g = fx.ground(at.clone().addScaledVector(d, 3));
@@ -453,6 +540,7 @@ export function starHalo(k: K) {
 export function starShot(k: K, from: Vec3, to: Vec3, i: number) {
   const fx = synFx(k.ctx), c = comet(fx, from, 0.7, STAR, { tail: 0.4, smoke: i % 3 === 0, light: i % 4 === 0, strands: 0 });
   own(k, c);
+  if (i % 4 === 0) fx.calm(to, 45, 6, { id: 'starfall', fire: 0.15 });
   fx.flash(from, STAR, 2.2, 0.15);
   const g = fx.ground(to), T = Math.max(0.2, from.distanceTo(to) / 90);
   fx.decal('wave', g, 5, { h: STAR, heat: 1, occ: 0 }, T, (s, u) => { s.k = 1 - u * 0.8; s.a = u; });
@@ -470,66 +558,106 @@ export function starShot(k: K, from: Vec3, to: Vec3, i: number) {
 
 // ---------------------------------------------------------------- supernova
 const SUN = HUE.solar;
+/** Looping prominence between two points on the ground. */
+function prominence(fx: SynFx, a: Vec3, b: Vec3, hgt: number, w: number, life: number, delay = 0, h = HUE.fire) {
+  const seed = rr(0, 9);
+  fx.anim(life, (u) => {
+    const grow = out3(u * 2.5), H = hgt * (0.6 + u * 0.6);
+    const at = (q: number, p: Vec3) => { const s = q * grow; p.lerpVectors(a, b, s); p.y += Math.sin(s * Math.PI) ** 0.8 * H; return p; };
+    for (let j = 0; j < 2; j++) fx.b.ribbon(fx.path(28, (q, p) => { at(q, p); p.y += (j - 0.5) * w * 1.5 * Math.sin(q * Math.PI); }), (q) => w * (2 - j * 0.8) * (1.1 - Math.sin(q * Math.PI) * 0.4) * (1 - u * 0.4), j ? SUN : h, (1 - u * u) * 0.75, R.FLOW, { seed: seed + j, tile: 0.12 / w, speed: 0.8 });
+  }, undefined, delay);
+}
 export function novaFlight(k: K, to: Vec3) {
-  const fx = synFx(k.ctx), g0 = fx.ground(k.pos), ph = fx.ph;
+  const fx = synFx(k.ctx), g0 = fx.ground(k.pos);
+  fx.calm(to, 90, 14, { dust: 0.15, fire: 0.12, debris: 0.3, slabs: 0.1, id: 'nova' });
   fireRing(fx, g0, 12); mark(fx, g0, 10, HUE.fire, { life: 6 });
-  const sh = sheath(fx, body(k), SUN, 3, { i: 1.4, flow: 3, push: 0.05 });
-  const tr = [0, 1, 2].map((i) => fx.trail(i % 2 ? SUN : HUE.fire, 1.2, 0.4, R.FLOW, 0.8));
+  const sh = sheath(fx, body(k), SUN, 3, { i: 1.2, flow: 3, push: 0.05 });
+  const tr = [0, 1, 2].map((i) => fx.trail(i % 2 ? SUN : HUE.fire, 0.7, 0.35, R.FLOW, 0.8));
   const L = fx.light(k.chest(), SUN.hex, 3.5, 40, Infinity);
-  const t1 = V(), t2 = V(); let size = 1.5;
-  return diveTrack(k, fx, to, (p) => {
-    fx.flash(p, SUN, 30, 0.5, 1.3); shell(fx, p, 45, HUE.fire, { life: 0.8, flat: 0.3 });
+  const bow = fx.shape('sheath', { h: HUE.fire, heat: 1.2, occ: 0.4, alb: SOOT, x: [5, 0, 0, 0], soft: 1 }); bow.a = 0;
+  const t1 = V(), t2 = V(); let size = 1.2;
+  return diveTrack(k, fx, to, (p, d) => {
+    fx.flash(p, SUN, 14, 0.4, 1); shock(fx, p, 40, SUN, { life: 0.8 }); shock(fx, p, 26, HUE.fire, { n: d, life: 0.6, delay: 0.08 });
     fx.sparks(p, SUN, { n: 120, speed: 50, life: 1, size: 0.12, grav: 5 });
-    fx.base.screen?.flash(0xffc890, 0.15, 0.3);
+    fx.base.screen?.flash(0xffc890, 0.12, 0.3);
     // the target glows under the coming star
-    mark(fx, to, 24, HUE.fire, { life: 1.2, heat: 1.1, hold: 1, cool: 0.2, reveal: 0.6, pulse: -8 });
+    mark(fx, to, 26, HUE.fire, { life: 1.2, heat: 1.1, hold: 1, cool: 0.2, reveal: 0.6, pulse: 8 });
+    fx.decal('wave', to, 40, { h: SUN, heat: 1.1, occ: 0.2 }, 0.7, (s, u) => { s.k = 0.8 * (1 - u); s.a = u; });
   }, (p, prev, d, down, dt, t) => {
-    size = mix(size, down ? 2.8 : 1.6, 1 - Math.exp(-dt * 6));
-    fx.b.sprite(p, size * 1.3, SUN, 1, S.CORE, 1); fx.b.sprite(p, size * 3.5, SUN, 0.25, S.GLOW);
+    size = mix(size, down ? 2.2 : 1.3, 1 - Math.exp(-dt * 6));
+    const nose = _p.copy(p).addScaledVector(d, 1.8);
+    fx.b.sprite(nose, size, SUN, 1, S.CORE, 1); fx.b.sprite(nose, size * 3, SUN, 0.25, S.GLOW);
+    bow.pos.copy(p).addScaledVector(d, -size * 2.2); bow.face(d); bow.s(size * 0.9, size * 3.4, size * 0.9); bow.a = down ? 1 : 0.6;
     t1.crossVectors(d, UP); if (t1.lengthSq() < 1e-3) t1.set(1, 0, 0); t1.normalize(); t2.crossVectors(d, t1);
     // tongues of plasma streaming back off the bow shock
     for (let j = 0; j < 6; j++) {
-      const a = j * 1.05 + t * 4, w = size * (0.5 + (j % 3) * 0.25);
-      fx.b.ribbon(fx.path(14, (s, q) => { const r = w * (0.2 + Math.sqrt(s)); q.copy(p).addScaledVector(d, size * (0.8 - s * 7)).addScaledVector(t1, Math.cos(a + s) * r).addScaledVector(t2, Math.sin(a + s) * r); }), (s) => size * 0.35 * Math.sin(Math.min(1, s * 1.2 + 0.1) * Math.PI), j % 3 ? HUE.fire : SUN, (s) => (1 - s) * 0.8, R.FLOW, { seed: j, tile: 0.4, speed: 4 });
+      const a = j * 1.05 + t * 4, w = size * (0.6 + (j % 3) * 0.3);
+      fx.b.ribbon(fx.path(14, (s, q) => { const r = w * (0.3 + Math.sqrt(s)); q.copy(p).addScaledVector(d, 2 - s * size * 4.5).addScaledVector(t1, Math.cos(a + s) * r).addScaledVector(t2, Math.sin(a + s) * r); }), (s) => size * 0.25 * Math.sin(Math.min(1, s * 1.2 + 0.1) * Math.PI), j % 3 ? HUE.fire : SUN, (s) => (1 - s) * 0.8, R.FLOW, { seed: j, tile: 0.4, speed: 4 });
     }
     tr.forEach((x, i) => { const a = t * 12 + i * 2.09; x.push(_p.copy(p).addScaledVector(t1, Math.cos(a) * size * 0.8).addScaledVector(t2, Math.sin(a) * size * 0.8)); });
-    const len = prev.distanceTo(p), n = Math.min(6, Math.ceil(len / 3));
-    for (let i = 0; i < n; i++) {
-      _p.lerpVectors(prev, p, i / n).addScaledVector(dir3(), size * 0.6);
-      ph.flip.play(i % 2 ? 'fireball' : 'fireball2', _p, size * rr(0.6, 1), { life: rr(0.3, 0.5), grow: 0.5, i: 1.5 });
-      if (i % 3 === 0 && !down) ph.burnPuff(_p, dir3().multiplyScalar(4), size * rr(1, 1.5), { life: rr(1.2, 2), heat: 1.4, burn: 4, rise: 1, a: 0.4 });
-    }
+    if (!down) for (let i = 0, n = Math.min(3, Math.ceil(prev.distanceTo(p) / 4)); i < n; i++) fx.sims.play('ball', _p.lerpVectors(prev, p, i / n), size * 0.8, HUE.fire, { life: 0.4, grow: 0.5, heat: 1, a: 0.7 });
     fx.sparks(p, HUE.fire, { n: 12, speed: 15, dir: d.clone().negate(), spread: 0.7, life: 0.8, size: 0.08, grav: 4 });
     L?.position.copy(p);
-  }, () => { sh.stop(); tr.forEach((x) => x.end()); L?.release(); });
+  }, () => { sh.stop(); tr.forEach((x) => x.end()); L?.release(); fx.free(bow); });
 }
 
 export function novaImpact(k: K, g: Vec3) {
   const fx = synFx(k.ctx), ph = fx.ph, F = HUE.fire;
-  quakeFeel(fx, g, 45, 1);
+  fx.calm(g, 90, 16, { dust: 0.15, fire: 0.12, debris: 0.3, slabs: 0.1, id: 'nova' });
+  quakeFeel(fx, g, 45, 1, false);
   fx.light(up(g, 15), F.hex, 4, 45, 3);
   ph.cracks(g, 24, 20);
-  ph.pressure(g, 60, { dome: true, k: 1.5, life: 0.9 }); ph.pressure(g, 70, { ground: true, k: 1.2, life: 1.2 });
-  // detonation front
-  fx.flash(up(g, 6), SUN, 40, 0.5, 1.2);
-  wave(fx, g, 60, F, { life: 1.2, heat: 1.4 }); wave(fx, g, 45, SUN, { life: 1, heat: 1.3, delay: 0.25 });
-  wall(fx, g, 60, 9, F, { life: 1.8, heat: 1.2, occ: 0.4, alb: 0x15110f, r0: 22 });
-  mark(fx, g, 30, F, { life: 16, heat: 1, hold: 3, cool: 10, reveal: 0.6, pulse: 3 });
-  // a crown of fireballs around the hero, so the blast reads from inside it
-  const n = Math.max(7, fx.n(10)), a0 = away(fx, g);
-  for (let i = 0; i < n; i++) {
-    const a = around(fx, g, i, n, 40), d = rr(32, 46), s = rr(6, 9), p = polar(g, d, a, s * 0.6);
-    ph.flip.play(FIRE[i % FIRE.length], p, s, { life: rr(2.4, 3.4), grow: 1.5, i: 0.85, delay: (d - 24) * 0.02 + rr(0, 0.3), start: rr(0.02, 0.12), w: rr(0.9, 1.3), v: V(Math.cos(a) * 8, rr(6, 12), Math.sin(a) * 8), drag: 0.8 });
+  ph.pressure(g, 60, { dome: true, k: 0.7, life: 0.5 });
+  // Find the longest open run in view, so the heart of the blast stands down the street.
+  const h0 = fx.heading(); let a0 = h0, best = -1;
+  for (let i = -4; i <= 4; i++) { const a = h0 + i * 0.15, run = fx.run(g, a, 90) - Math.abs(i) * 4; if (run > best) { best = run; a0 = a; } }
+  const fwd = V(Math.cos(a0), 0, Math.sin(a0)), side = V(-fwd.z, 0, fwd.x), D = Math.max(28, Math.min(48, fx.run(g, a0, 60) - 8));
+  const c = fx.ground(polar(g, D, a0)), S0 = D * 0.2;
+  // detonation fronts
+  fx.flash(polar(g, 16, a0, 5), SUN, 8, 0.25, 0.7);
+  shock(fx, up(g, 1), 60, F, { life: 0.7, heat: 0.8, r0: 16, occ: 0.15 });
+  wave(fx, g, 60, F, { life: 1, heat: 0.8 });
+  wall(fx, g, 60, 3, F, { life: 1.2, heat: 1.1, occ: 0.3, alb: 0x15110f, r0: 18 });
+  mark(fx, g, 30, F, { life: 16, heat: 1.05, hold: 2, cool: 10, reveal: 0.6, pulse: 3 });
+  for (let i = 0; i < 6; i++) { const a = a0 + (i - 2.5) * 0.6; rift(fx, polar(g, 5, a), V(Math.cos(a), 0, Math.sin(a)), rr(25, 40), 0.7, F, { life: 14, reveal: 0.5, hold: 1.5, cool: 8, heat: 1.1 }); }
+  crown(fx, g, 13, 12, 1.5, 12);
+  // the star itself swells ahead, then tears apart into fire
+  const core = up(c, S0 * 1.15);
+  fx.temp('star', { h: F, at: core, heat: 1.15, occ: 0.7, x: [0.36, 0.64, 0, 0] }, 3, (s, u, t) => {
+    s.s(S0 * 2.8 * (0.15 + out3(t / 0.5) * 0.85 + u * 0.2)); s.pos.y = core.y + u * S0 * 0.6; s.k = smooth(0.5, 1, u); s.a = 1 - smooth(0.8, 1, u);
+  });
+  shock(fx, core, S0 * 4, SUN, { life: 1, n: V(fwd.x * 0.35, 1, fwd.z * 0.35), delay: 0.1 });
+  shock(fx, core, S0 * 3, F, { life: 1.1, n: V(side.x * 0.5 + fwd.x * 0.3, 1, side.z * 0.5 + fwd.z * 0.3), delay: 0.25 });
+  fx.light(core, SUN.hex, 4, 45, 2.5);
+  // fire boiling off the limb of the star
+  for (let i = 0; i < 10; i++) {
+    const an = (i / 10) * TAU + rr(-0.2, 0.2), o = side.clone().multiplyScalar(Math.cos(an)).setY(Math.sin(an));
+    fire(fx, core.clone().addScaledVector(o, S0 * 1.05).addScaledVector(fwd, 2), S0 * rr(0.6, 0.85), { id: FIRES[i % FIRES.length], life: rr(1.6, 2.2), delay: 0.1 + (i % 5) * 0.12, grow: 1.4, end: 0.7, heat: 1.25, cool: 0.6, smoke: 0.35, v: o.multiplyScalar(S0 * 0.5), drag: 1, cap: 0.3 });
   }
-  // the fireball climbs ahead of the player on a stem of burning gas
-  let c = fx.ground(polar(g, 50, a0));
-  for (const d of [65, 50, 40, 30, 0]) { c = fx.ground(polar(g, d, a0)); if (fx.open(c, g.y)) break; }
-  column(fx, c, 8, 120, SUN, { life: 1.4, scroll: 3, taper: 0.7, heat: 1.3 });
-  column(fx, c, 13, 90, F, { life: 1.8, scroll: 2, taper: 1, twist: 1.5, delay: 0.1 });
-  ph.cataclysm(c, 20);
+  for (const s of [-1, 1]) prominence(fx, up(c, S0 * 1.6).addScaledVector(side, s * S0 * 0.6), c.clone().addScaledVector(side, s * S0 * 2), S0 * 1.1, S0 * 0.16, 1.8, 0.3);
+  // fire front racing away down the street in separate tongues
+  for (let i = 0; i < 12; i++) {
+    const d = 22 + i * 3, p = fx.ground(polar(g, d, a0).addScaledVector(side, (i % 2 ? 1 : -1) * rr(5, 10)));
+    if (!fx.open(p, g.y)) continue;
+    if (i % 3 === 2) fire(fx, up(p, 2.5), 3 + i * 0.3, { life: 1.8, delay: i * 0.05, smoke: 0.5, cap: 0.2, v: V(0, 4, 0), drag: 1 });
+    else for (let j = 0; j < 3; j++) ph.flip.play('flame', polar(p, 1.5, j * 2.1), rr(2.5, 4) + i * 0.2, { life: rr(1.2, 2), delay: i * 0.05 + j * 0.05, i: 1.6, grow: 1.2 });
+  }
+  for (let i = 0; i < 8; i++) {
+    const p = fx.ahead(g, rr(32, 55), 0.8); if (p.distanceTo(g) < 25) continue;
+    fire(fx, up(p, 3), rr(3.5, 5), { life: rr(1.8, 2.6), delay: rr(0.1, 0.5), v: V(0, rr(4, 8), 0), drag: 1, smoke: 0.5, cap: 0.22 });
+  }
+  // the fireball climbs on a stem and cools into soot
+  column(fx, c, S0 * 0.3, 80, SUN, { life: 1, scroll: 3, taper: 0.7, heat: 1.1 });
+  column(fx, c, S0 * 0.5, 40, F, { life: 2.5, scroll: 1.2, taper: 1, twist: 1.5, delay: 1.4, occ: 0.6, alb: SOOT });
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * TAU, o = i ? S0 * 0.8 : 0;
+    fire(fx, polar(core, o, a, S0 * 0.5 + (i ? rr(-0.2, 0.4) * S0 : S0 * 0.3)), S0 * (i ? 0.8 : 1.2), { id: FIRES[i % FIRES.length], life: rr(3.2, 4.2), delay: 1.3 + i * 0.1, grow: 1.5, end: 0.8, heat: 1.2, cool: 0.45, smoke: 0.7, v: V(Math.cos(a) * 3, S0 * 0.9, Math.sin(a) * 3), drag: 0.7, cap: 0.45 });
+  }
+  for (let i = 0, n = fx.n(12); i < n; i++) ph.burnPuff(polar(c, S0 * 0.2, rr(0, TAU), 2), V(rr(-2, 2), S0 * rr(2, 3), rr(-2, 2)), S0 * rr(0.4, 0.6), { life: 3.5, heat: 0.9, burn: 4, delay: 1.5 + i * 0.12, floor: c.y, rise: S0 * 0.5, drag: 1, a: 0.6 });
   // molten ejecta
-  ph.chunks(up(g, 2), 24, 30, 0.7, { r: 10, trails: 0.5, burn: true, even: true, up: 10 });
-  fx.rocks.debris(up(g, 2), 24, 30, 0.6, { glow: 0xff4a08, glowAmt: 6, radius: 10, trail: 0.3, life: 5, up: 1.3 });
-  fx.sparks(up(g, 4), F, { n: 300, speed: 60, up: 25, life: 1.8, size: 0.1, drag: 1, r: 6 });
-  fx.embers(up(g, 8), F, { n: 200, speed: 25, r: 20, life: 4, size: 0.15 });
+  spray(fx, g, 12, 36, F, { life: 1.4, w: 0.3, r0: 14, grav: 28, el: [0.6, 1.2], arc: 2.6 });
+  fx.after(1.3, () => spray(fx, c, 16, 36, F, { life: 1.6, w: 0.6, r0: 4, grav: 25, arc: TAU }));
+  for (let i = 0; i < 4; i++) { const a = a0 + (i - 1.5) * 0.8; fx.rocks.debris(polar(g, 10, a, 1), 6, 22, 0.5, { glow: 0xff4a08, glowAmt: 6, radius: 3, dir: V(Math.cos(a) * 0.5, 0.4, Math.sin(a) * 0.5), trail: 0.3, life: 5, up: 1.3 }); }
+  fx.sparks(polar(g, 10, a0, 3), F, { n: 120, speed: 55, up: 25, life: 1.6, size: 0.09, drag: 1, r: 6 });
+  fx.embers(polar(g, 22, a0, 6), F, { n: 120, speed: 16, r: 14, life: 4, size: 0.13 });
 }
