@@ -12,7 +12,7 @@ export const STYLES: Record<FxKind, Style> = {
   shard: { col: [0.55, 0.75, 1.0], glow: 1.6, size: 0.25, smoke: [0.6, 0.7, 0.8] },
   rock: { col: [0.3, 0.28, 0.26], glow: 0, size: 0.9, smoke: [0.42, 0.39, 0.35] },
   ember: { col: [1.0, 0.4, 0.08], glow: 4, size: 0.45, smoke: [0.12, 0.1, 0.09], add: true },
-  web: { col: [0.85, 0.85, 0.8], glow: 0.2, size: 0.3, smoke: [0.7, 0.7, 0.68] },
+  web: { col: [0.7, 0.7, 0.66], glow: 0.1, size: 0.22, smoke: [0.45, 0.45, 0.43] },
   dust: { col: [0.45, 0.41, 0.36], glow: 0, size: 0.5, smoke: [0.45, 0.41, 0.36] },
   blood: { col: [0.25, 0.02, 0.02], glow: 0, size: 0.1, smoke: [0.2, 0.03, 0.03] },
 };
@@ -34,7 +34,7 @@ void main() {
   mv.xy += q; gl_Position = projectionMatrix * mv;
 }`;
 const PFRAG = /* glsl */ `
-uniform sampler2D uMap; uniform float uMode; uniform float uLight; uniform float uGrid; uniform float uGain;
+uniform sampler2D uMap; uniform float uMode; uniform vec3 uLight; uniform float uGrid; uniform float uGain;
 varying vec2 vUv; varying vec4 vCol; varying float vFrame;
 vec4 cell(float f) { f = mod(f, uGrid * uGrid); vec2 uv = vUv * 0.5 + 0.5; vec2 c = vec2(mod(f, uGrid), uGrid - 1.0 - floor(f / uGrid)); return texture2D(uMap, (c + clamp(uv, 0.01, 0.99)) / uGrid); }
 void main() {
@@ -45,7 +45,7 @@ void main() {
     float f = floor(vFrame); vec4 t = mix(cell(f), cell(f + 1.0), uGrid > 2.5 ? fract(vFrame) : 0.0);
     if (uMode < 1.5) gl_FragColor = vec4(t.rgb * vCol.rgb * uLight * uGain, t.a * vCol.a);
     else if (uMode < 2.5) gl_FragColor = vec4(t.rgb * vCol.rgb * vCol.a * uGain, 1.0);
-    else { float hot = smoothstep(0.15, 0.6, t.r - t.b); gl_FragColor = vec4(t.rgb * vCol.rgb * mix(uLight, uGain, hot), t.a * vCol.a); }
+    else { float hot = smoothstep(0.15, 0.6, t.r - t.b); gl_FragColor = vec4(t.rgb * vCol.rgb * mix(uLight, vec3(uGain), hot), t.a * vCol.a); }
   }
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -59,7 +59,7 @@ class Particles {
   private pos: Float32Array; private col: Float32Array; private misc: Float32Array; private vel: Float32Array;
   private d: Float32Array; // life, max, size0, size1, drag, grav, alpha, spin, frame0
   private g: THREE.InstancedBufferGeometry; private attrs: THREE.InstancedBufferAttribute[]; private frames: number;
-  constructor(private sh: Sheet, light: { value: number }) {
+  constructor(private sh: Sheet, light: { value: THREE.Color }) {
     const max = (this.max = sh.max); const grid = sh.grid ?? 1; this.frames = grid * grid;
     this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 4); this.misc = new Float32Array(max * 4); this.vel = new Float32Array(max * 3); this.d = new Float32Array(max * 9);
     const g = (this.g = new THREE.InstancedBufferGeometry());
@@ -122,7 +122,7 @@ void main() {
   float rim = smoothstep(0.72, 0.93, uShape < 0.5 ? r : abs(vUv.x)) * edge;
   float fill = 1.0 - smoothstep(uT - 0.08, uT, r);
   float grain = 0.55 + 0.9 * n.g;
-  float a = (0.12 + rim * 0.45 + fill * 0.28) * edge * grain * uA;
+  float a = (0.06 + rim * 0.4 + fill * 0.16) * edge * grain * uA;
   vec3 c = mix(vec3(0.05, 0.02, 0.01), uCol, clamp(rim + fill * 0.7, 0.0, 1.0));
   gl_FragColor = vec4(c, clamp(a, 0.0, 0.8));
   #include <tonemapping_fragment>
@@ -152,7 +152,12 @@ export class MonsterFx {
   smoke: Particles; glow: Particles; drops: Particles;
   private dust: Particles; private ring: Particles; private boom: Particles; private fire: Particles; private ball: Particles;
   private all: Particles[];
-  light = { value: 1 };
+  light = { value: new THREE.Color(1, 1, 1) }; zoneLight = { value: 1 };
+  setLighting(sun?: THREE.Color, amb?: THREE.Color, night = 0) {
+    if (sun && amb && sun.r + amb.r > 0) this.light.value.setRGB(sun.r * 0.16 + amb.r * 0.8, sun.g * 0.16 + amb.g * 0.8, sun.b * 0.16 + amb.b * 0.8);
+    else this.light.value.setScalar(1 - night * 0.75);
+    this.zoneLight.value = 1 - night * 0.75;
+  }
   density: number;
   private plane = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   private pool: Decal[] = [];
@@ -164,7 +169,7 @@ export class MonsterFx {
   constructor(low: boolean) {
     this.density = low ? 0.4 : 1; const q = low ? 0.4 : 1;
     const P = (sh: Sheet) => { const p = new Particles({ ...sh, max: Math.ceil(sh.max * q) }, this.light); this.root.add(p.mesh); return p; };
-    this.smoke = P({ tex: 'puffs', grid: 2, mode: 1, gain: 2.2, max: 1200 });
+    this.smoke = P({ tex: 'puffs', grid: 2, mode: 1, gain: 1.6, max: 1200 });
     this.glow = P({ mode: 0, max: 800 });
     this.drops = P({ tex: 'puffs', grid: 2, mode: 1, gain: 2.2, max: 500 });
     this.dust = P({ tex: 'dust', grid: 8, mode: 1, play: 1, pivot: 0.83, gain: 1.1, max: 24 });
@@ -200,7 +205,7 @@ export class MonsterFx {
     const s = st.size * scale;
     if (kind === 'ember') this.ball.emit(p.x, p.y, p.z, rnd(0.5), rnd(0.5) + 0.5, rnd(0.5), 0.35, s * 1.6, s * 0.5, 1, 0.7, 0.5, 0.8);
     else if (st.glow > 0.5) this.glow.emit(p.x, p.y, p.z, rnd(0.5), rnd(0.5), rnd(0.5), 0.3, s * 1.6, s * 0.4, st.col[0] * st.glow, st.col[1] * st.glow, st.col[2] * st.glow, 0.7);
-    if (kind !== 'quill' && kind !== 'shard') this.smoke.emit(p.x, p.y, p.z, rnd(0.6), rnd(0.6) + 0.4, rnd(0.6), 0.8, s * 1.2, s * 3.2, st.smoke[0], st.smoke[1], st.smoke[2], 0.5, 1.5, -0.5);
+    if (kind !== 'quill' && kind !== 'shard') this.smoke.emit(p.x, p.y, p.z, rnd(0.6), rnd(0.6) + 0.4, rnd(0.6), 0.8, s * 1.2, s * 3.2, st.smoke[0], st.smoke[1], st.smoke[2], 0.3, 1.5, -0.5);
   }
   /** Lingering ground mark. */
   mark(kind: 'crack' | 'scorch', p: THREE.Vector3, r: number) {
@@ -225,7 +230,7 @@ export class MonsterFx {
     const N = this.count(n);
     for (let i = 0; i < N; i++) {
       const a = Math.random() * 6.283, sp = r * (0.8 + Math.random() * 1.6);
-      if (kind !== 'ember') this.smoke.emit(p.x + Math.cos(a) * r * 0.2, p.y + 0.4, p.z + Math.sin(a) * r * 0.2, Math.cos(a) * sp, Math.random() * r * 0.6 + 0.5, Math.sin(a) * sp, 1.0 + Math.random() * 1.2, r * 0.35, r * 0.9, st.smoke[0], st.smoke[1], st.smoke[2], 0.6, 2.5, -0.4);
+      if (kind !== 'ember') this.smoke.emit(p.x + Math.cos(a) * r * 0.2, p.y + 0.4, p.z + Math.sin(a) * r * 0.2, Math.cos(a) * sp, Math.random() * r * 0.6 + 0.5, Math.sin(a) * sp, 1.0 + Math.random() * 1.2, r * 0.35, r * 0.9, st.smoke[0], st.smoke[1], st.smoke[2], 0.4, 2.5, -0.4);
       if (st.glow > 0.5) this.glow.emit(p.x, p.y + 0.3, p.z, Math.cos(a) * sp * 1.5, 3 + Math.random() * 8, Math.sin(a) * sp * 1.5, 0.5 + Math.random() * 0.6, 0.06, 0.03, st.col[0] * 4, st.col[1] * 4, st.col[2] * 4, 1, 1, 12, 0.04);
       else this.drops.emit(p.x, p.y + 0.3, p.z, Math.cos(a) * sp * 1.4, 3 + Math.random() * 6, Math.sin(a) * sp * 1.4, 0.6 + Math.random() * 0.4, 0.15, 0.1, st.col[0], st.col[1], st.col[2], 1, 0.5, 16, 0.03);
     }
@@ -277,7 +282,7 @@ export class MonsterFx {
     this.root.add(d.mesh); return d;
   }
   /** Circular warning, or a lane of `len` x `r` along yaw when len > 0. */
-  telegraph(p: THREE.Vector3, r: number, len = 0, yaw = 0, col = 0xff4a1c): Decal {
+  telegraph(p: THREE.Vector3, r: number, len = 0, yaw = 0, col = 0xd02810): Decal {
     const d = this.decal(TFRAG, { uNoise: sharedUniforms.uNoise, uTime: sharedUniforms.uTime, uT: { value: 0 }, uA: { value: 1 }, uCol: { value: new THREE.Color(col) }, uShape: { value: len > 0 ? 1 : 0 }, uSeed: { value: Math.random() } });
     d.mesh.position.set(p.x, p.y + 0.08, p.z); d.mesh.rotation.y = yaw;
     if (len > 0) { d.mesh.scale.set(r, 1, len / 2); d.mesh.position.x -= Math.sin(yaw) * len / 2; d.mesh.position.z -= Math.cos(yaw) * len / 2; } else d.mesh.scale.set(r, 1, r);
@@ -285,7 +290,7 @@ export class MonsterFx {
   }
   zone(kind: FxKind, p: THREE.Vector3, r: number): Decal {
     const st = STYLES[kind]; const c = st.add ? st.col : st.smoke;
-    const d = this.decal(ZFRAG, { uNoise: sharedUniforms.uNoise, uTime: sharedUniforms.uTime, uLight: this.light, uA: { value: 0 }, uCol: { value: new THREE.Color(c[0] * 0.7, c[1] * 0.7, c[2] * 0.7) }, uGlow: { value: st.glow }, uSeed: { value: Math.random() } });
+    const d = this.decal(ZFRAG, { uNoise: sharedUniforms.uNoise, uTime: sharedUniforms.uTime, uLight: this.zoneLight, uA: { value: 0 }, uCol: { value: new THREE.Color(c[0] * 0.7, c[1] * 0.7, c[2] * 0.7) }, uGlow: { value: st.glow }, uSeed: { value: Math.random() } });
     d.mesh.position.set(p.x, p.y + 0.06, p.z); d.mesh.scale.set(r * 1.15, 1, r * 1.15); d.mesh.rotation.y = Math.random() * 6; return d;
   }
   tether(kind: FxKind, a: THREE.Vector3, b: THREE.Vector3, life = 0.5, w = 0.08) {

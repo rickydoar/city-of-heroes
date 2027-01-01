@@ -37,7 +37,7 @@ export async function makeEnv(opts: { low?: boolean; extent?: number; ao?: boole
   scene.environment = new THREE.PMREMGenerator(renderer).fromEquirectangular(hdr).texture;
   scene.environmentRotation.y = rot; scene.backgroundRotation.y = rot;
   scene.environmentIntensity = 1.0;
-  const R = opts.radius ?? 60;
+  const R = opts.radius ?? 60; const backdrop: THREE.Object3D[] = [];
   if (opts.ground === 'asphalt') {
     scene.background = hdr;
     const tl = new THREE.TextureLoader();
@@ -55,7 +55,7 @@ export async function makeEnv(opts: { low?: boolean; extent?: number; ao?: boole
     scene.fog = new THREE.Fog(0x9aa0a6, R * 0.5, R * 1.6);
   } else {
     const sky = new GroundedSkybox(hdr, 1.7, R); sky.position.y = 1.7 - 0.01; sky.rotation.y = rot; scene.add(sky);
-    const g = new THREE.Mesh(new THREE.CircleGeometry(R * 0.8, 48), new THREE.ShadowMaterial({ opacity: 0.6 })); g.rotation.x = -Math.PI / 2; g.receiveShadow = true; scene.add(g);
+    const g = new THREE.Mesh(new THREE.CircleGeometry(R * 0.8, 48), new THREE.ShadowMaterial({ opacity: 0.6 })); g.rotation.x = -Math.PI / 2; g.receiveShadow = true; scene.add(g); backdrop.push(sky, g);
   }
   const sun = new THREE.DirectionalLight(0xfff1e0, 2.6);
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
@@ -82,5 +82,5 @@ export async function makeEnv(opts: { low?: boolean; extent?: number; ao?: boole
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); composer?.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
   const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!; const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(0,0,0,0.75)'); r.addColorStop(0.5, 'rgba(0,0,0,0.35)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
   const contact = (x: number, z: number, sx: number, sz: number, o = 0.8) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: o, fog: false })); m.rotation.x = -Math.PI / 2; m.scale.set(sx, sz, 1); m.position.set(x, 0.01, z); m.renderOrder = 1; scene.add(m); return m; };
-  return { renderer, scene, camera, sun, sunDir, follow, composer, contact, render: () => (composer ? composer.render() : renderer.render(scene, camera)) };
+  return { backdrop, renderer, scene, camera, sun, sunDir, follow, composer, contact, render: () => (composer ? composer.render() : renderer.render(scene, camera)) };
 }

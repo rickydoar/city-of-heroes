@@ -16,5 +16,5 @@ export const LOOKS: Record<string, SkinLook> = {
   weaver: { detail: 'skin', detailAmt: 0.3, detailScale: 8, wet: 0.6, wetPatch: 0.6, sssAmt: 0.5, gain: 1.2, extAmt: 0.4, grime: 0.2 },
   brute: { detail: 'skin', detailAmt: 0.4, detailScale: 6, wet: 0.5, wetPatch: 0.85, sssAmt: 0.8, sat: 0.8, gain: 0.85, bruise: 0xa07090, bruiseAmt: 0.6, extAmt: 0.6 },
   pteranodon: { detail: 'skin', detailAmt: 0.3, detailScale: 8, wet: 0.2, sssAmt: 0.9, sat: 0.7, gain: 0.85, extAmt: 0, grime: 0 },
-  tyrant: { detail: 'scale', detailAmt: 0.5, detailScale: 10, wet: 0.3, wetPatch: 0.9, sssAmt: 0.4, sat: 0.8, gain: 0.8, bruise: 0xa08080, bruiseAmt: 0.6, extAmt: 0.5 },
+  rex: { detail: 'scale', detailAmt: 0.5, detailScale: 10, wet: 0.3, wetPatch: 0.9, sssAmt: 0.4, sat: 0.8, gain: 0.8, bruise: 0xa08080, bruiseAmt: 0.6, extAmt: 0.5 },
 };

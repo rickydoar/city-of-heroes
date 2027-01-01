@@ -208,7 +208,7 @@ export const ROSTER: Def[] = [
     variants: [{ name: 'Glacial Colossus', from: 52, look: { tint: 0xb0d0ff, gain: 1.3, glow: 0x60c0ff, wet: 0.6 }, resist: { cold: 0.3, fire: 1.6, force: 1.4, energy: 0.6 }, extra: breath('shard', 18, 5, 'cold', { status: ['chill', 3, 0.5] }) }],
   },
   {
-    kind: 'tyrant', name: 'Apex Tyrant', family: 'reptile', tier: 6, min: 48, max: 60, voice: 'large',
+    kind: 'rex', name: 'Apex Rex', family: 'reptile', tier: 6, min: 48, max: 60, voice: 'large',
     desc: 'The top predator of the outbreak. Its roar staggers heroes, its charge levels storefronts, and it leaps to snatch fliers from the sky.',
     scale: 3.4, radius: 2.4, height: 5.4, mass: 12000, hp: 340, speed: 11, cost: 8, pack: [1, 1],
     resist: { physical: 0.75, fire: 0.75, kinetic: 0.8, cold: 1.4, electric: 1.3, shadow: 1.3 }, tags: ['ground', 'melee', 'huge', 'apex', 'reptile'], counters: ['flight', 'strength', 'fire', 'speed'],

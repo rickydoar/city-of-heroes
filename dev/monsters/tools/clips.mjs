@@ -14,7 +14,7 @@ const JOBS = {
   weaver: { f: 'spiderthing', keep: ['idle', 'walk', 'leap', 'hit', 'death'], tex: 1024, simp: 0.5 },
   werewolf: { f: 'werewolf', keep: ['attack', 'gallop', 'idle', 'leap', 'walk', 'eat'], tex: 1536, simp: 0.6 },
   brute: { f: 'two-headed-brute', keep: ['idle', 'walk', 'hit', 'death', 'attack'], tex: 1536, simp: 0.5 },
-  tyrant: { f: 't-rex', keep: ['Idle', 'Walk', 'Run', 'Attack'], tex: 1536 },
+  rex: { f: 't-rex', keep: ['Idle', 'Walk', 'Run', 'Attack'], tex: 1536 },
   pteranodon: { f: 'pteranodon', keep: ['Flapping_Flight', 'Soaring_Glide', 'Aerial_Bite_Attack'], tex: 1024 },
   croc: { f: 'nile-crocodile', keep: ['Idle_Bask_Gape', 'Walk_HighWalk', 'Bite_Lunge', 'Death_Roll'], tex: 1024 },
   beetle: { f: 'figeater-beetle', keep: ['Idle_Sensing', 'Walk_Tripod', 'Run_Tripod', 'Fly', 'Feed_Galea'], tex: 512 },
