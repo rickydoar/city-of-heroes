@@ -36,10 +36,10 @@ const ICONS: Record<string, string> = {
 export const icon = (k: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[k] ?? ICONS.boom}"/></svg>`;
 
 // ---------- shared per-player blackboard (cross-power hooks for synergies) ----------
-export interface Board { speed?: any; earth?: any; mods: Record<string, any>; hooks: Map<string, Set<(...a: any[]) => void>> }
+export interface Board { speed?: any; earth?: any; cds: Map<string, number>; wrecks: { p: V3; t: number; r: number; power: number }[]; mods: Record<string, any>; hooks: Map<string, Set<(...a: any[]) => void>> }
 const boards = new WeakMap<GameContext, Board>();
 export function board(ctx: GameContext): Board {
-  let b = boards.get(ctx); if (!b) boards.set(ctx, (b = { hooks: new Map(), mods: {} })); return b;
+  let b = boards.get(ctx); if (!b) boards.set(ctx, (b = { hooks: new Map(), mods: {}, cds: new Map(), wrecks: [] })); return b;
 }
 
 export interface HitOpts { type?: DamageType; kb?: number | V3; up?: number; tags?: string[]; status?: [StatusId, number, number?] | [StatusId, number, number?][]; from?: V3; id?: string }
@@ -54,7 +54,6 @@ export class K {
   /** mastery 0..1 */ m: number;
   s: Record<string, any> = {};
   ability = '';
-  private cds = new Map<string, number>();
   private before: { moves: BaseMove[] | null; fn: (e: BaseMoveEvent) => void }[] = [];
   private after_: { moves: BaseMove[] | null; fn: (e: BaseMoveEvent) => void }[] = [];
   private statFns: NonNullable<BaseKitModifier['stats']>[] = [];
@@ -62,13 +61,13 @@ export class K {
   private hurtFns: ((info: DamageInfo) => DamageInfo | null | void)[] = [];
   private dealFns: ((t: Entity, info: DamageInfo) => DamageInfo | null | void)[] = [];
   private moveCancel: (() => void) | null = null;
-  disposed = false;
+  disposed = false; private uid: string;
   private temp = new Set<() => void>();
   /** Cleanup for short-lived state; call the returned function when done. */
   guard(fn: () => void) { let live = true; const f = () => { if (live) { live = false; this.temp.delete(f); fn(); } }; this.temp.add(f); return f; }
 
   constructor(public rt: PowerRuntime, public type: DamageType, public pid: PowerId) {
-    this.ctx = rt.ctx; this.p = rt.player ?? rt.ctx.player; this.fx = getFx(this.ctx); this.b = board(this.ctx);
+    this.ctx = rt.ctx; this.p = rt.player ?? rt.ctx.player; this.fx = getFx(this.ctx); this.b = board(this.ctx); this.uid = `${this.pid}.${++uidSeq}`;
     this.m = clamp(rt.mastery ?? 0);
     rt.state.k = this;
     rt.run(() => { this.fx.sync(); });
@@ -79,7 +78,7 @@ export class K {
     const match = (mv: BaseMove[] | null, m: BaseMove) => (mv ? mv.includes(m) : isMelee(m));
     if (this.before.length || this.after_.length || this.statFns.length || this.animFns.length)
       this.rt.onDispose(this.ctx.kit.addModifier({
-        id: `d.${this.rt.powerId}.${this.pid}.${Math.random().toString(36).slice(2, 7)}`, priority: 10,
+        id: `d.${this.uid}`, priority: 10,
         stats: (s) => { for (const f of this.statFns) f(s); },
         before: (e) => { for (const h of this.before) if (!e.cancelled && match(h.moves, e.move)) { h.fn(e); this.trace(h.fn); } },
         after: (e) => { if (e.cancelled && isMelee(e.move)) return; for (const h of this.after_) if (match(h.moves, e.move)) { h.fn(e); this.trace(h.fn); } },
@@ -88,7 +87,10 @@ export class K {
     if (this.hurtFns.length || this.dealFns.length)
       this.rt.onDispose(this.ctx.combat.addModifier((t, info) => {
         let cur = info;
-        if (t === this.p) { for (const f of this.hurtFns) { this.trace(f); const r = f(cur); if (r === null) return null; if (r) cur = r; } }
+        if (t === this.p) {
+          // Modifiers run before the engine's own invulnerability checks.
+          if (this.p.invulnerable || this.p.statuses.has('invulnerable') || (((this.p as Player & { iframes?: number }).iframes ?? 0) > 0 && !cur.tags?.includes('dot'))) return cur;
+          for (const f of this.hurtFns) { this.trace(f); const r = f(cur); if (r === null) return null; if (r) cur = r; } }
         else if (cur.source === this.p) { for (const f of this.dealFns) { this.trace(f); const r = f(t, cur); if (r === null) return null; if (r) cur = r; } }
         return cur;
       }));
@@ -156,6 +158,8 @@ export class K {
     const st: StatusEffect = { id, duration, magnitude: mag, source: this.p, powerId: this.pid };
     const c = this.ctx.combat as GameContext['combat'] & { applyStatus?: (t: Entity, s: StatusEffect) => void };
     if (c.applyStatus) c.applyStatus(e, st); else e.addStatus(st);
+    // `shock` has no built-in effect in the engine.
+    if (id === 'shock') { this.status(e, 'slow', duration, 0.5); this.status(e, 'stun', Math.min(0.4, duration)); }
   }
   private statuses(e: Entity, s?: HitOpts['status']) {
     if (!s) return;
@@ -173,7 +177,8 @@ export class K {
   }
   aoe(at: V3, r: number, base: number, o: AoeOpts = {}) {
     const a: AreaDamage = { ...this.info(base, { ...o, tags: ['aoe', ...(o.tags ?? [])] }), center: at.clone(), radius: r, knockback: typeof o.kb === 'number' ? o.kb : 0, lift: o.up ?? 0, falloff: o.falloff ?? 0.3 };
-    if (o.destr !== undefined) a.destruction = o.destr;
+    if (o.destr !== undefined) a.destruction = o.destr > 0 && this.wreckOk(at, r, o.destr) ? o.destr : 0;
+    else if (o.tags?.includes('dot') || base < 8) a.destruction = 0;
     const hit = this.ctx.combat.damageArea(a) ?? [];
     if (o.status) for (const e of hit) this.statuses(e, o.status);
     return hit;
@@ -196,11 +201,18 @@ export class K {
     }
     return out;
   }
-  wreck(at: V3, r: number, power: number, dir?: V3, type = this.type) { this.ctx.destruction.impact({ point: at.clone(), radius: r, power: clamp(power, 0, 100), type, dir: dir?.clone(), byPlayer: true }); }
+  /** Merge overlapping destruction calls; each one spawns its own debris in the world. */
+  private wreckOk(at: V3, r: number, power: number) {
+    const w = this.b.wrecks; while (w.length && (this.now - w[0].t > 0.4 || w[0].t > this.now)) w.shift();
+    if (w.some((o) => o.power >= power * 0.7 && o.p.distanceTo(at) < Math.max(o.r, r) * 0.8)) return false;
+    if (w.length > 10 && power < 60) return false;
+    w.push({ p: at.clone(), t: this.now, r, power }); return true;
+  }
+  wreck(at: V3, r: number, power: number, dir?: V3, type = this.type) { if (!this.wreckOk(at, r, power)) return; this.ctx.destruction.impact({ point: at.clone(), radius: r, power: clamp(power, 0, 100), type, dir: dir?.clone(), byPlayer: true }); }
   rubble(at: V3, kind: SurfaceKind = 'concrete', amount = 10, speed = 8, dir?: V3) { this.ctx.destruction.debris?.(at.clone(), kind, amount, speed, dir); }
   push(e: Entity, v: V3) { if (e.alive && !e.tags.has('boss')) e.applyImpulse(v); }
   heal(frac: number) { this.p.heal(this.p.maxHealth * frac); }
-  shield(frac: number, dur = 8) { const cur = this.p.statuses.get('shield')?.magnitude ?? 0; this.p.addStatus({ id: 'shield', duration: dur, magnitude: Math.min(this.p.maxHealth * 0.6, cur + this.p.maxHealth * frac), source: this.p, powerId: this.pid }); }
+  shield(frac: number, dur = 8) { const cur = this.p.statuses.get('shield'); const total = Math.max(cur?.magnitude ?? 0, Math.min(this.p.maxHealth * 0.6, (cur?.magnitude ?? 0) + this.p.maxHealth * frac)); if (cur) { cur.magnitude = total; cur.duration = Math.max(cur.duration, dur); } else this.p.addStatus({ id: 'shield', duration: dur, magnitude: total, source: this.p, powerId: this.pid }); }
   buff(id: StatusId, dur: number, mag = 1) { this.p.addStatus({ id, duration: dur, magnitude: mag, source: this.p, powerId: this.pid } as StatusEffect); }
   energy(n: number) { this.p.energy = Math.min(this.p.maxEnergy, this.p.energy + n); }
   /** Fling a world prop. */
@@ -208,11 +220,16 @@ export class K {
   /** Tear a physics boulder/slab out of the ground. */
   spawnRock(at: V3, size: number, shape: RockShape = 'boulder') {
     const mesh = rockMesh(shape, size); const g = new THREE.Group(); g.add(mesh); g.position.copy(at);
-    return this.ctx.props.spawn(shape === 'boulder' ? 'boulder' : shape === 'chunk' || shape === 'block' ? 'rubble' : 'slab', at.clone(), size, g);
+    return this.ctx.props.spawn(shape === 'boulder' ? 'boulder' : shape === 'chunk' || shape === 'block' ? 'rubble' : 'slab', at.clone(), size * 2, g);
   }
 
   // ----- timing -----
-  cd(key: string, sec: number) { const t = this.cds.get(key) ?? -1e9; if (this.now - t < sec) return false; this.cds.set(key, this.now); return true; }
+  /** Internal cooldown. Long ones survive the reinstall that follows a talent purchase. */
+  cd(key: string, sec: number) {
+    const m = sec >= 5 ? this.b.cds : this.cds; const k = sec >= 5 ? `${this.pid}:${key}` : key; const t = m.get(k) ?? -1e9;
+    if (this.now >= t && this.now - t < sec) return false; m.set(k, this.now); return true;
+  }
+  private cds = new Map<string, number>();
   after(sec: number, fn: () => void) { const ab = this.ability; return this.rt.after(sec, () => { this.ability = ab; fn(); }); }
   run(fn: (dt: number, t: number) => boolean | void) { const f = this.own(fn); const ab = this.ability; return this.rt.run((dt, t) => { this.ability = ab; this.trace(f); return f(dt, t); }); }
   during(dur: number, fn: (dt: number, f: number, t: number) => void | false, done?: () => void) {
@@ -248,7 +265,7 @@ export class K {
     let t = 0, over = false; const ab = this.ability;
     const stop = (fire: boolean) => { if (over) return; over = true; off(); if (this.moveCancel === cancel) this.moveCancel = null; if (fire && !this.disposed) { this.ability = ab; done?.(); } };
     const cancel = () => stop(true);
-    const off = this.p.addOverride({ id: `d.drive.${this.pid}`, priority, update: (dt) => { if (over) return false; t += dt; this.ability = ab; if (fn(dt, t) === false) stop(true); return true; } });
+    const off = this.p.addOverride({ id: `d.drive.${this.uid}`, priority, update: (dt) => { if (over) return false; t += dt; this.ability = ab; if (fn(dt, t) === false) stop(true); return true; } });
     this.moveCancel = cancel;
     return cancel;
   }
@@ -305,7 +322,7 @@ export class K {
     return p;
   }
 }
-const tmpD = v3(), tmpC = v3();
+const tmpD = v3(), tmpC = v3(); let uidSeq = 0;
 export const kOf = (rt: PowerRuntime) => rt.state.k as K;
 
 // ---------- authoring ----------

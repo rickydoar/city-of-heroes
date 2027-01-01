@@ -17,7 +17,7 @@ export function throwRock(k: K, from: V3, to: V3, size: number, dmg: number, o: 
   const vel = d.multiplyScalar(1 / t); vel.y += 0.5 * g * t;
   const done = k.guard(() => r.kill());
   k.shoot(from, vel, { life: t + 1, grav: g, radius: size + 0.4, home: o.home, turn: 6,
-    tick: (p, _v, dt) => { r.pos.copy(p); r.quat.x += dt * 5; r.quat.normalize(); k.fx.dust(p, dt * 25, 0.5, size * 0.6, { life: [0.4, 0.8], alpha: 0.3 }); if (H) k.fx.flames(p, H, dt * 30, 1, size); },
+    tick: (p, _v, dt) => { r.pos.copy(p); r.quat.x += dt * 5; r.quat.normalize(); k.fx.dust(p, dt * 25, 0.5, size * 0.6, { life: [0.4, 0.8], alpha: 0.3 }); if (H) { k.fx.flames(p, H, dt * 30, 1, size, { life: [0.2, 0.4], hdr: 1.8 }); k.fx.smoke(p, dt * 12, 0.5, size, { life: [0.8, 1.5], alpha: 0.4 }); } },
     hit: (e) => k.hit(e, dmg, { kb: 8 + size * 6, up: 3, tags: ['projectile'], from }),
     end: (p) => { done(); k.fx.shatter(p, Math.max(0.4, size), H?.mid); if (o.splash) k.aoe(p, o.splash, dmg * 0.6, { kb: 10, up: 6, destr: 10 + size * 15 }); else k.wreck(p, 1.5 + size, 5 + size * 10); k.fx.sound('impact.heavy', p, 0.5, 1.1); o.onHit?.(p); } });
 }
@@ -48,14 +48,14 @@ export function runFissure(k: K, from: V3, dir: V3, len: number, scale = 1, dmg 
       if (k.use('splinters')) for (let i = 0; i < 8; i++) { const t = k.foes(p, 35)[i]; const a = (i / 8) * TAU; throwRock(k, v3(p.x, p.y + 4, p.z), t ? k.chest(t) : around(p, 18, a), 0.6, 14, { arc: 20, speed: 25, splash: 4 }); }
       k.emit('earth.fissureEnd', p, r);
     } });
-  k.fx.sound('explosion.large', from, 0.8, 0.6);
+  k.fx.sound('earth.quake', from, 0.9);
 }
 
 function addWall(k: K, mid: V3, n: V3, len: number, h: number, life: number) {
   const w = raiseWall(k.fx, mid, n, len, h, life, { arc: 0.5, heat: heat(k), spiky: k.has('thorns') });
   (k.s.walls as Wall[]).push(w); const drop = k.guard(() => w.rocks.forEach((r) => r.kill())); k.after(life + 4, drop);
   for (const e of k.lineHit(w.a, w.b, 2.5, 15, { kb: n.clone().multiplyScalar(10).setY(12) })) if (k.use('thorns')) k.hit(e, 15, { status: ['bleed', 4, 4] });
-  k.wreck(mid, len * 0.4, 10); k.fx.shake(0.35, 0.4); k.fx.sound('impact.heavy', mid, 1, 0.6);
+  k.wreck(mid, len * 0.4, 10); k.fx.shake(0.35, 0.4); k.fx.sound('earth.wall', mid, 1);
   return w;
 }
 
@@ -114,7 +114,7 @@ export const earth = definePower({
       if (e.prop || e.targets.length || k.ctx.kit.held()) return;
       const at = k.fx.ground(k.pos.clone().addScaledVector(k.fwd(), 2.2)); const size = k.lv(0.55, 1.3) * (k.s.boulder ?? 1);
       const pr = k.spawnRock(v3(at.x, at.y + size, at.z), size); if (!pr) return;
-      k.s.own = pr; e.prop = pr; k.fx.quake(at, 1.5 + size, { slabs: 3, quiet: true }); k.fx.sound('impact.heavy', at, 0.6, 0.8);
+      k.s.own = pr; e.prop = pr; k.fx.quake(at, 1.5 + size, { slabs: 3, quiet: true }); k.fx.sound('earth.crumble', at, 0.7);
     });
     k.post(['throw'], (e) => { if (e.prop && e.prop === k.s.own) { k.emit('earth.boulderThrown', e.prop); trackBoulder(k, e.prop); } });
     // Walls stop attackers and shove enemies back.
@@ -137,7 +137,7 @@ export const earth = definePower({
     { id: 'fissure', name: 'Fissure', desc: 'Stamp and drive a rupture through the ground ahead of you. Enemies along its path are thrown into the air, and bedrock erupts where it ends.', icon: 'crack', cd: 6, cost: 20, range: 70, slot: 'slot1', anim: 'stomp',
       cast(k) {
         k.p.faceAim(); const d = k.aimDir(); const len = k.lv(16, 70); const from = k.pos.clone().addScaledVector(d, 1.5);
-        k.anim('stomp', 0.5); k.fx.quake(from, 2 + 2 * k.m, { slabs: 3 });
+        k.anim('stomp', 0.5); k.fx.quake(from, 1.5 + 2 * k.m, { slabs: 2, dust: 0.3, debris: 8 });
         k.after(0.15, () => { runFissure(k, from, d, len); if (k.use('fork')) for (const s of [-1, 1]) runFissure(k, from, d.clone().applyAxisAngle(v3(0, 1, 0), s * 0.4), len * 0.75, 0.65, 22); });
       } },
     { id: 'rampart', name: 'Rampart', desc: 'Heave a wall of bedrock out of the street. It blocks attacks from the far side and knocks back anything standing on it.', icon: 'wall', cd: 10, cost: 20, range: 25, slot: 'slot2', anim: 'castUp',
@@ -205,7 +205,7 @@ export const earth = definePower({
       T('sling', 'Stone Sling', 'Every third punch kicks a stone up from the ground and fires it at the enemy you are aiming at.', (k) => { let n = 0; k.post(['punch', 'kick'], () => { if (++n % 3) return; const t = k.target(35); const from = k.chest().addScaledVector(k.fwd(), 1); throwRock(k, from, t ? k.chest(t) : k.aim(35).point, 0.3 + 0.2 * k.m, 10, { home: t, arc: 2 }); }); }, { icon: 'throw' }),
       T('rampartT', 'Rampart', 'Unlocks Rampart: raise a defensive wall of bedrock.', undefined, { grants: 'rampart', icon: 'wall' }),
       T('gauntlet', 'Quarry Hauler', 'Tear much larger boulders from the street. They burst on impact and crush everything nearby.', (k) => { k.s.boulder = 1.6; k.s.splash = true; k.stats((s) => { s.throwDamage *= 1.5; }); }),
-      T('pillar', 'Pillar Launch', 'Jump again in mid-air and a stone pillar punches up beneath you, hurling you skyward.', (k) => { let used = false; k.run(() => { if (k.p.onGround) { used = false; return; } if (!used && !k.p.flying && k.ctx.input.pressed('jump') && k.pos.y - k.fx.floor(k.pos.x, k.pos.z, k.pos.y) > 0.8) { used = true; const g = k.fx.ground(k.pos); const h = k.pos.y - g.y + 1; k.fx.rocks.erupt(g, { shape: 'pillar', height: h + 2, width: 3, tilt: 0, hold: 0.8 }); k.fx.quake(g, 3, { quiet: true }); k.p.velocity.y = 24; k.aoe(g, 4, 10, { up: 12 }); k.fx.sound('impact.heavy', g, 0.7, 0.9); } }); k.p.locomotion.noFallDamage = true; }, { icon: 'up' }),
+      T('pillar', 'Pillar Launch', 'Jump again in mid-air and a stone pillar punches up beneath you, hurling you skyward.', (k) => { let used = false; k.run(() => { if (k.p.onGround) { used = false; return; } if (!used && !k.p.flying && !k.b.speed?.active && !(k.p as { drive?: unknown }).drive && k.ctx.input.pressed('jump') && k.pos.y - k.fx.floor(k.pos.x, k.pos.z, k.pos.y) > 0.8) { used = true; const g = k.fx.ground(k.pos); const h = k.pos.y - g.y + 1; k.fx.rocks.erupt(g, { shape: 'pillar', height: h + 2, width: 3, tilt: 0, hold: 0.8 }); k.fx.quake(g, 3, { quiet: true }); k.p.velocity.y = 24; k.aoe(g, 4, 10, { up: 12 }); k.fx.sound('impact.heavy', g, 0.7, 0.9); } }); k.p.locomotion.noFallDamage = true; }, { icon: 'up' }),
       T('thorns', 'Jagged Rampart', 'Your walls rise bristling with stone spikes that wound anything touching them.', undefined, { req: ['rampartT'], icon: 'spike' }),
       T('orbit', 'Quarry Guard', 'Keep three stones circling you. When an enemy closes in, one flies out to strike it, and a fresh stone rises to replace it.', (k) => {
         const st = [0, 1, 2].map((i) => ({ r: k.keep(k.fx.rocks.add('chunk', k.pos, 0.28), (r) => r.kill()), i, back: 0 }));
@@ -261,11 +261,12 @@ function trackBoulder(k: K, pr: Prop) {
   let t0 = 0; const last = v3().copy(pr.position); let prevSpeed = 0;
   k.run((dt, t) => {
     t0 = t; const sp = pr.position.distanceTo(last) / Math.max(dt, 1e-3); last.copy(pr.position);
-    const landed = t > 0.15 && ((prevSpeed > 8 && sp < prevSpeed * 0.4) || k.foes(pr.position, pr.radius + 0.5).length > 0);
+    const gone = pr.health <= 0;
+    const landed = gone || t > 0.15 && ((prevSpeed > 8 && sp < prevSpeed * 0.4) || k.foes(pr.position, pr.radius + 0.5).length > 0);
     prevSpeed = Math.max(prevSpeed, sp);
     if (landed || t0 > 4) {
       const p = pr.position.clone();
-      if (landed) { if (k.s.splash) { k.mark('gauntlet'); k.fx.quake(p, 4 + pr.radius * 2); k.aoe(p, 4 + pr.radius * 2, 25, { kb: 14, up: 8, destr: 35 }); } else k.fx.shatter(p, pr.radius); k.emit('earth.boulderLanded', p); k.ctx.props.remove(pr); }
+      if (landed) { if (k.s.splash) { k.mark('gauntlet'); k.fx.quake(p, 4 + pr.radius * 2); k.aoe(p, 4 + pr.radius * 2, 25, { kb: 14, up: 8, destr: 35 }); } else k.fx.shatter(p, pr.radius); k.emit('earth.boulderLanded', p); if (!gone) k.ctx.props.remove(pr); }
       return false;
     }
   });
@@ -286,10 +287,12 @@ function topple(k: K, at: V3) {
 
 function earthPreview(ctx: GameContext, at: V3) {
   return previewLoop(ctx, at, (fx, c, api) => {
-    api.every(7, (i) => {
-      const d = dirOf(i * 2.1 + 0.6); const a = c.clone().addScaledVector(d, -9);
-      fissure(fx, a, d, 16, 0.55, { scale: 0.6, speed: 22 });
-    }, 0.2);
-    api.every(7, (i) => { const d = dirOf(i * 2.1 + 2.2); raiseWall(fx, c.clone().addScaledVector(d, 6), d, 9, 3.5, 2.5, { arc: 0.6 }); }, 3.6);
+    // Run across the view so the opening reads from the selection camera.
+    const across = () => { const v = flat(v3().subVectors(c, ctx.camera.position)); return v3(-v.z, 0, v.x).addScaledVector(v, 0.45).normalize(); };
+    api.every(5, (i) => {
+      const d = across().multiplyScalar(i % 2 ? -1 : 1);
+      fissure(fx, c.clone().addScaledVector(d, -11), d, 18, 0.6, { scale: 0.6, speed: 24, life: 4.5 });
+    }, 0.1);
+    api.every(5, () => { const v = flat(v3().subVectors(c, ctx.camera.position)); raiseWall(fx, c.clone().addScaledVector(v, 7), v, 12, 4, 2.5, { arc: 0.6 }); }, 1.2);
   });
 }

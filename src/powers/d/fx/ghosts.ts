@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { col, textures, type Col, type V3 } from './util';
+import { col, textures, uEmit, KEEP_ALPHA, type Col, type V3 } from './util';
 
 function ghostMat(uTime: { value: number }) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime, uNoise: { value: textures().noise }, uC: { value: new THREE.Color() }, uA: { value: 1 }, uT: { value: 0 }, uDark: { value: 0 } },
+    uniforms: { uTime, uEmit, uNoise: { value: textures().noise }, uC: { value: new THREE.Color() }, uA: { value: 1 }, uT: { value: 0 }, uDark: { value: 0 } },
     vertexShader: `#include <common>
 #include <skinning_pars_vertex>
 varying vec3 vN; varying vec3 vV; varying vec3 vW;
@@ -17,7 +17,7 @@ void main(){
 vec4 w = modelMatrix * vec4(transformed, 1.0);
 vN = normalize(mat3(modelMatrix) * objectNormal); vV = cameraPosition - w.xyz; vW = w.xyz;
 gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform vec3 uC; uniform float uA; uniform float uT; uniform float uTime; uniform float uDark; uniform sampler2D uNoise;
+    fragmentShader: `uniform vec3 uC; uniform float uA; uniform float uT; uniform float uTime; uniform float uDark; uniform float uEmit; uniform sampler2D uNoise;
 varying vec3 vN; varying vec3 vV; varying vec3 vW;
 void main(){
   float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
@@ -26,9 +26,9 @@ void main(){
   float er = smoothstep(uT * 1.1 - 0.35, uT * 1.1 + 0.1, n + 0.2);
   float a = (0.10 + pow(f, 2.2) * 0.9) * (0.55 + 0.9 * s) * er * uA;
   if (uDark > 0.5) { float body = (0.75 + 0.25 * f) * (0.7 + 0.5 * s) * er * uA; gl_FragColor = vec4(vec3(0.008, 0.006, 0.012) * body + uC * pow(f, 3.0) * 0.5 * er * uA, clamp(body, 0.0, 1.0)); return; }
-  gl_FragColor = vec4(uC * a, 0.0);
+  gl_FragColor = vec4(uC * a * uEmit, 0.0);
 }`,
-    transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, ...KEEP_ALPHA,
   });
 }
 
