@@ -290,7 +290,7 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
 
   const api: Landmarks3 = {
     landmarks: sites.map((s): Landmark => ({ id: s.def.id, name: s.name, position: s.origin.clone(), radius: SITES[s.def.id][3] })),
-    exclusions: sites.map((s) => ({ id: s.def.id, x: s.origin.x, z: s.origin.z, radius: SITES[s.def.id][3] })),
+    exclusions: sites.flatMap((s) => [{ id: s.def.id, x: s.origin.x, z: s.origin.z, radius: SITES[s.def.id][3] }, ...(s.def.exclude ?? []).map(([x, z, r]) => ({ id: s.def.id, x: s.origin.x + x, z: s.origin.z + z, radius: r }))]),
     raycast(origin: Vec3, dir: Vec3, maxDist: number): RayHit | null {
       let best: RayHit | null = null, lim = maxDist;
       for (const s of sites) {
@@ -359,7 +359,7 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
         cand.sort((a, b) => a.d - b.d);
         const keep = cand.slice(0, maxLights);
         for (const s of sites) for (const [i, h] of s.live) if (!keep.some((k) => k.s === s && k.i === i)) { h.release(); s.live.delete(i); }
-        for (const k of keep) if (!k.s.live.has(k.i)) { const l = k.s.lights[k.i]; const h = ctx.render.light(world(k.s, ...l.p).clone(), l.color, l.intensity, l.range, Infinity); if (h) k.s.live.set(k.i, h); }
+        for (const k of keep) if (!k.s.live.has(k.i)) { const l = k.s.lights[k.i]; const h = ctx.render.light(world(k.s, ...l.p).clone(), l.color, Math.min(4, 0.8 + Math.log2(1 + l.intensity) * 0.4), l.range, Infinity); if (h) k.s.live.set(k.i, h); }
       }
     },
     dispose() {

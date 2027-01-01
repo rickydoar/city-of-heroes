@@ -10,6 +10,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import type { GameContext, ImpactInfo, DestructionHandler, Quality } from '@/contracts';
 import { createLandmarks } from '@/landmarks3/index';
 import terrainMeta from './assets/terrain.json';
+import { addContext } from './context';
 
 const params = new URLSearchParams(location.search);
 const shot = params.has('shot');
@@ -58,12 +59,12 @@ const hdr = await new HDRLoader().setDataType(THREE.FloatType).loadAsync(new URL
 const { data, width: hw, height: hh } = hdr.image as unknown as { data: Float32Array; width: number; height: number };
 let best = 0, bi = 0;
 for (let i = 0; i < hw * hh / 2; i++) { const l = data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]; if (l > best) { best = l; bi = i; } }
-const su = (bi % hw + 0.5) / hw, sv = (Math.floor(bi / hw) + 0.5) / hh;
-const sunEl = (0.5 - sv) * Math.PI, sunAz0 = (su - 0.5) * Math.PI * 2;
+const su = (bi % hw + 0.5) / hw;
+const sunAz0 = (su - 0.5) * Math.PI * 2;
 let mean = 0;
 for (let i = 0; i < hw * hh * 0.45; i++) mean += Math.min(data[i * 4 + 1], best * 0.01);
 mean /= hw * hh * 0.45;
-const gain = (night > 0.5 ? 0.12 : 0.55) / mean;
+const gain = (night > 0.5 ? 0.025 : 0.5) / mean;
 for (let i = 0; i < data.length; i++) if (i % 4 !== 3) data[i] *= gain;
 const env = data.slice();
 let avg = [0, 0, 0], cnt = 0;
@@ -81,7 +82,7 @@ const mk = (d: Float32Array) => { const t = new THREE.DataTexture(new Uint16Arra
 const pm = new THREE.PMREMGenerator(renderer);
 scene.environment = pm.fromEquirectangular(mk(env)).texture;
 scene.background = mk(env.map((v, i) => (i % 4 === 3 ? 1 : Math.floor(i / 4 / hw) / hh > 0.5 ? avg[i % 4] : v)));
-scene.environmentIntensity = +(params.get('env') ?? (night > 0.5 ? 0.8 : 1.1));
+scene.environmentIntensity = +(params.get('env') ?? (night > 0.5 ? 0.8 : 0.9));
 scene.backgroundIntensity = night > 0.5 ? 0.6 : 1.0;
 
 // ---------- landmark ----------
@@ -94,7 +95,7 @@ const uniforms = { time: { value: 1.3 }, night: { value: night }, fogColor: { va
 const ctx = {
   THREE, scene, camera, quality, time: 0, dt: 0.016, params, uiRoot: document.getElementById('ui'),
   events: { on: () => () => {}, emit: (k: string, e: any) => log.push(k + ' ' + (e.kind ?? '')), onAny: (k: string, f: any) => { listeners.set(k, [...(listeners.get(k) ?? []), f]); return () => {}; }, emitAny: (k: string, e: any) => { log.push(k + ' ' + (e?.part ?? e?.id)); listeners.get(k)?.forEach((f) => f(e)); } },
-  render: { renderer, scene, uniforms, light: (p: THREE.Vector3, c: number, i: number, r: number) => { const l = new THREE.PointLight(c, i * 4, r * 1.5, 1.6); l.position.copy(p); scene.add(l); return { position: l.position, intensity: i, release: () => scene.remove(l) }; } },
+  render: { renderer, scene, uniforms, light: (p: THREE.Vector3, c: number, i: number, r: number) => { const l = new THREE.PointLight(c, i * Math.pow(r * 0.3, 1.4) * 0.5 * 1.5, r, 1.4); l.position.copy(p); scene.add(l); return { position: l.position, intensity: i, release: () => scene.remove(l) }; } },
   cam: { shake() {} }, audio: { play: () => null },
   world: { seaLevel: 0, geoToWorld, groundHeight },
   destruction: { register: (h: DestructionHandler) => { handlers.push(h); return () => {}; }, impact: (i: ImpactInfo) => handlers.forEach((h) => h.impact(i)), debris() {} },
@@ -119,6 +120,7 @@ const [tA, tG, tP] = await Promise.all([tex(new URL('./assets/asphalt.jpg', impo
     let g = c === 2 || c === 5 || c === 6 ? 1 : 0, a = c === 1 ? 1 : 0, w = c === 8 ? 1 : 0;
     if (id === 'alcatraz' || id === 'sutro') { g = c === 1 ? 0 : 1; }
     if (id === 'cityHall' || id === 'oraclePark' || id === 'ghirardelli') { a = 0; w = 0; }
+    if (id === 'paintedLadies') { const lx = (i % MN + 0.5) / MN * 2 * R - R, lz = (Math.floor(i / MN) + 0.5) / MN * 2 * R - R, u = lx * 0.988 - lz * 0.156; a = u > -24 && u < -10 && Math.abs(lz) < 120 ? 1 : 0; g = u < -27 && u > -200 && Math.abs(lz) < 110 ? 1 : 0; }
     md.set([g * 255, a * 255, w * 255, 255], i * 4);
   }
   const mt = new THREE.DataTexture(md, MN, MN); mt.magFilter = mt.minFilter = THREE.LinearFilter; mt.needsUpdate = true;
@@ -137,7 +139,7 @@ const [tA, tG, tP] = await Promise.all([tex(new URL('./assets/asphalt.jpg', impo
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vG; varying vec3 vGN; uniform sampler2D tA,tG,tP,tM;').replace('#include <map_fragment>', `
       vec4 m = texture2D(tM, vG.xz/${(R * 2).toFixed(1)}+0.5);
       float n = texture2D(tP, vG.xz/97.0).g*1.6+texture2D(tA, vG.xz/23.0).g;
-      vec3 a = texture2D(tA, vG.xz/5.0).rgb*0.9;
+      vec3 a = mix(texture2D(tA, vG.xz/9.0).rgb, texture2D(tA, vG.zx/23.0).rgb, 0.5)*0.8;
       vec3 g = texture2D(tG, vG.xz/4.0).rgb*0.6+texture2D(tG, vG.xz/17.0).rgb*0.4;
       g = mix(vec3(dot(g,vec3(0.33))), g, 0.75)*(0.6+0.7*n);
       vec3 p = texture2D(tP, vG.xz/6.0).rgb*0.85*(0.8+0.3*n);
@@ -147,10 +149,20 @@ const [tA, tG, tP] = await Promise.all([tex(new URL('./assets/asphalt.jpg', impo
       diffuseColor.rgb = c;`);
   };
   const ground = new THREE.Mesh(geo, mat); ground.position.set(O.x, 0, O.z); ground.receiveShadow = true; scene.add(ground);
-  const outer = new THREE.Mesh(new THREE.RingGeometry(R * 0.98, 9000, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: id === 'alcatraz' ? 0x000000 : 0x5a5a50, roughness: 1 }));
+  const outer = new THREE.Mesh(new THREE.RingGeometry(R * 0.98, 9000, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: id === 'alcatraz' ? 0x000000 : 0x4a4a44, roughness: 1 }));
   outer.position.set(O.x, id === 'alcatraz' ? -20 : groundHeight(O.x + R - 1, O.z) - 3, O.z); scene.add(outer);
+  if (id !== 'alcatraz') {
+    const hg = new THREE.CylinderGeometry(2600, 2600, 1, 256, 1, true), hp = hg.attributes.position;
+    for (let i = 0; i < hp.count; i++) {
+      const a = Math.atan2(hp.getZ(i), hp.getX(i));
+      const n = Math.sin(a * 3 + 1) * 0.5 + Math.sin(a * 7 + 2) * 0.3 + Math.sin(a * 17) * 0.12 + Math.sin(a * 41 + 1) * 0.05;
+      hp.setY(i, hp.getY(i) > 0 ? O.y + 20 + 70 * n : -50);
+    }
+    const hills = new THREE.Mesh(hg, new THREE.MeshBasicMaterial({ color: new THREE.Color(avg[0], avg[1], avg[2]).multiplyScalar(night > 0.5 ? 0.3 : 0.8), side: THREE.BackSide, fog: false }));
+    hills.position.set(O.x, 0, O.z); scene.add(hills);
+  }
   const water = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1c2c30, roughness: 0.12, metalness: 0.1 }));
-  water.position.set(O.x, id === 'palaceFineArts' ? 1.9 : 0, O.z); scene.add(water);
+  water.position.set(O.x, 0, O.z); scene.add(water);
 }
 
 // ---------- camera & sun ----------
@@ -166,14 +178,14 @@ function setView(i: number) {
 }
 setView(+(params.get('v') ?? 0));
 
-const sun = new THREE.DirectionalLight(night > 0.5 ? 0x8090c0 : 0xffe2c0, night > 0.5 ? 0.25 : +(params.get('sunI') ?? 3.2));
+const sun = new THREE.DirectionalLight(night > 0.5 ? 0x8090c0 : 0xffdcb4, night > 0.5 ? 0.12 : +(params.get('sunI') ?? 3.6));
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
 scene.add(sun, sun.target);
 const ext: Record<string, number> = { paintedLadies: 60, sutro: 200, oraclePark: 190, alcatraz: 280, palaceFineArts: 150, cityHall: 100, conservatory: 60, ghirardelli: 100 };
 function placeSun() {
   const toCam = camera.position.clone().sub(controls.target); const camAz = Math.atan2(toCam.z, toCam.x);
   const az = camAz + (+(params.get('sun') ?? 50)) * Math.PI / 180;
-  const el = Math.max(sunEl, (+(params.get('el') ?? 24)) * Math.PI / 180);
+  const el = (+(params.get('el') ?? 32)) * Math.PI / 180;
   const d = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
   const rot = -(az - sunAz0);
   scene.backgroundRotation.y = rot; scene.environmentRotation.y = rot;
@@ -183,7 +195,7 @@ function placeSun() {
   uniforms.sunDir.value.copy(d);
 }
 placeSun();
-scene.fog = new THREE.FogExp2(new THREE.Color(avg[0], avg[1], avg[2]).multiplyScalar(night > 0.5 ? 0.3 : 0.9), +(params.get('fog') ?? 0.00025));
+scene.fog = new THREE.FogExp2(new THREE.Color(avg[0], avg[1], avg[2]).multiplyScalar(night > 0.5 ? 0.6 : 0.9), +(params.get('fog') ?? 0.00025));
 
 // ---------- post: SSAO + bloom + grade ----------
 const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 });
@@ -222,9 +234,12 @@ composer.addPass(new OutputPass());
 
 function render() {
   if (!params.has('noao')) {
-    const bg = scene.background; scene.background = null; scene.overrideMaterial = depthMat; renderer.shadowMap.autoUpdate = false;
+    const bg = scene.background; scene.background = null; renderer.shadowMap.autoUpdate = false;
+    const saved: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
+    scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { saved.push([m, m.material]); m.material = m.customDepthMaterial ?? depthMat; } });
     renderer.setRenderTarget(depthRT); renderer.clear(); renderer.render(scene, camera);
-    scene.overrideMaterial = null; scene.background = bg; renderer.shadowMap.autoUpdate = true;
+    for (const [m, mat] of saved) m.material = mat;
+    scene.background = bg; renderer.shadowMap.autoUpdate = true;
     renderer.setRenderTarget(aoRT); aoQuad.render(renderer); renderer.setRenderTarget(null);
   }
   composer.render();
@@ -239,6 +254,7 @@ function hitScreen(x: number, y: number, power: number, radius = 4 + power * 0.3
   return h ? { dist: h.dist, surface: h.surface, object: h.object } : null;
 }
 
+if (!params.has('bare')) await addContext(scene, id, O, groundHeight, (x, z) => lm.floorHeight(x, z, 1e5) !== null, views.map((v) => new THREE.Vector3(...v.eye)));
 if (params.has('lod')) lm.debug.forceLod(+params.get('lod')!);
 step(2, 0.6);
 

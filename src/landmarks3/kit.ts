@@ -314,23 +314,32 @@ export function parapet(b: Builder, p: P2[], y: number, h = 0.9, t = 0.3) {
   b.sweep(p, y, [[0, 0], [0, h], [-t, h], [-t, 0]], true);
 }
 
-/** Clipped shrub / hedge blob. */
-export function shrub(b: Builder, x: number, y: number, z: number, r: number, sy = 0.8, color = 0x8a9a70) {
+/** Leafy shrub made of clustered leaf cards around a dark core. */
+export function shrub(b: Builder, x: number, y: number, z: number, r: number, sy = 0.8, color = 0x9aa888) {
   if (b.lo) return;
-  const seed = b.rand() * 10;
-  b.with({ kind: 'foliage', color }, () => {
-    b.grid(b.q(10, 6, 4), b.q(6, 4, 3), (u, v) => {
-      const a = u * Math.PI * 2, e = -0.3 + v * (Math.PI / 2 + 0.3);
-      const k = r * (1 + 0.12 * Math.sin(a * 3 + seed) * Math.cos(e * 2 + seed) + 0.06 * Math.sin(a * 7 + e * 5));
-      return [x + Math.cos(a) * Math.cos(e) * k, y + r * sy * 0.3 + Math.sin(e) * k * sy, z - Math.sin(a) * Math.cos(e) * k];
-    }, { su: r * 4, sv: r * 2, ao: (_u, v) => 0.45 + 0.55 * v });
-  });
-  if (b.hi) b.with({ kind: 'cutout', aux: CUT.leaves, color }, () => {
-    for (let i = 0; i < 7; i++) {
-      const a = i * 2.4 + seed, e = 0.2 + (i / 7) * 1.1, s = r * 0.55;
-      const c: V3 = [x + Math.cos(a) * Math.cos(e) * r * 0.95, y + r * sy * 0.3 + Math.sin(e) * r * sy, z + Math.sin(a) * Math.cos(e) * r * 0.95];
-      const t: V3 = [-Math.sin(a) * s, 0, Math.cos(a) * s], u: V3 = [-Math.cos(a) * Math.sin(e) * s, Math.cos(e) * s, -Math.sin(a) * Math.sin(e) * s];
-      b.quad([c[0] - t[0] - u[0], c[1] - u[1], c[2] - t[2] - u[2]], [c[0] + t[0] - u[0], c[1] - u[1], c[2] + t[2] - u[2]], [c[0] + t[0] + u[0], c[1] + u[1], c[2] + t[2] + u[2]], [c[0] - t[0] + u[0], c[1] + u[1], c[2] - t[2] + u[2]], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  const seed = b.rand() * 10, cy = y + r * sy * 0.75;
+  b.with({ kind: 'foliage', color, ao: 0.6 }, () => b.lathe(x, cy, z, [[0.01, -r * sy * 0.7], [r * 0.7, -r * sy * 0.3], [r * 0.72, r * sy * 0.2], [r * 0.4, r * sy * 0.6], [0.01, r * sy * 0.72]], 7, { smooth: true }));
+  const n = b.hi ? Math.min(60, 16 + Math.floor(r * 22)) : 10;
+  b.with({ kind: 'cutout', aux: CUT.leaves, color }, () => {
+    for (let i = 0; i < n; i++) {
+      const v = (i + 0.5) / n, e = Math.asin(-0.5 + 1.5 * v), a = i * 2.39996 + seed;
+      const nx = Math.cos(a) * Math.cos(e), ny = Math.sin(e), nz = Math.sin(a) * Math.cos(e);
+      const k = r * (0.7 + b.rand() * 0.25), s = r * (b.hi ? 0.42 : 0.7) * (0.8 + b.rand() * 0.4);
+      const c: V3 = [x + nx * k, cy + ny * k * sy, z + nz * k];
+      const roll = b.rand() * 6.28, tilt = (b.rand() - 0.5) * 1.2;
+      // card basis, roughly tangent to the blob
+      let tx = -Math.sin(a), tz = Math.cos(a);
+      const ux = -Math.cos(a) * ny, uy = Math.cos(e), uz = -Math.sin(a) * ny;
+      const cr = Math.cos(roll), sr = Math.sin(roll);
+      const T: V3 = [(tx * cr + ux * sr + nx * tilt) * s, uy * sr * s, (tz * cr + uz * sr + nz * tilt) * s];
+      const U: V3 = [(-tx * sr + ux * cr) * s, uy * cr * s, (-tz * sr + uz * cr) * s];
+      const i0 = b.count;
+      for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        const px = c[0] + T[0] * p + U[0] * q, py = c[1] + T[1] * p + U[1] * q, pz = c[2] + T[2] * p + U[2] * q;
+        let mx = px - x, my = (py - cy) / sy + r * 0.3, mz = pz - z; const l = Math.hypot(mx, my, mz) || 1;
+        b.vert(px, py, pz, mx / l, my / l, mz / l, p * 0.5 + 0.5, q * 0.5 + 0.5, 0.45 + 0.55 * Math.min(1, Math.max(0, (py - y) / (r * sy * 1.6))));
+      }
+      b.quadI(i0, i0 + 1, i0 + 2, i0 + 3); b.quadI(i0 + 1, i0, i0 + 3, i0 + 2);
     }
   });
 }

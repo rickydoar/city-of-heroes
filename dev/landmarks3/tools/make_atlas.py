@@ -1,4 +1,4 @@
-"""Bake the 4x4 decal atlas used by KIND.decal. usage: python3 make_atlas.py out.webp"""
+"""Bake the 4x4 decal atlas used by KIND.decal. usage: python3 make_atlas.py out.webp dense_leaves.png"""
 import sys, math, random, glob
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -173,15 +173,7 @@ def ad():
     return im
 
 def leaves():
-    im = Image.new('RGB', (S, S), (22, 34, 16)); d = ImageDraw.Draw(im)
-    for i in range(2600):
-        x, y = R.randrange(S), R.randrange(S); l = R.uniform(.5, 1.3) * (0.6 + 0.6 * i / 2600)
-        c = (int(52 * l), int(78 * l), int(34 * l)); a = R.uniform(0, 6.28); L = R.uniform(8, 18)
-        for ox in (-S, 0, S):
-            for oy in (-S, 0, S):
-                if -20 < x + ox < S + 20 and -20 < y + oy < S + 20:
-                    d.line((x + ox, y + oy, x + ox + math.cos(a) * L, y + oy + math.sin(a) * L), fill=c, width=7)
-    return im
+    return Image.open(sys.argv[2]).convert('RGB').resize((S, S))
 
 def usflag():
     im = Image.new('RGB', (S, S)); d = ImageDraw.Draw(im)

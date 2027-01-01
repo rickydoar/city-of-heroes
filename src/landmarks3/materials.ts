@@ -29,6 +29,7 @@ export interface Shared {
   uNrm: { value: THREE.DataArrayTexture };
   uNoise: { value: THREE.Texture };
   uAtlas: { value: THREE.Texture };
+  uLeaves: { value: THREE.Texture };
   uLayer: { value: THREE.Vector4[] };
   uKeep: { value: number[] };
   uNight: { value: number };
@@ -90,20 +91,22 @@ export async function loadShared(ctx: GameContext): Promise<Shared> {
   const q = ctx.quality;
   const aSize = q === 'ultra' || q === 'high' ? 1024 : 512, nSize = q === 'ultra' ? 1024 : 512;
   const aniso = Math.min(q === 'low' ? 2 : 8, ctx.render?.renderer?.capabilities.getMaxAnisotropy() ?? 4);
-  const [alb, nrm, atlas] = await Promise.all([
+  const [alb, nrm, atlas, leaves] = await Promise.all([
     loadArray(LAYERS.map((l) => `${base}tex/${l}_c.webp`), aSize, true, aniso),
     loadArray(LAYERS.map((l) => `${base}tex/${l}_n.webp`), nSize, false, aniso),
     new THREE.TextureLoader().loadAsync(base + 'atlas.webp').catch(() => new THREE.Texture()),
+    new THREE.TextureLoader().loadAsync(base + 'leaves.webp').catch(() => new THREE.Texture()),
   ]);
   atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = aniso;
+  leaves.colorSpace = THREE.SRGBColorSpace;
   const noise = noiseTexture();
   return {
-    uAlb: { value: alb }, uNrm: { value: nrm }, uNoise: { value: noise }, uAtlas: { value: atlas },
+    uAlb: { value: alb }, uNrm: { value: nrm }, uNoise: { value: noise }, uAtlas: { value: atlas }, uLeaves: { value: leaves },
     uLayer: { value: LAYERS.map((l) => new THREE.Vector4(...LAYER_PARAMS[l])) },
     uKeep: { value: LAYERS.map((l) => KEEP_COLOR[l] ?? 0) },
     uNight: ctx.render?.uniforms?.night ?? { value: 0 },
     uTime: ctx.render?.uniforms?.time ?? { value: 0 },
-    dispose() { alb.dispose(); nrm.dispose(); atlas.dispose(); noise.dispose(); },
+    dispose() { alb.dispose(); nrm.dispose(); atlas.dispose(); leaves.dispose(); noise.dispose(); },
   };
 }
 
@@ -164,7 +167,7 @@ if (aSrf.y > 10.5) {
 `;
 
 const FRAG_COMMON = /* glsl */`
-uniform sampler2D uNoise; uniform sampler2D uAtlas;
+uniform sampler2D uNoise; uniform sampler2D uAtlas; uniform sampler2D uLeaves;
 varying vec2 vLmUv; varying vec4 vLmCol; flat varying vec4 vLmSrf; flat varying vec4 vLmMsc; varying vec3 vLmPos; varying vec3 vLmN; varying float vLmDmg;
 float lmHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 lmProj(vec3 p, vec3 n) { return abs(n.y) > 0.7 ? p.xz : vec2(p.x * 0.8 + p.z * 0.6 + p.x * n.z * 0.2, p.y); }
@@ -175,7 +178,7 @@ float lmCut(int st, vec2 uv) {
   if (st == 1) { vec2 q = vec2(uv.x + uv.y, uv.x - uv.y) / 0.3; vec2 f = abs(fract(q) - 0.5); return max(f.x, f.y) > 0.38 ? 1.0 : 0.0; }
   if (st == 2) { vec2 q = vec2(uv.x + uv.y, uv.x - uv.y) / 0.12; vec2 f = abs(fract(q) - 0.5); return max(f.x, f.y) > 0.42 ? 1.0 : 0.0; }
   if (st == 3) { float x = abs(fract(uv.x / 0.3) - 0.5); float y = fract(uv.y); float w = 0.16 + 0.16 * sin(clamp(y * 1.6, 0.0, 1.0) * 3.14159) ; if (y < 0.1 || y > 0.88) w = 0.5; return x < w ? 1.0 : 0.0; }
-  if (st == 4) { vec2 c = uv - 0.5; float n = texture(uNoise, uv * 1.3 + vLmPos.xz * 0.37).g; float n2 = texture(uNoise, uv * 3.1 + vLmPos.xy).a; return (length(c) * 2.0 + (n - 0.5) * 0.9 + (n2 - 0.5) * 0.5) < 0.85 ? 1.0 : 0.0; }
+  if (st == 4) { return texture(uLeaves, uv).a > 0.4 ? 1.0 : 0.0; }
   if (st == 5) { float x = abs(fract(uv.x / 0.12) - 0.5); float y = uv.y; return (x < 0.14 || y < 0.05) ? 1.0 : 0.0; }
   if (st == 6) { vec2 f = fract(uv); float d = min(abs(f.x - f.y), abs(f.x - (1.0 - f.y))); float e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)); return (d < 0.07 || e < 0.07) ? 1.0 : 0.0; }
   vec2 f = abs(fract(uv / 0.5) - 0.5); return max(f.x, f.y) > 0.44 ? 1.0 : 0.0;
@@ -228,15 +231,17 @@ vec3 lmRoom(vec2 uv, vec3 rd, float seed, float aspect, int style, out float cov
   if (style == 2) warm = mix(vec3(0.85, 0.92, 1.0), vec3(1.0, 0.9, 0.75), h2);
   if (h4 > 0.93 && style == 0) warm = vec3(0.5, 0.65, 1.0);
   // room box larger than the window
-  vec2 ext = style == 3 ? vec2(0.6, 0.7) : vec2(1.3, 0.9);
-  vec3 ro = vec3((uv * 2.0 - 1.0) * vec2(0.55, 0.6), 1.0);
+  vec2 ext = style == 3 ? vec2(0.6, 0.7) : vec2(1.0 + 0.8 * h4, 0.85 + 0.2 * h3);
+  vec3 ro = vec3((uv * 2.0 - 1.0) * vec2(0.55, 0.6) + vec2((h2 - 0.5) * 0.6 * step(1.0, ext.x), 0.0), 1.0);
   vec3 d = normalize(vec3(rd.x, rd.y, min(rd.z, -0.05)));
   d.x /= max(aspect, 0.4) * 1.0; d = normalize(d);
   vec3 inv = 1.0 / d;
   vec3 k = abs(inv) * vec3(ext, 1.0) - ro * inv;
   float t = min(min(k.x, k.y), k.z);
   vec3 hp = ro + d * t;
-  vec3 wall = mix(vec3(0.55, 0.48, 0.40), vec3(0.42, 0.45, 0.46), h3);
+  float h5 = lmHash(vec2(seed, 12.7)), h6 = lmHash(vec2(seed, 21.3));
+  vec3 wall = h5 < 0.3 ? vec3(0.58, 0.50, 0.40) : h5 < 0.5 ? vec3(0.40, 0.46, 0.50) : h5 < 0.65 ? vec3(0.45, 0.50, 0.40) : h5 < 0.8 ? vec3(0.55, 0.40, 0.36) : vec3(0.62, 0.60, 0.56);
+  wall *= 0.7 + 0.5 * h3;
   vec3 c;
   float depth = clamp((1.0 - hp.z) * 0.5, 0.0, 1.0);
   if (t == k.y) {
@@ -253,15 +258,30 @@ vec3 lmRoom(vec2 uv, vec3 rd, float seed, float aspect, int style, out float cov
   if (style == 3) { // shop shelves
     float sh = step(0.5, fract(hp.y * 4.0)); c = mix(c, vec3(lmHash(floor(hp.xy * 8.0)), lmHash(floor(hp.xy * 8.0) + 3.0), 0.4) * 0.5, sh * 0.5);
   }
+  // mid-room silhouettes: lamp, plant, chair back
+  if (style != 3) {
+    float tm = (ro.z - 0.1) / -d.z; vec2 mp = ro.xy + d.xy * tm;
+    if (tm < t) {
+      float ox = (h6 - 0.5) * 1.2;
+      if (h6 < 0.35) { float sh = step(abs(mp.x - ox), 0.12 + (0.2 - mp.y) * 0.3) * step(0.0, mp.y) * step(mp.y, 0.22); float pole = step(abs(mp.x - ox), 0.015) * step(mp.y, 0.0);
+        c = mix(c, vec3(0.1), pole); c = mix(c, vec3(0.9, 0.8, 0.6) * (1.0 + 2.0 * lit * uNight), sh); }
+      else if (h6 < 0.65) { float pl = step(length((mp - vec2(ox, -0.3)) * vec2(1.0, 0.8)) + 0.08 * sin(mp.x * 40.0 + mp.y * 30.0), 0.25); c = mix(c, vec3(0.08, 0.13, 0.06), pl); }
+      else { float sofa = step(abs(mp.x - ox * 0.5), 0.6) * step(mp.y, -0.35); c = mix(c, mix(vec3(0.3, 0.2, 0.18), vec3(0.2, 0.25, 0.3), h5), sofa); }
+    }
+  }
   c *= mix(1.0, 0.55, depth);
   float lampFall = 0.6 + 0.8 * (1.0 - smoothstep(0.0, 1.6, length(hp - vec3(0.0, 0.6, 0.0))));
-  vec3 day = c * 0.10;
+  vec3 day = c * (0.08 + 0.16 * h6);
   vec3 night = c * warm * (lit * (0.9 + 0.9 * h3) * lampFall + 0.01);
   // coverings
   cover = 0.0; coverCol = vec3(0.75, 0.72, 0.66);
   if (style == 0 || style == 1) {
-    if (h2 < 0.4) { float cw = 0.12 + 0.3 * h3; float e = min(uv.x, 1.0 - uv.x); cover = 1.0 - smoothstep(cw - 0.02, cw, e); coverCol = mix(vec3(0.72, 0.68, 0.6), vec3(0.5, 0.36, 0.3), step(0.8, h4)) * (0.8 + 0.2 * sin(uv.x * 70.0)); }
-    else if (h2 < 0.75) { float bl = 1.0 - (0.15 + 0.7 * h3); cover = step(bl, uv.y); coverCol = vec3(0.7, 0.68, 0.62) * (0.85 + 0.15 * step(0.5, fract(uv.y * 30.0))); }
+    float hc = lmHash(vec2(seed, 31.7));
+    vec3 cloth = hc < 0.5 ? vec3(0.74, 0.70, 0.62) : hc < 0.65 ? vec3(0.55, 0.42, 0.32) : hc < 0.8 ? vec3(0.42, 0.46, 0.50) : vec3(0.62, 0.55, 0.40);
+    if (h2 < 0.35) { float cw = 0.1 + 0.32 * h3; float e = min(uv.x, 1.0 - uv.x) + 0.03 * sin(uv.y * 3.0); cover = 1.0 - smoothstep(cw - 0.02, cw, e); coverCol = cloth * (0.75 + 0.25 * sin(uv.x * 60.0 + h5 * 9.0)); }
+    else if (h2 < 0.6) { float bl = 1.0 - (0.15 + 0.75 * h3); cover = step(bl, uv.y); coverCol = vec3(0.7, 0.68, 0.62) * (0.8 + 0.2 * step(0.5, fract(uv.y * 30.0))); }
+    else if (h2 < 0.72) { cover = 0.55; coverCol = vec3(0.75, 0.73, 0.68) * (0.85 + 0.15 * sin(uv.x * 90.0)); }
+    else if (h2 < 0.82) { float bl = 1.0 - (0.3 + 0.6 * h3); cover = step(bl, uv.y); coverCol = cloth * 0.9; }
   } else if (style == 2) { float bl = 1.0 - 0.8 * h3 * step(0.4, h2); cover = step(bl, uv.y); coverCol = vec3(0.6, 0.6, 0.58); }
   return mix(day, night, uNight);
 }
@@ -334,7 +354,7 @@ if (lmK == 1) {
   vec3 room = lmRoom(vLmUv, lmRd, seed, aspect, style, cover, cc, lit);
   if (style == 1) { cover *= 0.5; }
   vec3 warm = vec3(1.0, 0.66, 0.36);
-  lmAlb = mix(vec3(0.015), cc * 0.35, cover);
+  lmAlb = mix(vec3(0.015), cc * 0.5, cover);
   lmE = mix(room, cc * warm * lit * uNight * 0.45 + cc * 0.02, cover);
   lmR = 0.06 + 0.08 * lmNz2.g;
   lmM = 0.0; lmGlass = 1.0;
@@ -456,12 +476,16 @@ else if (lmK == 7 || lmK == 11) {
   if (lmK == 11) { lmR = 0.9; lmGlow = 0.0; }
 }
 else if (lmK == 8 || (lmK == 9 && lmA == 4)) {
-  vec2 q = fract(lmP * 0.45 + (lmK == 9 ? vLmUv : vec2(0.0)));
-  vec2 auv = (vec2(3.0, 1.0) + 0.01 + q * 0.98) / 4.0;
-  vec3 c = textureGrad(uAtlas, auv, dFdx(lmP * 0.11), dFdy(lmP * 0.11)).rgb;
-  lmAlb = c * lmTint * 2.2 * (0.7 + 0.6 * lmNz2.r);
-  lmR = 0.75; lmTN = normalize(vec3((lmNz2.ga - 0.5) * 1.2, 1.0));
-  lmAO *= 0.6 + 0.4 * clamp(lmWN.y * 0.5 + 0.5, 0.0, 1.0);
+  vec3 c;
+  if (lmK == 9) c = texture(uLeaves, vLmUv).rgb;
+  else {
+    vec2 q = fract(lmP * 0.6);
+    vec2 auv = (vec2(3.0, 1.0) + 0.01 + q * 0.98) / 4.0;
+    c = textureGrad(uAtlas, auv, dFdx(lmP * 0.15), dFdy(lmP * 0.15)).rgb * 0.7;
+  }
+  c = mix(vec3(dot(c, vec3(0.33))), c, 0.7);
+  lmAlb = c * lmTint * 1.8 * (0.75 + 0.5 * lmNz2.r);
+  lmR = 0.7; lmTN = vec3(0.0, 0.0, 1.0);
 }
 else if (lmK == 10) {
   // baseball field. uv: x across, y from home plate toward centre field (metres)
@@ -535,7 +559,7 @@ export function makeMaterial(sh: Shared, dmg?: DamageState) {
   m.name = dmg ? 'landmarks3-damaged' : 'landmarks3';
   if (dmg) m.defines = { ...(m.defines ?? {}), LM_DAMAGED: '' };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uAlb: sh.uAlb, uNrm: sh.uNrm, uNoise: sh.uNoise, uAtlas: sh.uAtlas, uLayer: sh.uLayer, uKeep: sh.uKeep, uNight: sh.uNight, uTime: sh.uTime }, dmg?.u ?? {});
+    Object.assign(s.uniforms, { uAlb: sh.uAlb, uNrm: sh.uNrm, uNoise: sh.uNoise, uAtlas: sh.uAtlas, uLeaves: sh.uLeaves, uLayer: sh.uLayer, uKeep: sh.uKeep, uNight: sh.uNight, uTime: sh.uTime }, dmg?.u ?? {});
     s.vertexShader = patchVertex(s.vertexShader);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
@@ -545,9 +569,9 @@ export function makeMaterial(sh: Shared, dmg?: DamageState) {
       .replace('#include <normal_fragment_maps>', 'normal = normalize(lmT * lmTN);')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += lmE;')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-        material.specularColor = mix(material.specularColor, vec3(0.09), lmGlass);
-        material.specularColorBlended = mix(material.specularColorBlended, vec3(0.09), lmGlass);`)
-      .replace('#include <aomap_fragment>', `
+        material.specularColor = mix(material.specularColor, vec3(0.12), lmGlass);
+        material.specularColorBlended = mix(material.specularColorBlended, vec3(0.12), lmGlass);`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         reflectedLight.indirectDiffuse *= lmAO;
         reflectedLight.indirectSpecular *= mix(lmAO * lmAO, 0.35 + 0.65 * lmAO, lmGlass);
         reflectedLight.directDiffuse *= mix(1.0, lmAO, 0.5);
@@ -561,7 +585,7 @@ export function makeDepthMaterial(sh: Shared, dmg?: DamageState) {
   const m = new THREE.MeshDepthMaterial();
   if (dmg) m.defines = { LM_DAMAGED: '' };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uNoise: sh.uNoise, uAtlas: sh.uAtlas, uTime: sh.uTime }, dmg?.u ?? {});
+    Object.assign(s.uniforms, { uNoise: sh.uNoise, uAtlas: sh.uAtlas, uLeaves: sh.uLeaves, uTime: sh.uTime }, dmg?.u ?? {});
     s.vertexShader = patchVertex(s.vertexShader);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_COMMON)
