@@ -52,9 +52,9 @@ export class Ribbons {
           vec3 f = fl(q + (w.rg-0.5)*0.25);
           float r = nz(vec2(y*0.2-uTime*spd*1.6, x*0.3+seed+w.r*0.3)).b;
           float body = smoothstep(0.0,0.9,edge);
-          float t = clamp((f.g*0.8+f.r*0.4+r*0.3)*body*1.6 - 0.4 + body*body*0.25 - (1.0-min(A,1.0))*0.4, 0.0, 1.2);
+          float t = clamp((f.g*0.9+f.r*0.5+r*0.4)*body*1.5 - 0.62 + body*body*0.15 - (1.0-min(A,1.0))*0.4, 0.0, 1.2);
           float m = smoothstep(0.0,0.5,t)*min(A,1.0);
-          float o = m*occ*0.6;
+          float o = m*occ*0.45;
           gl_FragColor = outc(ramp(h,t*0.8+0.25)*m*I*0.9*uGain, o);
         } else if (st < 2.5) {
           vec2 q = vec2(y*0.07 - uTime*spd, x*0.25+seed);

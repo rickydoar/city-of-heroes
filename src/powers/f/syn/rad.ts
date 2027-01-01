@@ -317,16 +317,16 @@ export function fusion(ctx: GameContext, hand: Vec3, core: Vec3, g: Vec3, r: num
   // Magnetic confinement: precessing rings of current around the plasma.
   const rings: { s: Strip; ax: THREE.Euler; k: number; sp: number }[] = [];
   for (let i = 0; i < 3; i++) {
-    const s = fx.strip({ c: i === 2 ? GAMMA : i % 2 ? VOLT2 : VOLT, n: 48, I: 1.6, speed: 2.5, style: 'flow', occ: 0.3 });
-    s.width = (u) => s.w * (0.6 + 0.4 * Math.sin(u * Math.PI)); s.alpha = (u) => Math.min(1, u * 6, (1 - u) * 6);
+    const s = fx.strip({ c: i === 2 ? GAMMA : i % 2 ? VOLT2 : VOLT, n: 48, I: 2, style: 'bolt' });
+    s.width = (u) => s.w * (1 - u * 0.6); s.alpha = (u) => Math.min(1, u * 8) * (1 - u);
     rings.push({ s, ax: new THREE.Euler(rnd(0, 3), rnd(0, 3), rnd(0, 3)), k: 1.35 + i * 0.2, sp: rnd(0.6, 1.2) * (i % 2 ? -1 : 1) });
   }
   const v = V(), tint = (q: (typeof rings)[0]) => q.s.c;
   const onRing = (q: (typeof rings)[0], a: number, o: Vec3) => o.set(Math.cos(a), 0, Math.sin(a)).multiplyScalar(S() * q.k + 1).applyEuler(q.ax).add(core);
   sc.live(Infinity, (dt, t, env) => {
     for (const q of rings) {
-      q.ax.y += dt * q.sp; q.ax.x += dt * q.sp * 0.4; q.s.a = env; q.s.w = 0.35 + S() * 0.16;
-      for (let i = 0; i < 48; i++) { onRing(q, (i / 47) * TAU * 0.75 + t * 3 * q.sp, v); q.s.set(i, v.x, v.y, v.z); }
+      q.ax.y += dt * q.sp; q.ax.x += dt * q.sp * 0.4; q.s.a = env; q.s.w = 1 + S() * 0.3;
+      for (let i = 0; i < 48; i++) { onRing(q, (1 - i / 47) * TAU * 0.75 + t * 3 * q.sp, v); v.y += Math.sin(i * 1.7 + t * 25) * 0.12; q.s.set(i, v.x, v.y, v.z); }
       if (Math.random() < dt * 16) { const a = rnd(0, TAU); fx.bolt(onRing(q, a, V()), onRing(q, a + 1.3, V()), { c: tint(q), w: 0.6, life: 0.14, br: 3, jag: 0.12 }); }
     }
   }, { fadeIn: 0.5, end: () => rings.forEach((q) => (q.s.dead = true)) });
@@ -338,7 +338,7 @@ export function fusion(ctx: GameContext, hand: Vec3, core: Vec3, g: Vec3, r: num
 
   // Three feeds braided from the hero's hand.
   [AMBER, GAMMA, VOLT].forEach((c, j) => {
-    const s = fx.strip({ c, n: 36, I: 1.8, speed: 3, style: 'flow' }); s.w = 0.5;
+    const s = fx.strip({ c, n: 36, I: 2, style: 'bolt' }); s.w = 0.8;
     const d = V(), u1 = V(), u2 = V();
     sc.live(dur, (_, t, env) => {
       s.a = env; d.subVectors(core, hand); u1.crossVectors(d, UP).normalize(); u2.crossVectors(u1, d).normalize();
@@ -357,7 +357,7 @@ export function fusion(ctx: GameContext, hand: Vec3, core: Vec3, g: Vec3, r: num
 
   return {
     bolt(p: Vec3) { fx.bolt(core, p, { c: VOLT, w: 1.3, life: 0.4, br: 7, I: 2 }); zap(fx, up(p, 1), 2); fx.crawl(p, 6, 5, VOLT); fx.plume(p, 4, { em: VOLT, heat: 1, cool: 0.3, col: ASH }); fx.lamp(up(p, 3), VOLT, 2.5, 20, 0.3); },
-    lance(p: Vec3) { lance(fx, core, p, 1.1, 0.4, AMBER, GAMMA); pop(fx, up(p, 1), 4.5, AMBER, GAMMA, 0.6); fx.debris(p, 6, 12, 0.25, { look: 'magma', heat: 1.4 }); },
+    lance(p: Vec3) { lance(fx, core, p, 0.8, 0.4, AMBER, SUN); pop(fx, up(p, 1), 4.5, AMBER, GAMMA, 0.6); fx.debris(p, 6, 12, 0.25, { look: 'magma', heat: 1.4 }); },
     implode() { inflow(sc, core, R * 0.6, 0xffffff, 400, { flat: 1, life: 0.35 }); },
     finish(mr: number) {
       sc.stop(0.05);

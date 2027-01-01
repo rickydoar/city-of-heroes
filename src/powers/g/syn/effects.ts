@@ -51,12 +51,13 @@ export function superconductor(ice: Fx, hand: Vec3, c: Vec3, r: number, bases: V
     fx.after(delay, () => { fx.plume(p, 5, { col: SNOW, a: 0.7, em: VOLT, heat: 1, cool: 0.4 }); ice.shards(up(p, 1), 16, 9, 0.2, { floor: p.y, up: 0.7 }); fx.heave(p, 2.2, 5, { size: 0.8, life: dur + 4 }); });
     const orb = sc.held('core', top, { em: VOLT, heat: 2, s0: 1.3, occ: 0.5, a: 0 }), halo = sc.held('glow', top, { em: VOLT, heat: 1.5, s0: 7, a: 0 });
     // current coiling up the pylon
-    const coil = fx.strip({ c: VOLT, n: 30, I: 1.8, speed: 3 }); coil.w = 0.35; coil.a = 0;
+    const coil = fx.strip({ c: VOLT, n: 30, I: 1.8, style: 'bolt' }); coil.w = 0.6; coil.a = 0;
     return { p, top, main, orb, halo, coil, pulse: 0, delay };
   });
   // The ring current and a dome of meridians.
-  const loop = fx.strip({ c: VOLT, n: 72, I: 1.3, speed: 4, style: 'flow', occ: 0.2 }); loop.w = 0.5; loop.a = 0;
-  loop.width = () => loop.w; loop.alpha = (u) => Math.min(1, u * 10, (1 - u) * 10);
+  const loop = fx.strip({ c: VOLT, n: 72, I: 1.8, style: 'bolt' }); loop.w = 1; loop.a = 0;
+  let ph = 0;
+  loop.width = () => loop.w; loop.alpha = (u) => Math.min(1, u * 10, (1 - u) * 10) * (0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(u * 18 - ph), 2));
   const crown = up(c, H + r * 0.45);
   const heart = sc.held('core', crown, { em: VOLT, heat: 2, s0: 0.1, occ: 0.5, a: 0 });
   const l = sc.own(fx.glow(up(c, 6), VOLT, 3, 36))!;
@@ -70,10 +71,11 @@ export function superconductor(ice: Fx, hand: Vec3, c: Vec3, r: number, bases: V
       q.coil.a = k;
       for (let i = 0; i < 30; i++) { const u = i / 29, a = u * 14 - t * 8 + j, w = 1.5 * (1 - u * 0.7); q.coil.set(i, q.p.x + (q.top.x - q.p.x) * u + Math.cos(a) * w, q.p.y + (q.top.y - q.p.y) * u, q.p.z + (q.top.z - q.p.z) * u + Math.sin(a) * w); }
     });
-    loop.a = on * env; loop.w = 0.45 + over * 0.6;
+    loop.a = on * env; loop.w = 1.1 + over; ph = t * 10;
     for (let i = 0; i < 72; i++) {
       const u = (i / 71) * n * 0.98 + t * (1.5 + over * 3), j = Math.floor(u) % n, f = u - Math.floor(u), A = pylons[j].top, B = pylons[(j + 1) % n].top;
-      loop.set(i, A.x + (B.x - A.x) * f, A.y + (B.y - A.y) * f + Math.sin(f * Math.PI) * 0.8, A.z + (B.z - A.z) * f);
+      const e = Math.sin(f * Math.PI), jit = (Math.sin(u * 23 + t * 31) + Math.sin(u * 41 - t * 17)) * 0.18 * e;
+      loop.set(i, A.x + (B.x - A.x) * f + jit, A.y + (B.y - A.y) * f + e * 0.8 + jit, A.z + (B.z - A.z) * f - jit);
     }
     heart.alpha = on * env; heart.size = 0.8 + (t / dur) * 2 + over * 1.5;
     l.k = 0.7 + Math.random() * 0.4 + over * 0.5;
@@ -293,7 +295,8 @@ export function avalanche(ice: Fx, hand: () => Vec3, from: Vec3, d: Vec3, len: n
   const rocks: Rock[] = [];
   const cloud: { s: Spr; o: number; y: number; z: number; size: number; ph: number }[] = [];
   const center = from.clone(); let done = false, W = 5, lastMark = 0, y = from.y;
-  const at = (o: number, z: number, h: number, out = V()) => out.copy(center).addScaledVector(side, o * W).addScaledVector(d, z - o * o * W * 0.45).setY(y + h);
+  let trail = 0;
+  const at = (o: number, z: number, h: number, out = V()) => out.copy(center).addScaledVector(side, o * W).addScaledVector(d, Math.max(-trail, z - o * o * W * 0.45)).setY(y + h);
   const tmp = V();
 
   return {
@@ -302,13 +305,13 @@ export function avalanche(ice: Fx, hand: () => Vec3, from: Vec3, d: Vec3, len: n
       const p = fx.ground(from.clone().addScaledVector(d, 1.5));
       ice.decal(p, 8, { grow: 0.4, life: 8 });
       for (let i = 0; i < 9; i++) { const o = d.clone().applyAxisAngle(UP, (i / 8 - 0.5) * 2.6); ice.ice(i % 2 ? 'spire' : 'splinter', fx.ground(p.clone().addScaledVector(o, rnd(4, 7))), rnd(1.2, 2.4), { dir: tilt(o.x, o.z, 0.9), life: 3.5, delay: 0.03 * (i % 3), clarity: 0.7 }); }
-            fx.skirt(p, 10, { col: SNOW }); fx.shock(up(p, 1), 16, { c: FROST, I: 1.6, life: 0.7 }); coldFront(fx, p, 16);
+      fx.skirt(p, 10, { col: SNOW }); fx.shock(up(p, 1), 16, { c: FROST, I: 1.6, life: 0.7 }); coldFront(fx, p, 16);
       fx.debris(p, 10, 16, 0.2, { dir: d });
       ice.shards(up(p, 1), 50, 16, 0.3, { dir: d, floor: p.y });
 
       for (let i = 0, n = Math.round(34 * Math.max(0.6, fx.q)); i < n; i++) {
-        const big = i < 10, s = big ? rnd(2.2, 3.4) : rnd(0.8, 1.8);
-        rocks.push({ c: ice.ice('chunk', from, s, { life: 6, frost: big ? 0.4 : 0.3, clarity: 0.5, grow: 0.2 }), o: rnd(-1, 1) * (big ? 0.7 : 1), s, z: big ? rnd(-7, -3) : rnd(-9, 0), ph: rnd(0, 9), ax: side.clone().add(rdir().multiplyScalar(0.3)).normalize(), sp: rnd(4, 9) });
+        const big = i < 10, s = big ? rnd(1.8, 2.8) : rnd(0.8, 1.6);
+        rocks.push({ c: ice.ice('chunk', from, s, { life: 6, frost: big ? 0.4 : 0.3, clarity: 0.5, grow: 0.7, mode: 'scale' }), o: rnd(-1, 1) * (big ? 0.7 : 1), s, z: big ? rnd(-7, -3) : rnd(-9, 0), ph: rnd(0, 9), ax: side.clone().add(rdir().multiplyScalar(0.3)).normalize(), sp: rnd(4, 9) });
       }
       // The powder cloud: a churning wall that towers behind the front.
       for (let i = 0, n = Math.round(64 * Math.max(0.5, fx.q)); i < n; i++) {
@@ -319,7 +322,7 @@ export function avalanche(ice: Fx, hand: () => Vec3, from: Vec3, d: Vec3, len: n
       }
     },
     move(c: Vec3, w: number, u: number, dt: number, t: number) {
-      center.copy(c); W = w; y += (fx.floor(c.x, c.z, y + 2) - y) * Math.min(1, dt * 10);
+      center.copy(c); W = w; trail = Math.max(0, u * len - 3); y += (fx.floor(c.x, c.z, y + 2) - y) * Math.min(1, dt * 10);
       const H = 3 + 7 * out3(u * 1.5), grow = out3(u * 5);
       for (const r of rocks) {
         at(r.o, r.z, 0, r.c.pos);

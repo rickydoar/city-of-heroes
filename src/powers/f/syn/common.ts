@@ -99,7 +99,7 @@ export function pop(fx: SynFx, p: Vec3, r: number, c: C, c2: C, nat = 0) {
 /** Energy lance from a to b. */
 export function lance(fx: SynFx, a: Vec3, b: Vec3, w: number, life: number, c: C, c2: C) {
   fx.stream(a, b, { c, w: w * 1.6, life, style: 'beam', I: 2.2, speed: 4, grow: 0.05, occ: 0.4 });
-  fx.stream(a, b, { c: c2, w: w * 2.6, life: life * 1.3, style: 'flow', I: 1.2, speed: 3, grow: 0.07, wobble: w * 0.5 });
+  fx.stream(a, b, { c: c2, w: w * 2, life: life * 1.3, style: 'flow', I: 1.3, speed: 3, grow: 0.07, wobble: w * 0.5 });
 }
 
 /** Lingering contaminated ground. */
