@@ -239,7 +239,7 @@ export const breath = (o: Base & { len: number; dur?: number; sweep?: number; wi
     let L = o.len; const q = V();
     for (let s = 1; s <= 24; s++) { q.copy(m).addScaledVector(dir, (o.len * s) / 24); if (q.y < b.floor(q.x, q.z)) { L = Math.min(o.len, (o.len * s) / 24 + width * 0.5); break; } }
     const end = m.clone().addScaledVector(dir, L); light.position.copy(end);
-    if (beam) beam.set(m, end, width * 0.4); if (jet) jet.set(m, end, width * 0.5);
+    if (beam) beam.set(m, end, width * 0.4); if (jet) jet.set(m, end, width * 0.35);
     const n = beam ? (Math.random() < 0.5 ? 1 : 0) : b.fx.n(E.hot ? 5 : 4);
     for (let i = 0; i < n; i++) {
       const sp = o.len / (jet ? 1.0 : 0.7); const v = dir.clone().add(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(beam ? 0.03 : 0.07)).multiplyScalar(sp * rnd(0.8, 1.1)); const life = (L / sp) * rnd(0.9, 1.15);
@@ -251,9 +251,9 @@ export const breath = (o: Base & { len: number; dur?: number; sweep?: number; wi
       else if (!beam) {
         // a dense liquid core inside a looser mist
         const st = m.clone().addScaledVector(v, rnd(0, dt * 2));
-        if (i === 0) b.fx.puff(st, v, width * 0.5, life, E.smoke, 0.3, { size1: width * 2.2, drag: 0, grav: 0, fadeIn: 0.02, fadeOut: 0.25 });
+        if (i === 0 && Math.random() < 0.4) b.fx.puff(st, v, width * 0.4, life, E.smoke, 0.2, { size1: width * 1.6, drag: 0, grav: 0, fadeIn: 0.02, fadeOut: 0.25 });
         const core = dir.clone().add(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(0.03)).multiplyScalar(sp);
-        if (i % 2) b.fx.puff(st, core, width * 0.4, life, E.smoke, 0.6, { size1: width * 1.2, drag: 0, grav: 0, glow: 1.2, fadeIn: 0.05, fadeOut: 0.3, f0: 20, f1: 45 });
+        if (i === 1) b.fx.puff(st, core, width * 0.3, life, E.smoke, 0.5, { size1: width * 0.8, drag: 0, grav: 0, glow: 1.2, fadeIn: 0.05, fadeOut: 0.3, f0: 20, f1: 45 });
         b.fx.spark.emit({ p: m, v: v.clone().multiplyScalar(1.1), size: Math.max(0.06, width * 0.04), life, color: E.glow, glow: 1.2, grav: 9, fadeIn: 0, stretch: 0.05 });
       }
       if (E.hot && Math.random() < 0.3) b.fx.sparks(m, 1, sp, E.glow, Math.max(0.1, width * 0.05), dir);

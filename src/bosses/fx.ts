@@ -232,15 +232,15 @@ uniform sampler2D noise; uniform vec3 color; uniform vec3 lightC; uniform float 
 void main(){
   vec2 uv = vec2(vUv.x*3.0, vUv.y*len*0.05 - time*5.0);
   float n = texture2D(noise, uv).g, n2 = texture2D(noise, uv*vec2(2.0, 1.7) + 0.4).r;
-  float body = vFace*(1.4 - vUv.y*0.6) + (n - 0.5)*0.9 + (n2 - 0.5)*0.5;
+  float body = vFace*(1.3 - vUv.y*0.5) + (n - 0.5)*1.1 + (n2 - 0.5)*0.7;
   float a = smoothstep(0.35, 0.9, body) * smoothstep(0.0, 0.03, vUv.y) * smoothstep(1.0, 0.75, vUv.y);
-  vec3 c = color*lightC*(0.55 + 0.9*n + 0.5*vFace*vFace);
-  gl_FragColor = vec4(c, a*alpha*0.95);
+  vec3 c = color*lightC*(0.3 + 0.7*n*n2*2.0 + 0.6*pow(vFace, 4.0));
+  gl_FragColor = vec4(c, a*alpha*0.75);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
 const JVERT = `uniform float time; uniform sampler2D noise; varying vec2 vUv; varying float vFace;
-void main(){ vUv = uv; float n = texture2D(noise, vec2(uv.x*2.0, uv.y*3.0 - time*4.0)).r; vec3 p = position; p.xz *= (0.35 + uv.y*1.3)*(0.8 + n*0.5);
+void main(){ vUv = uv; float n = texture2D(noise, vec2(uv.x*2.0, uv.y*3.0 - time*4.0)).r; vec3 p = position; p.xz *= (0.4 + uv.y*0.7)*(0.85 + n*0.4);
   vec4 mv = modelViewMatrix*vec4(p,1.0); vFace = abs(dot(normalize(normalMatrix*normal), normalize(-mv.xyz))); gl_Position = projectionMatrix*mv; }`;
 
 export interface Telegraph { mesh: THREE.Mesh; set(prog: number): void; move(p: THREE.Vector3, yaw?: number): void; end(): void }
