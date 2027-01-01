@@ -162,3 +162,62 @@ export async function unlockChosen() {
   for (let i = 0; i < 400 && (ctx.powers.owned().length === had || game.state.phase !== 'playing'); i++) { step(); await wait(50); }
   return `  Now holding: ${ctx.powers.owned().map((id) => ctx.powers.defs.get(id)!.name).join(', ')}`;
 }
+
+// ---------- buying a synergy ----------
+const synDef = () => ctx.powers.synergies.find((s) => s.id === 'syn.thermalShock')!;
+const txt = (sel: string) => [...(document.querySelector(sel)?.querySelectorAll('small,h1,h2,p') ?? [])].map((e) => e.textContent).join(' / ');
+
+/** Level a Fire hero to 10 and bring up the second pick with Ice on offer. */
+export async function synStart() {
+  await begin('fire', 3);
+  m.reset(); ctx.monsters.despawn();
+  while (game.state.level < 10) { game.addXp(game.state.xpToNext - game.state.xp, 'Test'); game.offer = ['ice', 'flight', 'earth', 'speed']; }
+  for (let i = 0; i < 300 && game.state.phase === 'playing'; i++) step();
+  for (let i = 0; i < 45; i++) { step(); await wait(10); }
+  return `Level ${game.state.level}: offered "${document.querySelector('.sel-head h1')?.textContent}"`;
+}
+
+/** Step until the HUD announces something about synergies. */
+export async function synNotice() {
+  for (let i = 0; i < 200; i++) { step(3); await wait(50); const t = txt('.banner'); if (/synerg/i.test(t)) return `HUD banner: ${t}`; }
+  return 'HUD banner: nothing about synergies';
+}
+
+/** Describe the synergy and press its key at a passive monster. */
+export async function synState() {
+  const s = synDef(), pw: any = ctx.powers, mon: any = ctx.monsters;
+  const on = pw.activeSynergies().some((a: any) => a.id === s.id);
+  const slot = ctx.powers.slots().find((q) => q.slot === 'synergy1')!;
+  game.graceT = 0; p.invulnerable = false;
+  const yaw = g.rig.yaw;
+  mon.passive = true;
+  const h = mon.spawn('hound', p.position.clone().add(new THREE.Vector3(-Math.sin(yaw) * 10, 0, -Math.cos(yaw) * 10)), { level: 10 });
+  h.maxHealth = h.health = 1e6;
+  const aim = () => { const t = h.position.clone().setY(h.position.y + 0.5).sub(ctx.camera.position); g.rig.yaw = Math.atan2(-t.x, -t.z); g.rig.pitch = Math.atan2(t.y, Math.hypot(t.x, t.z)); };
+  for (let i = 0; i < 10; i++) { aim(); step(); }
+  let cast = false, dealt = 0;
+  const offs = [ctx.events.on('ability:cast', (e) => { if (e.abilityId === s.ability?.id) cast = true; }), ctx.events.on('entity:damaged', (e) => { if (e.target === h) dealt += e.dealt; })];
+  p.energy = p.maxEnergy;
+  g.input.press('synergy1'); step(); g.input.release('synergy1');
+  step(90);
+  offs.forEach((o) => o());
+  mon.despawn(); mon.passive = false;
+  return [`  ${s.name}: ${on ? 'ACTIVE' : 'inactive'}   talent points left: ${game.state.talentPoints}   synergy slot ${pw.bindings.label('synergy1')}: ${slot.ability?.name ?? 'empty'}`,
+    `  Pressing ${pw.bindings.label('synergy1')}: ${cast ? `${s.name} fired and dealt ${Math.round(dealt)} damage` : 'nothing happened'}`];
+}
+
+export function synInvest() {
+  const pw: any = ctx.powers;
+  for (const id of pw.owned()) for (let i = 0; i < 3; i++) pw.learn(pw.defs.get(id).talents.find((n: any) => pw.canLearn(n.id)).id);
+  return 'Spent 3 talent points in each power\'s tree';
+}
+
+export async function synBoard() {
+  step(3);
+  const tab = document.querySelector<HTMLElement>('.t-tab.syn')!;
+  if (!tab.classList.contains('on')) tab.click();
+  step(3);
+  const card = document.querySelector('.t-syn .syncard')!;
+  const buy = card.querySelector<HTMLButtonElement>('[data-a=buysyn]');
+  return { buy: !!buy, line: `Talent screen: ${card.querySelector('h3')?.textContent} is "${card.querySelector('.state')?.textContent}"${buy ? `, button "${[...buy.children].map((c) => c.textContent).join(', ')}"` : ', no way to spend a point on it'}` };
+}

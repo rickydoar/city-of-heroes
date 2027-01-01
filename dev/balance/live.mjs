@@ -1,5 +1,5 @@
 // Plays scripted checks in the full game (real city, HUD and missions) and prints what happened.
-// Usage: node dev/balance/live.mjs [freeze|opening|pack|unlocks|all] [--powers a,b] [--seeds 1] [--root dir] [--shot file.png] (for unlocks, --shot is a path prefix)
+// Usage: node dev/balance/live.mjs [freeze|opening|pack|unlocks|synergy|all] [--powers a,b] [--seeds 1] [--root dir] [--shot file.png] (for unlocks and synergy, --shot is a path prefix)
 import { cpSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { launch, ROOT, serve } from './browser.mjs';
@@ -26,6 +26,31 @@ try {
       if (shot) { await b.ev('__game.draw()'); await new Promise((ok) => setTimeout(ok, 1500)); await b.ev('__game.draw()'); const s = await b.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${shot}-${r.level}.png`, Buffer.from(s.result.data, 'base64')); }
       await b.ev(`document.querySelector('.select [data-a=choose]').click()`);
       say(await b.ev('__live.unlockChosen()'));
+    }
+  }
+  if (which === 'synergy') {
+    const key = async (code, k, vk) => { for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, code, key: k, windowsVirtualKeyCode: vk }); await b.ev('__game.step(3, 1 / 30, false)'); };
+    const snap = async (n) => { if (!shot) return; await b.ev('__game.draw()'); await new Promise((ok) => setTimeout(ok, 1500)); await b.ev('__game.draw()'); const s = await b.send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${shot}-${n}.png`, Buffer.from(s.result.data, 'base64')); };
+    const state = async () => { for (const l of await b.ev('__live.synState()')) say(l); };
+    say('Fire Control hero levels up and takes Ice Control');
+    say(await b.ev('__live.synStart()'));
+    await snap('select');
+    await b.ev(`document.querySelector('.select [data-a=choose]').click()`);
+    say(await b.ev('__live.unlockChosen()'));
+    say(await b.ev('__live.synNotice()'));
+    await snap('notice');
+    await state();
+    say(await b.ev('__live.synInvest()'));
+    await state();
+    await key('KeyT', 't', 84);
+    const board = await b.ev('__live.synBoard()');
+    say(board.line);
+    await snap('board');
+    if (board.buy) {
+      await b.ev(`document.querySelector('.t-syn [data-a=buysyn]').click()`);
+      say('Spent a talent point on the synergy');
+      await key('KeyT', 't', 84);
+      await state();
     }
   }
   if (which === 'freeze' || which === 'all') {

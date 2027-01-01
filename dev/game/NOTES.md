@@ -20,7 +20,8 @@ Create them in that order and assign `ctx.powers` and `ctx.game` before `createU
 ## Progression
 
 - Powers are picked at the levels in `POWER_PICK_LEVELS` (1, 10, 20). Owed picks are recomputed from the level on load, so older saves receive any they are missing.
-- Synergies need at most `SYNERGY_POINTS` (3) in each tree, or `TRIAD_POINTS` (6) for three-power synergies.
+- A synergy can be bought for `SYNERGY_COST` (1) talent point once all its powers are owned: `powers.learn(synergyId)`. `powers.availableSynergies()` lists the unbought ones. `autoSpend` buys them first, and `respec` refunds them.
+- Saves record bought synergies in `powers.synergies`. A save without that field keeps the synergies the old rule gave it (3 points per tree, 6 for three powers) free until the next respec.
 - `xpToNext(L) = 100 + 45(L-1) + 6(L-1)^2`: 100 at level 1, about 3,100 at 20, about 11,000 at 40.
 - An on-level basic kill is worth `xpToNext / (6 + 0.34(L-1))`. `MonsterInfo.xp` is used as a relative weight against the median of its tier (0.5x to 3x). Elites give 3x, bosses 15x. Entities tagged `summon`, `summoned`, `noxp`, `noXp` or `structure` give none.
 - Missions must call `game.addXp` themselves. `challenge:completed` only displays its `xp`.
@@ -38,7 +39,7 @@ Any of `level`, `powers`, `showcase`, `play`, `chapter`, `screen`, `skipintro` s
 |---|---|
 | `level=1..60`, `powers=a,b,c` | Starting level and powers |
 | `showcase` | Level 60 with random powers |
-| `spend=N` / `spend=0`, `focus`, `talents=id,id` | Talent spending |
+| `spend=N` / `spend=0`, `focus`, `talents=id,id` | Talent spending. `talents` also takes synergy ids |
 | `xp=0.5` | Fraction of the current level |
 | `screen=talents[:synergy]\|loadout\|map\|journal\|bestiary\|settings\|pause\|select` | Open a screen |
 | `offer=a,b,c,d` | Force the first offer |
@@ -52,7 +53,7 @@ Contract events emitted: `game:phase`, `xp:gained`, `level:up`, `power:offered`,
 Contract events consumed: `entity:killed`, `entity:damaged`, `world:destroyed`, `boss:spawned`, `challenge:*`, `player:died`, `notify`, `ability:cast`.
 
 Custom events emitted:
-- `ability:unlocked {ability, slot}`, `synergy:unlocked {synergy}`, `ability:denied {slot, reason}`
+- `ability:unlocked {ability, slot}`, `synergy:available {synergies}`, `synergy:unlocked {synergy}`, `ability:denied {slot, reason}`
 - `game:reset`, `game:saved`
 - `settings:changed {quality, master, music, sfx, ambience, sensitivity, invertY, fov, shake, difficulty, ...}`
 - `bindings:changed {slot: code}`, `waypoint:set {position, objective}`

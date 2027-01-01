@@ -13,6 +13,8 @@ node dev/balance/live.mjs all                            # scripted checks in th
 
 Suites: `targets` (late-game fight lengths against the ranges in `report.mjs`), `opening`, `pack` (roaming pack, cooldowns ready), `growth` (the same four monsters at each level), `hits` (basic attacks to kill one monster), `talents`, `group` (cooldowns partly spent), `elite`, `boss`, `dummy`, `synergy`, `freeze`, `pace`, `all`.
 
-Options: `--powers`, `--levels`, `--bosses`, `--seeds`, `--bossSeeds`, `--workers`, `--build solo|campaign` (packs and bosses default to campaign), `--out`, `--root`, `--job '<json>'`, `--timeout`.
+Options: `--powers`, `--levels`, `--bosses`, `--seeds`, `--bossSeeds`, `--workers`, `--build solo|campaign` (packs and bosses default to campaign), `--out`, `--root`, `--job '<json>'`, `--timeout`, `--nosyn`, `--syn`, `--synLevel`.
 
-Results go to `dev/balance/out/`. Tables show seconds / damage taken as % of max health / deaths. Fights happen on open flat ground with a few street props; `live.mjs` uses the real city; `node dev/balance/live.mjs unlocks` checks when new powers are offered. Builds are in `builds.ts`.
+Results go to `dev/balance/out/`. Tables show seconds / damage taken as % of max health / deaths. Fights happen on open flat ground with a few street props; `live.mjs` uses the real city; `node dev/balance/live.mjs unlocks` checks when new powers are offered. `node dev/balance/live.mjs synergy` checks that a synergy activates only once bought. Builds are in `builds.ts`.
+
+Builds buy every synergy their powers allow and pay for them out of their deepest tree. `--nosyn` skips that for pack, group, elite and boss fights. The `synergy` suite buys one synergy at a time (level 20 for pairs, 30 for three powers) and compares it with spending the same point in a tree.

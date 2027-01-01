@@ -133,7 +133,7 @@ export function report(data) {
   const fr = of('freeze');
   if (fr.length) out.push('\nFROST LANCES TO FREEZE\n' + fr.sort((a, b) => a.level - b.level).map((r) => `L${r.level}: ` + r.out.map((o) => `${o.kind} ${o.froze || (o.alive ? 'never' : 'died@' + o.shots)}`).join(', ')).join('\n'));
   const sy = synergyRows(data);
-  if (sy.length) out.push('\nSYNERGIES (dps on a cluster with / without)\n' + table(['synergy', 'with', 'without', 'gain'], sy.map((s) => [s.id, f(s.on), f(s.off), f(s.gain, 2) + 'x'])));
+  if (sy.length) out.push('\nSYNERGIES (dps on a cluster with the synergy bought / with its cost spent in the trees)\n' + table(['synergy', 'with', 'without', 'gain'], sy.map((s) => [s.id, f(s.on), f(s.off), f(s.gain, 2) + 'x'])));
   const pc = pace(data);
   if (pc) {
     out.push('\nACTIVITIES\n' + table(['level', 'kind', 'power', 'time', 'xp lv', 'taken', 'deaths', 'result'], of('activity').sort((a, b) => a.level - b.level).map((r) => [r.level, r.act + (r.ch !== undefined ? '*' : ''), r.power, f(r.time), f(r.xp, 2), f(r.taken), r.deaths, r.won ? 'won' : r.reason || 'timeout'])));

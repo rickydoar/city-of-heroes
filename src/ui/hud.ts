@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MAX_LEVEL, POWER_PICK_LEVELS, type DamageType, type Entity, type Objective, type SlotId, type Vec3 } from '@/contracts';
+import { MAX_LEVEL, POWER_PICK_LEVELS, SYNERGY_COST, type DamageType, type Entity, type Objective, type SlotId, type SynergyDef, type Vec3 } from '@/contracts';
 import { clamp } from '@/game/util';
 import { cap, DMG_COLOR, dmgChip, esc, fmtDist, fmtNum, fmtTime, h, html, KIND_CSS, retrigger, text, $, type UI } from './dom';
 import { icon } from './icons';
@@ -104,7 +104,13 @@ export class Hud {
     ev.on('boss:spawned', (e) => this.banner(`<small>Warning · Apex threat</small><h2>${esc((e.entity as any).title ?? e.entity.name)}</h2>`, 'bossn', 3.5));
     ev.on('loadout:changed', () => this.refreshSlots());
     ev.onAny('ability:unlocked', (e) => this.toast(`New ability: <b>${esc(e.ability.name)}</b>${e.slot ? ` <kbd>${esc(ui.pw.bindings.label(e.slot))}</kbd>` : ' · assign it in the ability bar'}`, 'reward', true));
-    ev.onAny('synergy:unlocked', (e) => { this.banner(`<small>Synergy discovered</small><h2>${esc(e.synergy.name)}</h2><p>${e.synergy.powers.map((p: any) => esc(ui.pw.defs.get(p)?.name ?? p)).join(' + ')}</p>`, 'syn', 3.6); ui.sfx('ui.synergy'); });
+    ev.onAny('synergy:available', (e) => {
+      const list: SynergyDef[] = e.synergies, one = list.length === 1;
+      const cost = `${SYNERGY_COST} talent point${one ? '' : ' each'}`;
+      this.banner(`<small>${one ? 'Synergy available' : `${list.length} synergies available`}</small><h2>${list.map((s) => esc(s.name)).join(' · ')}</h2><p>Press <kbd>T</kbd> to learn ${one ? 'it' : 'them'} for ${cost}</p>`, 'syn', 5);
+      ui.sfx('ui.synergy');
+    });
+    ev.onAny('synergy:unlocked', (e) => { this.banner(`<small>Synergy learned</small><h2>${esc(e.synergy.name)}</h2><p>${e.synergy.powers.map((p: any) => esc(ui.pw.defs.get(p)?.name ?? p)).join(' + ')}</p>`, 'syn', 3.6); ui.sfx('ui.synergy'); });
     ev.onAny('ability:denied', (e) => { const s = this.slots.get(e.slot); if (s) retrigger(s.el, 'deny'); if (e.reason === 'energy') retrigger(this.q('.bar.en'), 'deny'); });
     for (const k of ['story:line', 'dialogue', 'subtitle', 'ui:subtitle', 'missions:dialogue', 'dialog']) ev.onAny(k, (e) => this.say(e));
     for (const k of ['story:chapter', 'ui:banner', 'missions:chapter', 'chapter:started']) ev.onAny(k, (e) => e && this.banner(`<small>${esc(e.act ?? e.kicker ?? e.subtitle ?? e.sub ?? '')}</small><h2>${esc(e.title ?? e.text ?? '')}</h2>${e.brief ?? e.body ? `<p>${esc(e.brief ?? e.body)}</p>` : ''}`, 'chapter', 4.5));
@@ -323,7 +329,8 @@ export class Hud {
     if (tr !== this.objKey) { this.objKey = tr; this.q('.tracker').innerHTML = tr; }
 
     // callouts & hints
-    html(this.q('.callout'), s.phase !== 'playing' ? '' : s.pendingPicks > 0 ? `<div class="co pick"><kbd>N</kbd> Choose your new power</div>` : s.talentPoints > 0 && pw.owned().length ? `<div class="co"><kbd>T</kbd> ${s.talentPoints} talent point${s.talentPoints > 1 ? 's' : ''}</div>` : '');
+    const synN = s.talentPoints >= SYNERGY_COST ? pw.availableSynergies().length : 0;
+    html(this.q('.callout'), s.phase !== 'playing' ? '' : s.pendingPicks > 0 ? `<div class="co pick"><kbd>N</kbd> Choose your new power</div>` : s.talentPoints > 0 && pw.owned().length ? `<div class="co"><kbd>T</kbd> ${s.talentPoints} talent point${s.talentPoints > 1 ? 's' : ''}${synN ? ` · ${synN} synerg${synN > 1 ? 'ies' : 'y'} available` : ''}</div>` : '');
     html(this.q('.hints'), s.phase === 'intro' ? `<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span><span><kbd>Shift</kbd> Run</span>` : `<span><kbd>T</kbd> Talents</span><span><kbd>K</kbd> Abilities</span><span><kbd>M</kbd> Map</span><span><kbd>B</kbd> Bestiary</span>`);
     const pr = this.prompt ?? (game as any).prompt ?? this.extPrompt();
     html(this.q('.prompt'), pr ? `<div class="pr"><kbd>${esc(pr.key ?? 'F')}</kbd><span>${esc(pr.text)}</span>${pr.progress !== undefined ? `<div class="bar"><i class="fill" style="transform:scaleX(${clamp(pr.progress, 0, 1)})"></i></div>` : ''}</div>` : '');

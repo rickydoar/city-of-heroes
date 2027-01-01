@@ -1,5 +1,6 @@
 // In-page driver: stages fights in the running game and steps it without drawing.
 import * as THREE from 'three';
+import * as contracts from '@/contracts';
 import { powerScale, type Entity, type GameContext, type PowerId } from '@/contracts';
 import { makeRng } from '@/core/util';
 import { preload } from '@/monsters/monster';
@@ -8,9 +9,8 @@ import { ACT_XP, createActivity, type ActKind, type Activity } from '@/missions/
 import { CHAPTERS } from '@/missions/story';
 import * as progression from '@/game/progression';
 import { killReward, killsPerLevel, xpToNext } from '@/game/progression';
-import { synergyReq } from '@/game/powers';
 import { Bot } from './bot';
-import { barFor, isBasic, campaignBuild, evenBuild, ranksFor, soloBuild, type Build } from './builds';
+import { barFor, isBasic, campaignBuild, evenBuild, payFor, ranksFor, soloBuild, type Build } from './builds';
 
 const g = (window as any).__game;
 const ctx: GameContext = g.ctx;
@@ -18,6 +18,8 @@ const pw: any = ctx.powers, game: any = ctx.game, p: any = ctx.player, mon: any 
 const DT = 1 / 30;
 // Older checkouts measured with this harness keep the budget inline.
 const packBudget = (l: number): number => mon.packBudget?.(l) ?? 3 + Math.min(4, l / 10);
+// Older checkouts measured with this harness unlock synergies for free.
+const synCost: number = (contracts as any).SYNERGY_COST ?? 0;
 const GROUND = 5;
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // Nothing is drawn, so drop pending buffer uploads and age lights the way a drawn frame would.
@@ -88,7 +90,7 @@ export async function init() {
   for (let i = 0; m && !m.loaded && i < 300; i++) await new Promise((r) => setTimeout(r, 100));
   const talents: Record<string, any[]> = {};
   for (const d of pw.defs.values()) talents[d.id] = d.talents.map((n: any) => ({ id: n.id, name: n.name, req: n.requires ?? [], pts: n.requiresPoints ?? 0, grants: n.grants }));
-  return { talents, powers: [...pw.defs.keys()], synergies: pw.synergies.map((s: any) => ({ id: s.id, name: s.name, powers: s.powers, req: synergyReq(s), active: !!s.ability })) };
+  return { talents, powers: [...pw.defs.keys()], synergies: pw.synergies.map((s: any) => ({ id: s.id, name: s.name, powers: s.powers, cost: synCost, active: !!s.ability })) };
 }
 
 function clearArena() {
@@ -108,7 +110,7 @@ function clutter(seed: number) {
   put('car', -14, -8); put('car', 15, -22);
 }
 
-function setup(b: Build, seed: number, opts: { spend?: boolean; noSyn?: boolean; talents?: string[] } = {}) {
+function setup(b: Build, seed: number, opts: { spend?: boolean; noSyn?: boolean; onlySyn?: string; talents?: string[] } = {}) {
   rec = null; liveXp = false;
   clearArena();
   reseed(seed);
@@ -123,10 +125,14 @@ function setup(b: Build, seed: number, opts: { spend?: boolean; noSyn?: boolean;
   g.rig.yaw = p.yaw = 0; g.rig.pitch = -0.12;
   const all = pw.synergies;
   if (opts.noSyn) pw.synergies = [];
-  const ranks = opts.talents ? Object.fromEntries(opts.talents.map((t) => [t, 1])) : opts.spend === false ? {} : ranksFor(pw.defs, b);
+  else if (opts.onlySyn) pw.synergies = all.filter((s: any) => s.id === opts.onlySyn);
+  const planned = !opts.talents && opts.spend !== false;
+  // A typical player buys every synergy on offer and pays for it out of the trees.
+  const synergies: string[] = planned ? pw.synergies.filter((s: any) => s.powers.every((q: PowerId) => b.powers.includes(q))).map((s: any) => s.id) : [];
+  const ranks = opts.talents ? Object.fromEntries(opts.talents.map((t) => [t, 1])) : planned ? ranksFor(pw.defs, payFor(b, synergies.length * synCost)) : {};
   pw.silently(() => {
-    pw.restore({ owned: b.powers, ranks }, b.level);
-    pw.restore({ owned: b.powers, ranks, slots: barFor(pw, b) }, b.level);
+    pw.restore({ owned: b.powers, ranks, synergies }, b.level);
+    pw.restore({ owned: b.powers, ranks, synergies, slots: barFor(pw, b) }, b.level);
   });
   pw.synergies = all;
   pw.resetCooldowns();
@@ -203,7 +209,7 @@ export async function run(j: Job) {
   const at = new THREE.Vector3(0, GROUND, -22);
   switch (j.kind) {
     case 'group': case 'elite': {
-      setup(b, j.seed, { spend: j.spend });
+      setup(b, j.seed, { spend: j.spend, noSyn: j.off });
       if (j.kind === 'group') warmUp(j.seed);
       let list: Entity[];
       if (j.kind === 'group') list = neutral(() => mon.spawnGroup(at, j.level, 3 + Math.min(4, j.level / 10), { group: 'sim', alert: true }));
@@ -218,7 +224,7 @@ export async function run(j: Job) {
     }
     case 'pack': {
       // A roaming pack met on a furnished street with every cooldown ready.
-      setup(b, j.seed, { spend: j.spend, talents: j.talents });
+      setup(b, j.seed, { spend: j.spend, talents: j.talents, noSyn: j.off });
       for (let i = 0; i < 6; i++) ctx.props.spawn(i % 2 ? 'car' : 'bin', new THREE.Vector3(i % 2 ? 7 : -7, GROUND + 1, -12 - i * 3), 1);
       const list: Entity[] = neutral(() => mon.spawnGroup(at, j.level, packBudget(j.level) + 0.5, { group: 'sim', alert: true }));
       const f = await fight(j.seed, j.limit ?? 60, () => !foes().length);
@@ -263,7 +269,7 @@ export async function run(j: Job) {
     case 'boss': {
       const kind = j.boss ?? `boss.${j.level}`;
       await ctx.bosses!.preload!(kind);
-      setup(b, j.seed);
+      setup(b, j.seed, { noSyn: j.off });
       const def = (ctx.bosses as any).defs.find((d: any) => d.kind === kind);
       const boss: any = ctx.bosses!.spawnBoss(new THREE.Vector3(0, GROUND, -(25 + def.radius * 1.5)), j.level, kind);
       for (let i = 0; !boss.rig && i < 100; i++) await new Promise((r) => setTimeout(r, 20));
@@ -304,7 +310,7 @@ export async function run(j: Job) {
     }
     case 'dummy': case 'synergy': {
       // Sustained output against a passive, unkillable target (or a cluster for synergies).
-      setup(b, j.seed, { noSyn: j.off });
+      setup(b, j.seed, { noSyn: j.off, onlySyn: j.syn });
       mon.passive = true;
       const n = j.kind === 'synergy' ? 5 : 1;
       const list: any[] = [];

@@ -249,7 +249,7 @@ export class Game implements GameSystem, GameModule {
     this.state.talentPoints = level;
     ctx.player.teleport(ctx.world.startPoint.clone());
     this.pw.silently(() => {
-      this.pw.restore({ owned: powers, ranks: {}, slots: undefined as any }, level);
+      this.pw.restore({ owned: powers, ranks: {}, slots: undefined as any, synergies: [] }, level);
       for (const t of (q.get('talents') ?? '').split(',').filter(Boolean)) this.pw.learn(t);
       const spend = q.get('spend');
       if (!q.has('talents') && spend !== '0' && spend !== 'none' && (powers.length && (level > 1 || spend))) {
@@ -400,6 +400,10 @@ export class Game implements GameSystem, GameModule {
     this.ctx.player.avatar.setForm('hero', 0);
     if (Number.isFinite(d.tod)) safe('tod', () => this.ctx.render.setTimeOfDay(d.tod));
     this.enterPlay();
+    if (!Array.isArray(d.powers.synergies) && this.pw.owned().length > 1) {
+      const kept = this.pw.activeSynergies().length;
+      this.ctx.events.emit('notify', { text: `Synergies now cost talent points.${kept ? ` You keep the ${kept === 1 ? 'one' : kept} you had until you reset talents.` : ''}`, kind: 'info' });
+    }
     return true;
   }
 
