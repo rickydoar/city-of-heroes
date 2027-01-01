@@ -168,7 +168,7 @@ void main(){
 
   add(p: Puff) {
     const thin = this.calm?.active ? this.calm.at('dust', p.x, p.z) : 1;
-    if (!calmKeep(thin)) return;
+    if (thin < 1 && !this.calm!.puff(thin)) return;
     let i = this.n;
     if (i >= this.cap) {
       // Recycle the oldest of a few candidates.

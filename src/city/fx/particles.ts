@@ -305,7 +305,7 @@ export class Particles {
       if (fire || t === P.Smoke || t === P.Dust || t === P.Burst) {
         const thin = this.calm.at(fire ? 'fire' : 'dust', o.x, o.z);
         if (thin < 1) {
-          if (thin <= 0.01 || (t !== P.Blast && !calmKeep(thin))) return;
+          if (thin <= 0.01 || (fire ? t !== P.Blast && !calmKeep(thin) : !this.calm.puff(thin))) return;
           o.a *= calmAlpha(thin); o.s0 *= calmSize(thin); o.s1 *= calmSize(thin);
           if (!fire) o.life *= calmLife(thin);
         }

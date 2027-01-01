@@ -34,6 +34,7 @@ const share = (v: unknown, d: number) => (typeof v === 'number' && Number.isFini
 /** Zones heard by one module, which ages them with its own clock. */
 export class Calm {
   zones: Zone[] = [];
+  private credit = 40;
   private off?: () => void;
   constructor(events?: EventBus, onOpen?: (e: CalmInfo) => void) {
     this.off = events?.onAny?.('destruction:calm', (e: CalmInfo) => { if (this.add(e)) onOpen?.(e); });
@@ -71,7 +72,16 @@ export class Calm {
     return d;
   }
 
+  /** Whether to emit one puff. On top of the share, a shared allowance stops hundreds of simultaneous hits from adding back up. */
+  puff(k: number) {
+    if (k >= 1) return true;
+    if (!calmKeep(k) || this.credit < 1) return false;
+    this.credit -= 1 - k * 0.8;
+    return true;
+  }
+
   update(dt: number) {
+    this.credit = Math.min(40, this.credit + dt * 15);
     if (!this.zones.length) return;
     for (const z of this.zones) z.left -= dt;
     if (this.zones.some((z) => z.left <= 0)) this.zones = this.zones.filter((z) => z.left > 0);
