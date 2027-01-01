@@ -1,12 +1,12 @@
 // The summit complex: cellhouse, dining hall, administration block with its entrance, and the recreation yard.
-import { type Builder, type Surf, type P2, CUT, rng } from '../builder';
-import { S, shade, holedWall, lamp, metal, text3d, flag, shrub, type Hole } from '../kit';
-import { C, DEEP, conc, smooth, FOUND, STEEL, RUST, GLASS_DARK, glass, reveal, win, door, sample, rp, decompose, exposed, edges, onEdge, mould, corniceP, footing, hip, rail, fence, balus, flood, vent, flight, cheek, type R4, type Edge } from './alcatrazKit';
+import { type Builder, type Surf, type P2, rng } from '../builder';
+import { S, shade, holedWall, lamp, metal, text3d, flag, type Hole } from '../kit';
+import { C, DEEP, conc, smooth, STEEL, RUST, GLASS_DARK, glass, reveal, win, door, sample, rp, decompose, exposed, edges, onEdge, mould, corniceP, footing, fac, hip, rail, fence, balus, flood, vent, flight, cheek, type R4, type Edge } from './alcatrazKit';
 
-const WALL = conc(C.prison, { wear: 0.7 });
-const TRIM = smooth(C.prisonTrim, { wear: 0.65 });
-const BASE = S('rustic', C.base, { wear: 0.8, scale: 1.3 });
-const ROOF = S('tar', C.roof, { wear: 0.7, scale: 1.5 });
+const WALL = smooth(C.prison, { wear: 0.7, scale: 4 });
+const TRIM = smooth(C.prisonTrim, { wear: 0.55 });
+const BASE = S('rustic', C.base, { wear: 0.65, scale: 0.9 });
+const ROOF = S('concrete', C.roof, { wear: 0.7, scale: 3 });
 const SASH = S('metal', 0x6f7c78, { wear: 0.6, rough: 0.5 });
 const lit = (s: Surf, g: number): Surf => (g ? { ...s, glow: g } : s);
 
@@ -30,7 +30,7 @@ function prisonWall(b: Builder, len: number, H: number, o: { glow?: number; pair
     else low.push([cx(i) - 0.65, 0.9, cx(i) + 0.65, 3.0]);
   }
   holedWall(b, 0, 0, len, B, [...low, ...dr]);
-  for (const h of low) win(b, h, { wall: base, d: 0.35, cols: 3, rows: 5, bars: true, frame: SASH, sill: trim });
+  for (const h of low) win(b, h, { wall: base, d: 0.5, cols: 3, rows: 5, bars: true, frame: SASH, sill: trim });
   for (const h of dr) b.with(base, () => door(b, h, 0x4f5a55, 0.5));
 
   // upper storeys: one tall barred opening per bay
@@ -41,9 +41,9 @@ function prisonWall(b: Builder, len: number, H: number, o: { glow?: number; pair
   holedWall(b, 0, B, len, H, up, 0, 0.8);
   up.forEach((h, i) => {
     const on = i === o.litAt;
-    const milk = 0.15 + R() * 0.35;
+    const milk = 0.1 + R() * 0.3;
     if (b.lo) { glass(b, h[0], h[1], h[2], h[3], 0.06, on); return; }
-    const d = 0.42, mid = (y0 + y1) / 2;
+    const d = 0.7, mid = (y0 + y1) / 2;
     b.with(wall, () => reveal(b, h[0], h[1], h[2], h[3], d));
     const cols = o.pair ? 6 : 4;
     for (const [a, c] of [[y0, mid - 0.22], [mid + 0.22, y1]]) {
@@ -52,7 +52,7 @@ function prisonWall(b: Builder, len: number, H: number, o: { glow?: number; pair
       if (b.hi) {
         if (!on) for (let u = 0; u < cols; u++) for (let v = 0; v < rows; v++) {
           const r = R();
-          if (r < milk) b.with(S('paint', shade(0x9aa3a0, 0.7 + R() * 0.4), { rough: 0.3, wear: 0.5, ao: 0.85, glow: 0 }), () => b.panel(h[0] + u * cw, a + v * ch, h[0] + (u + 1) * cw, a + (v + 1) * ch, -d + 0.01));
+          if (r < milk) b.with(S('paint', shade(0x7c8584, 0.75 + R() * 0.35), { rough: 0.3, wear: 0.5, ao: 0.85, glow: 0 }), () => b.panel(h[0] + u * cw, a + v * ch, h[0] + (u + 1) * cw, a + (v + 1) * ch, -d + 0.01));
           else if (r > 0.95) b.with(S('paint', 0x0a0a0a, { rough: 1, ao: 0.2, glow: 0 }), () => b.panel(h[0] + u * cw, a + v * ch, h[0] + (u + 1) * cw, a + (v + 1) * ch, -d + 0.01));
         }
         b.with(SASH, () => { for (let v = 1; v < rows; v++) b.aabb(h[0], a + v * ch - 0.02, -d, h[2], a + v * ch + 0.02, -d + 0.04, 'klr'); });
@@ -66,7 +66,7 @@ function prisonWall(b: Builder, len: number, H: number, o: { glow?: number; pair
       for (let k = 1; k < nb; k++) { const x = h[0] + ww * k / nb; b.aabb(x - 0.02, y0, -0.2, x + 0.02, y1, -0.16, 'bt'); }
       for (let k = 0; k < 7; k++) { const y = y0 + 0.3 + (y1 - y0 - 0.6) * k / 6; b.aabb(h[0], y - 0.035, -0.21, h[2], y + 0.035, -0.15, 'lr'); }
     });
-    else b.with({ ...STEEL, kind: 'cutout', aux: CUT.grid }, () => b.panel(h[0], y0, h[2], y1, -0.18, [[0, 0], [ww * 1.2, 0], [ww * 1.2, (y1 - y0) * 0.8], [0, (y1 - y0) * 0.8]]));
+    else b.with(STEEL, () => { for (const t of [0.25, 0.75]) { const x = h[0] + ww * t; b.panel(x - 0.05, y0, x + 0.05, y1, -0.18); } });
     b.with(trim, () => {
       b.aabb(h[0] - 0.15, y0 - 0.18, -0.02, h[2] + 0.15, y0, 0.16, 'k');
       if (b.hi) b.aabb(h[0] - 0.2, y1, 0, h[2] + 0.2, y1 + 0.3, 0.08, 'k');
@@ -138,14 +138,18 @@ function mass(b: Builder, r: R4, others: R4[], F: number, H: number, bot: number
   const deck = F + H - 1.0;
   const es = exposed(r, others);
   es.forEach((e, k) => {
-    footing(b, e, F, bot, S('concrete', shade(C.base, 0.8), { wear: 0.9, scale: 1.5 }));
+    const fs = smooth(shade(C.base, 0.82), { wear: 0.8, scale: 4 });
+    let gmax = -Infinity;
+    for (let t = 0; t <= 6; t++) gmax = Math.max(gmax, b.groundAt(e.a[0] + (e.c[0] - e.a[0]) * t / 6 + e.nx, e.a[1] + (e.c[1] - e.a[1]) * t / 6 + e.nz));
+    const nb = Math.max(0, Math.min(1, Math.floor((F - gmax + 0.6) / 3.6))), yb = F - nb * 3.6;
+    if (nb && e.len > 4) onEdge(b, e, yb, (len) => fac(b, len, { wall: fs, floors: nb, fh: 3.6, bay: 4.6, ww: 1.2, wh: 1.8, sill: 1.0, margin: 0.7, win: { d: 0.45, cols: 3, rows: 4, bars: true, frame: SASH }, far: false }));
+    footing(b, e, nb && e.len > 4 ? yb : F, bot, fs);
     onEdge(b, e, F, () => wall(e, k));
     // inner parapet face
     b.with({ ...WALL, ao: 0.8 }, () => mould(b, e, deck, [[-0.4, 1.0], [-0.4, 0]]));
-    if (b.lo) b.with(TRIM, () => mould(b, e, F + H, [[0, 0], [-0.4, 0]]));
-  });
+      });
   // party walls, hidden until a neighbour falls
-  b.with(S('concrete', 0x8a847a, { wear: 0.8 }), () => b.aabb(r[0] + 0.6, bot, r[1] + 0.6, r[2] - 0.6, deck - 0.05, r[3] - 0.6, 'bt'));
+  b.with(S('concrete', 0x8a847a, { wear: 0.8 }), () => b.aabb(r[0] + 0.8, bot, r[1] + 0.8, r[2] - 0.8, deck - 0.05, r[3] - 0.8, 'bt'));
   b.with(ROOF, () => b.floor(r[0], r[1], r[2], r[3], deck));
   b.solid((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, r[2] - r[0], r[3] - r[1], bot, deck);
   return deck;
@@ -183,7 +187,7 @@ export function prison(b: Builder, main: P2[], hall: P2[], admin: P2[], court: P
   const A = bb(admin), M = bb(main);
   const gs = sample(b, main), ga = sample(b, admin), gh = sample(b, hall);
   // shared floor of the attached complex, raised above the forecourt for the entrance stairs
-  const F = Math.max(ga.med, gs.at(0.8)) + 1.7;
+  const F = Math.max(ga.med, gs.at(0.7)) + 1.0;
   const bot = Math.min(gs.min, ga.min, gh.min) - DEEP;
 
   // split the largest mass across its length so the cellhouse has four parts
@@ -193,17 +197,25 @@ export function prison(b: Builder, main: P2[], hall: P2[], admin: P2[], court: P
     else parts.push(r);
   }
   const occ = [...parts, ...hallR, A];
+  // the hall steps down toward the yard, as the ground does
+  const HF = Math.max(F - 3, Math.min(F, gh.at(0.5) + 1.5));
   const names = ['cellhouseA', 'cellhouseB', 'cellhouseC', 'cellhouseD', 'cellhouseE'];
   b.glowTint = 0;
   parts.forEach((r, i) => {
     b.chunk(names[i] ?? 'cellhouse' + i, { hp: 320, surface: 'concrete', color: C.prison });
     const deck = mass(b, r, occ.filter((o) => o !== r), F, H, bot, (e, k) => {
       const front = e.nz > 0.7, west = e.nx < -0.7, east = e.nx > 0.7;
-      const glow = front ? 0.16 : (west && i === 2) || (east && i === 1) ? 0.1 : 0.03;
-      prisonWall(b, e.len, H, { glow, seed: i * 31 + k * 7 + 1, doorAt: e.len > 20 ? 0.5 : undefined, litAt: front && i === 1 ? 2 : undefined });
-      if ((west && i === 2) || (east && i === 1)) flood(b, e.len / 2 + 2.3, H - 3.2, { real: 60, glare: 2.6 });
+      const glow = front ? 0.16 : (west && i === 0) || (east && i === 3) ? 0.1 : 0.03;
+      prisonWall(b, e.len, H, { glow, seed: i * 31 + k * 7 + 1, doorAt: e.len > 20 ? 0.5 : undefined, litAt: front ? 1 : undefined });
+      if ((west && i === 0) || (east && i === 3)) flood(b, e.len / 2 + 2.3, H - 3.2, { real: west ? 60 : 0, glare: 2.6 });
       if (front) flood(b, e.len * 0.5, H - 3.2, { glare: 2.4 });
     });
+    // wall left showing above the lower hall roof
+    for (const e of edges(rp(r))) for (const h of hallR) {
+      if (e.nz > -0.7 || Math.abs(h[3] - r[1]) > 0.5) continue;
+      const a = Math.max(h[0], r[0]), c = Math.min(h[2], r[2]);
+      if (c > a) onEdge(b, { a: [c, r[1]], c: [a, r[1]] }, HF + H - 2.5, (len) => b.with(WALL, () => b.panel(0, 0, len, F - HF + 2.5)));
+    }
     // skylights over the cell blocks
     const w = r[2] - r[0], d = r[3] - r[1];
     const cols = w > 30 ? [0.3, 0.72] : w > 8 ? [0.5] : [];
@@ -224,7 +236,7 @@ export function prison(b: Builder, main: P2[], hall: P2[], admin: P2[], court: P
   b.chunk('diningHall', { hp: 260, surface: 'concrete', color: C.prison });
   const HH = H - 0.8;
   hallR.forEach((r, i) => {
-    const deck = mass(b, r, occ.filter((o) => o !== r), F, i === 0 ? HH : HH - 0.4, bot, (e, k) => {
+    const deck = mass(b, r, occ.filter((o) => o !== r), HF, i === 0 ? HH : HH - 0.4, bot, (e, k) => {
       const west = e.nx < -0.7 && e.len > 20;
       prisonWall(b, e.len, i === 0 ? HH : HH - 0.4, { glow: west ? 0.12 : 0.03, pair: west, seed: 300 + i * 17 + k, doorAt: west ? 0.85 : undefined, litAt: west ? 3 : undefined });
       if (west) flood(b, e.len * 0.4, HH - 3.2, { real: 70, glare: 2.6, color: 0xffe2b8 });
@@ -242,23 +254,23 @@ export function prison(b: Builder, main: P2[], hall: P2[], admin: P2[], court: P
 
   // ---------- administration block ----------
   b.chunk('adminBlock', { hp: 280, surface: 'concrete', color: C.prison });
-  const AH = H + 0.6;
-  const aw = lit(conc(0xd8cbb4, { wear: 0.6 }), 0.2), at = lit(smooth(0xdcd0ba, { wear: 0.55 }), 0.2);
+  const AH = H - 0.6;
+  const aw = lit(smooth(0xdcc6a6, { wear: 0.65, scale: 4 }), 0.2), at = lit(smooth(0xdfcaac, { wear: 0.55 }), 0.2);
   const adeck = mass(b, A, parts, F, AH, bot, (e) => {
     const front = e.nz > 0.7, len = e.len;
     const n = front ? 9 : Math.max(1, Math.round(len / 4.4)), m = 0.6, bay = (len - 2 * m) / n, cx = (i: number) => m + (i + 0.5) * bay;
     const mid = front ? 4 : -1, ww = Math.min(front ? 2.5 : 1.8, bay - 1.1);
     const lo: Hole[] = [], hi: Hole[] = [];
     for (let i = 0; i < n; i++) {
-      hi.push([cx(i) - ww / 2, 6.0, cx(i) + ww / 2, 8.8]);
-      if (i !== mid) lo.push([cx(i) - ww / 2, 0.9, cx(i) + ww / 2, 3.5]);
+      hi.push([cx(i) - ww / 2, 6.3, cx(i) + ww / 2, 9.3]);
+      if (i !== mid) lo.push([cx(i) - ww / 2, 1.0, cx(i) + ww / 2, 3.8]);
     }
     const dr: Hole = [cx(Math.max(mid, 0)) - 1.15, 0, cx(Math.max(mid, 0)) + 1.15, 3.3];
     b.set(aw);
     holedWall(b, 0, 0, len, AH, [...lo, ...hi, ...(front ? [dr] : [])], 0, 0.8);
     const teal = S('metal', 0x5f8a86, { wear: 0.5, rough: 0.5 });
-    hi.forEach((h, i) => win(b, h, { wall: aw, d: 0.3, cols: 8, rows: 8, frame: teal, fw: 0.05, sill: at, lit: front && (i === 1 || i === 6) }));
-    lo.forEach((h, i) => win(b, h, { wall: aw, d: 0.3, cols: 3, rows: 1, frame: S('paint', 0xd8d6cc), sill: at, lit: front && (i === 3 || i === 4) }));
+    hi.forEach((h, i) => win(b, h, { wall: aw, d: 0.5, cols: 8, rows: 8, frame: teal, fw: 0.07, sill: at, lit: front && (i === 1 || i === 6) }));
+    lo.forEach((h, i) => win(b, h, { wall: aw, d: 0.5, cols: 3, rows: 1, frame: S('paint', 0xd8d6cc), sill: at, lit: front && (i === 3 || i === 4) }));
     if (front) {
       const x = cx(mid);
       b.with(aw, () => {
@@ -276,34 +288,34 @@ export function prison(b: Builder, main: P2[], hall: P2[], admin: P2[], court: P
           b.aabb(x - 1.9, 0, 0, x - 1.2, 3.4, 0.2, 'kb'); b.aabb(x + 1.2, 0, 0, x + 1.9, 3.4, 0.2, 'kb');
         });
         if (b.hi) b.with(S('paint', 0x2a2a2a), () => text3d(b, 'ADMINISTRATION BUILDING', x, 3.5, 0.2, 0.17, { arc: 0.55, depth: 0.02, track: 0.98 }));
-        eagle(b, x, 4.3);
+        eagle(b, x, 4.45);
       }
       flood(b, x - 2.6, 4.6, { real: 80, glare: 2.2 });
       flood(b, x + 2.6, 4.6, { glare: 2.2 });
     }
     b.with(at, () => {
-      if (b.lo) { b.aabb(0, 10.6, 0, len, 11.2, 0.45, 'k'); return; }
+      if (b.lo) { b.aabb(0, 11.3, 0, len, 11.9, 0.45, 'k'); return; }
       for (let i = 0; i <= n; i++) {
         const x = Math.min(len - 0.4, Math.max(0.4, m + i * bay));
-        b.aabb(x - 0.4, 0, 0, x + 0.4, 9.7, 0.18, 'kb');
-        b.aabb(x - 0.5, 9.3, 0, x + 0.5, 9.8, 0.28, 'k');
-        if (b.hi) { b.push(); b.move(x, 10.25, 0); b.rotX(Math.PI / 2); b.cyl(0, 0, 0, 0.26, 0.1, 12); b.pop(); }
+        b.aabb(x - 0.4, 0, 0, x + 0.4, 10.3, 0.25, 'kb');
+        b.aabb(x - 0.5, 9.9, 0, x + 0.5, 10.4, 0.34, 'k');
+        if (b.hi) { b.push(); b.move(x, 10.9, 0); b.rotX(Math.PI / 2); b.cyl(0, 0, 0, 0.26, 0.1, 12); b.pop(); }
       }
-      b.aabb(0, 9.7, 0, len, 9.95, 0.2, 'k');
+      b.aabb(0, 10.3, 0, len, 10.55, 0.28, 'k');
       for (let i = 0; i < n; i++) {
-        if (i !== mid) { b.aabb(cx(i) - ww / 2, 4.3, 0, cx(i) + ww / 2, 4.5, 0.08, 'k'); b.aabb(cx(i) - 0.2, 3.9, 0, cx(i) + 0.2, 4.5, 0.14, 'k'); }
-        if (b.hi) for (const s of [-0.6, 0.6]) b.with(S('metal', 0x3a3630, { ao: 0.6 }), () => b.panel(cx(i) + s - 0.45, 10.1, cx(i) + s + 0.45, 10.45, 0.02));
+        if (i !== mid) { b.aabb(cx(i) - ww / 2, 4.7, 0, cx(i) + ww / 2, 4.9, 0.08, 'k'); b.aabb(cx(i) - 0.2, 4.3, 0, cx(i) + 0.2, 4.9, 0.14, 'k'); }
+        if (b.hi) for (const s of [-0.6, 0.6]) b.with(S('metal', 0x3a3630, { ao: 0.6 }), () => b.panel(cx(i) + s - 0.45, 10.75, cx(i) + s + 0.45, 11.1, 0.02));
       }
-      b.sweep([[-0.4, 0], [len + 0.4, 0]], 10.6, corniceP(b, 0.55, 0.7), false);
+      b.sweep([[-0.4, 0], [len + 0.4, 0]], 11.3, corniceP(b, 0.55, 0.7), false);
       b.aabb(-0.1, AH - 0.2, -0.5, len + 0.1, AH + 0.03, 0.12, '');
       if (front) {
         // raised central parapet
         const x0 = m + 2 * bay, x1 = m + 7 * bay;
         b.aabb(x0, AH, -0.45, x1, AH + 0.9, 0.05);
         b.aabb(x0 - 0.1, AH + 0.9, -0.5, x1 + 0.1, AH + 1.1, 0.15, '');
-        b.aabb(x0, 11.3, 0, x1, 12.4, 0.25, 'k');
+        b.aabb(x0, 12.0, 0, x1, 12.8, 0.25, 'k');
       }
-      for (let i = 0; i <= n; i += front ? 1 : 2) { const x = Math.min(len - 0.5, Math.max(0.5, m + i * bay)); b.aabb(x - 0.5, 11.3, 0, x + 0.5, AH + 0.3, 0.14, 'k'); }
+      for (let i = 0; i <= n; i += front ? 1 : 2) { const x = Math.min(len - 0.5, Math.max(0.5, m + i * bay)); b.aabb(x - 0.5, 12.0, 0, x + 0.5, AH + 0.3, 0.14, 'k'); }
     });
   });
   roofBits(b, A, adeck, 77, 5);
@@ -313,18 +325,18 @@ export function prison(b: Builder, main: P2[], hall: P2[], admin: P2[], court: P
   entrance(b, A, F, bot, court ? bb(court) : null);
 
   // ---------- recreation yard ----------
-  const yard = recYard(b, hallR, M, F);
+  const yard = recYard(b, hallR, M, HF);
   return { F, H, yard };
 }
 
 function entrance(b: Builder, A: R4, F: number, bot: number, court: R4 | null) {
   const cx = (A[0] + A[2]) / 2, z = A[3];
-  const stone = conc(0xbdb3a2, { wear: 0.75 }), pave = S('paving', 0xa8a296, { wear: 0.8 });
+  const stone = S('concrete', 0xbdb3a2, { wear: 0.7, scale: 1.5 }), pave = S('paving', 0xa8a296, { wear: 0.8 });
   const bal = smooth(0xc4bcae, { wear: 0.7 });
   b.chunk('root');
   b.at(cx, 0, z, 0, () => {
     const half = (A[2] - A[0]) / 2, T = 3.2, sw = 4.5;
-    const g = Math.min(F - 1.2, Math.max(F - 5, b.groundAt(0, T + 5)));
+    const g = Math.min(F - 1.0, Math.max(F - 5, b.groundAt(0, T + 5)));
     const foot = Math.min(bot, g - DEEP);
     // landing along the facade
     b.with(stone, () => b.aabb(-half, foot, 0, half, F, T, 'bkt'));
@@ -350,9 +362,9 @@ function entrance(b: Builder, A: R4, F: number, bot: number, court: R4 | null) {
     }
     // forecourt slab
     if (court) {
-      const x0 = Math.min(court[0] - cx, -half + 4), x1 = Math.max(court[2] - cx, sw + 6), z1 = Math.max(court[3] - z, end + 6);
+      const x0 = Math.min(court[0] - cx, -sw - 5), x1 = Math.max(court[2] - cx, sw + 5), z1 = Math.max(court[3] - z, end + 4);
       const gs = sample(b, rp([x0, T, x1, z1]));
-      const y = Math.max(g, Math.min(gs.at(0.9), F - 1.0)) + 0.05, fb = gs.min - DEEP;
+      const y = Math.max(g, Math.min(gs.max, F - 0.6)) + 0.12, fb = gs.min - DEEP;
       b.with(stone, () => b.aabb(x0, fb, T, x1, y, z1, 'bkt'));
       b.with(pave, () => b.floor(x0, T, x1, z1, y));
       b.solid((x0 + x1) / 2, (T + z1) / 2, x1 - x0, z1 - T, fb, y);
@@ -362,11 +374,10 @@ function entrance(b: Builder, A: R4, F: number, bot: number, court: R4 | null) {
         if (c - a < 2) continue;
         b.with(stone, () => b.aabb(a, y, T + 0.8, c, y + 0.35, T + 5));
         b.with(S('grass', 0xc8c0a0), () => b.floor(a + 0.25, T + 1.05, c - 0.25, T + 4.75, y + 0.37));
-        for (let x = a + 1; x < c - 0.8; x += 1.8) shrub(b, x, y + 0.3, T + 2.2 + (x % 1.3), 0.6, 0.7, 0x8a9468);
       }
       balus(b, [x0 + 0.15, y, z1 - 0.15], [-3, y, z1 - 0.15], bal);
       balus(b, [3, y, z1 - 0.15], [x1 - 0.15, y, z1 - 0.15], bal);
-      flag(b, x0 + 1.5, y, z1 - 2, 12, 'flag', 3, 0.6);
+      flag(b, x1 + 1.5, b.groundAt(x1 + 1.5, T + 4) - 0.5, T + 4, 10, 'flag', 2.6, 0.4);
       const g2 = b.groundAt(0, z1 + 3);
       if (y - g2 > 0.3) b.with(stone, () => flight(b, -3, 3, y, Math.max(g2, y - 4), z1, 0.34, 0.17, Math.min(fb, g2 - DEEP)));
     }
@@ -377,30 +388,30 @@ function entrance(b: Builder, A: R4, F: number, bot: number, court: R4 | null) {
 function recYard(b: Builder, hallR: R4[], M: R4, F: number) {
   const hx = Math.min(...hallR.map((r) => r[0])), hz = Math.min(...hallR.map((r) => r[1]));
   const main = hallR[0], kz = main[1];
-  const x0 = hx - 25, x1 = hx, x2 = hx + 11, z0 = hz - 40, z1 = M[1] - 19;
+  const x0 = hx - 19.5, x1 = hx, x2 = hx + 16, z0 = hz - 36, z1 = M[1] - 12;
   const poly: P2[] = [[x0, z1], [x1, z1], [x1, kz], [hx + 3.6, kz], [hx + 3.6, hz], [x2, hz], [x2, z0], [x0, z0]];
   const gs = sample(b, poly);
-  const Y = Math.min(F - 3.2, Math.max(F - 7, gs.at(0.6) + 0.15));
+  const Y = Math.min(F - 2.5, gs.at(0.85) + 0.3);
   const bot = gs.min - DEEP;
-  const wallS = conc(C.yard, { wear: 0.95, scale: 2 }), WH = 4.6, T = 0.6;
+  const wallS = conc(C.yard, { wear: 0.75, scale: 1.4 }), WH = 4.6, T = 0.6;
 
   // floor slab
   b.chunk('root');
-  b.with(S('concrete', 0x8f877a, { wear: 1, scale: 3 }), () => b.cap(poly, Y));
-  b.with(FOUND, () => b.prism(poly, bot, Y, { top: false }));
+  b.with(S('concrete', 0x8e8476, { wear: 0.8, scale: 1.6 }), () => b.cap(poly, Y));
+  b.with(S('concrete', 0x857c6e, { wear: 0.8, scale: 2 }), () => b.prism(poly, bot, Y, { top: false }));
   b.solid((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, bot, Y);
   b.solid((x1 + x2) / 2, (z0 + hz) / 2, x2 - x1, hz - z0, bot, Y);
   b.solid(x1 + 1.8, (hz + kz) / 2, 3.6, kz - hz, bot, Y);
   if (!b.lo) {
     // infield dirt and faded court lines
     const R = rng(5);
-    b.with(S('worn', 0x7d6a58, { wear: 1, scale: 2 }), () => {
+    b.with(S('paint', 0x7a6450, { wear: 0.8, scale: 5 }), () => {
       const cx = x0 + 1, cz = z0 + 1, pts: P2[] = [[cx, cz]];
       for (let i = 0; i <= 10; i++) { const a = i / 10 * Math.PI / 2, r = 20 + R() * 1.5; pts.push([cx + Math.cos(a) * r * 1.1, cz + Math.sin(a) * r]); }
       b.cap(pts, Y + 0.03);
     });
-    if (b.hi) b.with(S('paint', 0xb8b2a0, { wear: 0.9 }), () => {
-      const a = x0 + 4, c = x0 + 16, p = z1 - 30, q = z1 - 8, w = 0.12, y = Y + 0.04;
+    if (b.hi) b.with(S('paint', 0xb8b2a0, { wear: 0.8 }), () => {
+      const a = x0 + 3, c = x0 + 12, p = z1 - 22, q = z1 - 4, w = 0.12, y = Y + 0.04;
       b.floor(a, p, c, p + w, y); b.floor(a, q, c, q + w, y); b.floor(a, p, a + w, q, y); b.floor(c, p, c + w, q, y); b.floor(a, (p + q) / 2, c, (p + q) / 2 + w, y);
     });
   }
@@ -413,7 +424,8 @@ function recYard(b: Builder, hallR: R4[], M: R4, F: number) {
     b.edge(a, c, Y, (len) => {
       const n = Math.max(1, Math.round(len / 6)), seg = len / n;
       b.with(wallS, () => {
-        for (let i = 0; i < n; i++) {
+        if (b.lo) { b.panel(0, bot - Y, len, WH); b.quad([len, 0, -T], [0, 0, -T], [0, WH, -T], [len, WH, -T]); }
+        else for (let i = 0; i < n; i++) {
           const u = i * seg, v = u + seg, g = Math.min(0, b.groundAt(u + seg / 2, 1.5));
           b.quad([u, g - 1, 0], [v, g - 1, 0], [v, WH, 0], [u, WH, 0], undefined, [0.7, 0.7, 1, 1]);
           b.quad([v, 0, -T], [u, 0, -T], [u, WH, -T], [v, WH, -T], undefined, [0.7, 0.7, 1, 1]);
@@ -424,7 +436,7 @@ function recYard(b: Builder, hallR: R4[], M: R4, F: number) {
       });
       // guard walkway on the inside of the west and north walls
       if (name === 'yardWallW' || name === 'yardWallN') {
-        b.with(S('wood', 0x7a6a58, { wear: 0.9 }), () => b.aabb(0.6, WH - 1.3, -T - 1.3, len - 0.6, WH - 1.15, -T, ''));
+        b.with(S('wood', 0x7a6a58, { wear: 0.8 }), () => b.aabb(0.6, WH - 1.3, -T - 1.3, len - 0.6, WH - 1.15, -T, ''));
         if (b.hi) b.with(STEEL, () => { for (let u = 2; u < len - 1; u += 4) b.beam([u, WH - 2.6, -T], [u, WH - 1.3, -T - 1.2], 0.08); });
         rail(b, [[0.6, WH - 1.15, -T - 1.25], [len - 0.6, WH - 1.15, -T - 1.25]], 1, RUST);
         b.solid(len / 2, -T - 0.65, len - 1.2, 1.3, WH - 1.4, WH - 1.15, { surface: 'wood' });
@@ -437,44 +449,45 @@ function recYard(b: Builder, hallR: R4[], M: R4, F: number) {
 
   // bleachers against the dining hall
   b.chunk('root');
-  const rise = F - Y, steps = Math.max(4, Math.round(rise / 0.45)), sh = rise / steps, run = 0.85, land = 2.2;
-  const bz0 = Math.max(kz + 1, hz + 8), bz1 = z1 - 6;
-  const conc2 = conc(0xb5aea2, { wear: 0.85 });
+  const top = Math.min(F, Y + 5.6), rise = top - Y, steps = Math.max(4, Math.round(rise / 0.42)), sh = rise / steps, run = 0.62, land = 2.2;
+  const bz0 = Math.max(kz + 1, hz + steps * run * 0.7 + 3) + 3, bz1 = Math.min(z1 - 6, bz0 + 12);
+  const conc2 = S('concrete', 0xb8b2a6, { wear: 0.75, scale: 1.5 });
   // frame: origin on the hall wall at the north end, +x runs south along the wall, +z points west into the yard
   const e = land + steps * run, wrap = steps * run * 0.7, L = bz1 - bz0;
   b.at(x1, 0, bz0, -Math.PI / 2, () => {
     b.with(conc2, () => {
-      b.aabb(0, Y - 1, 0, L, F, land, 'bk');
-      b.solid(L / 2, land / 2, L, land, Y - 1, F);
+      b.aabb(0, Y - 1, 0, L, top, land, 'bk');
+      b.solid(L / 2, land / 2, L, land, Y - 1, top);
       if (b.lo) {
-        b.quad([0, Y, e], [L, Y, e], [L, F, land], [0, F, land]);
-        b.quad([0, Y, land], [0, Y, e], [0, Y + 0.01, e], [0, F, land]);
+        b.quad([0, Y, e], [L, Y, e], [L, top, land], [0, top, land]);
+        b.quad([0, Y, land], [0, Y, e], [0, Y + 0.01, e], [0, top, land]);
       } else for (let i = 0; i < steps; i++) {
-        const y = F - (i + 0.5) * sh, z = land + i * run, xs = -(i + 1) * run * 0.7;
+        const y = top - (i + 0.5) * sh, z = land + i * run, xs = -(i + 1) * run * 0.7;
         // tiers wrap around the north end
         b.aabb(xs, Y - 0.5, z, L, y, z + run, 'bkt');
         b.quad([xs, y, z + run], [L, y, z + run], [L, y, z], [xs, y, z], undefined, [1, 1, 0.65, 0.65]);
         b.aabb(xs, Y - 0.5, 0, xs + run * 0.7, y, z, 'bkf');
       }
-      b.solid(L / 2, (land + e) / 2, L, e - land, Y - 1, (F + Y) / 2, { sz: -rise / (e - land) });
+      b.solid(L / 2, (land + e) / 2, L, e - land, Y - 1, (top + Y) / 2, { sz: -rise / (e - land) });
       // link from the landing back to the cellhouse
       const back = M[1] - bz1;
-      b.aabb(L, Y - 1, 0, L + back, F, land, 'bk');
-      b.solid(L + back / 2, land / 2, back, land, Y - 1, F);
+      b.aabb(L, Math.min(Y - 1, b.groundAt(L + back, land) - DEEP), 0, L + back, top, land, 'bk');
+      b.solid(L + back / 2, land / 2, back, land, Y - 1, top);
     });
-    rail(b, [[L + 0.6, F, land - 0.1], [L + (M[1] - bz1), F, land - 0.1]], 1.05);
+    rail(b, [[L + 0.6, top, land - 0.1], [L + (M[1] - bz1), top, land - 0.1]], 1.05);
   });
   // sloped cheek walls, the northern one rising into the tall fin
   b.chunk('yardWallS');
   b.at(x1, 0, bz0, -Math.PI / 2, () => b.with(wallS, () => {
-    cheek(b, L + 0.3, 0.6, [[0, Y - 1], [e + 1, Y - 1], [e + 1, Y + 1.2], [land + 1, F + 2.2], [0, F + 2.6]]);
-    b.solid(L + 0.3, (e + 1) / 2, 0.6, e + 1, Y - 1, (F + 2.6 + Y + 1.2) / 2, { sz: -(rise + 1.4) / (e + 1) });
+    cheek(b, L + 0.3, 0.6, [[0, Y - 1], [e + 1, Y - 1], [e + 1, Y + 1.2], [land + 1, top + 2.2], [0, top + 2.6]]);
+    b.solid(L + 0.3, (e + 1) / 2, 0.6, e + 1, Y - 1, (top + 2.6 + Y + 1.2) / 2, { sz: -(rise + 1.4) / (e + 1) });
   }));
   b.chunk('yardWallE');
   b.at(x1, 0, bz0, -Math.PI / 2, () => b.with(wallS, () => {
     const fx = -wrap - 0.3;
-    cheek(b, fx, 0.6, [[-3.6, Y - 1], [e + 0.5, Y - 1], [e + 0.5, Y + WH], [land + 2, F + 4], [-3.6, F + 4.5]]);
-    b.solid(fx, (e + 0.5 - 3.6) / 2, 0.6, e + 4.1, Y - 1, (F + 4.5 + Y + WH) / 2, { sz: -(rise + 4.5 - WH) / (e + 4.1) });
+    const fe = land + (e - land) * 0.6;
+    cheek(b, fx, 0.6, [[-3.6, Y - 1], [fe, Y - 1], [fe, Y + 1.6], [land, top + 3.4], [-3.6, top + 3.6]]);
+    b.solid(fx, (fe - 3.6) / 2, 0.6, fe + 3.6, Y - 1, (top + 3.6 + Y + 1.6) / 2, { sz: -(rise + 2) / (fe + 3.6) });
     // return wall closing the notch beside the kitchen
     b.aabb(hz - bz0, Y - 1, -3.6, fx, Y + WH, -3.0);
     b.aabb(hz - bz0, Y - 1, x1 - x2, hz - bz0 + 0.6, Y + WH, -3.0);
@@ -484,7 +497,7 @@ function recYard(b: Builder, hallR: R4[], M: R4, F: number) {
 
   // wall-mounted guard post at the north-west corner
   b.chunk('yardTower', { hp: 60, surface: 'metal', color: 0x6a6660 });
-  b.at(x0 + 1.2, Y + WH, z0 + 1.2, 0, () => guardCab(b, 0, 3.4, S('metal', 0x77736c, { wear: 0.9 })));
+  b.at(x0 + 1.2, Y + WH, z0 + 1.2, 0, () => guardCab(b, 0, 3.4, S('metal', 0x77736c, { wear: 0.8 })));
   return Y;
 }
 
