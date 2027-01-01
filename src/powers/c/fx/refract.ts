@@ -6,7 +6,7 @@ import { T } from './assets';
  * A custom shader that rides three's transmission pass, so it can sample the opaque scene
  * (refraction, heat haze) and the scene environment regardless of the host's post chain.
  */
-function refractive(key: string, vs: string, fs: string, uniforms: Record<string, THREE.IUniform>, o: { blend?: boolean; side?: THREE.Side } = {}) {
+export function refractive(key: string, vs: string, fs: string, uniforms: Record<string, THREE.IUniform>, o: { blend?: boolean; side?: THREE.Side } = {}) {
   const m = new THREE.MeshPhysicalMaterial({ transmission: 1, side: o.side ?? THREE.FrontSide });
   if (o.blend) { m.transparent = true; m.depthWrite = false; }
   m.onBeforeCompile = (sh) => {
