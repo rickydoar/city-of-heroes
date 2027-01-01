@@ -63,3 +63,18 @@ DISTRICTS = [
     ('hunters-point', 'Hunters Point', 37.7260, -122.3680, 1000, 54, 60, 'industrial'),
 ]
 
+# Curated looks for the most visible towers near the start: name regex -> (style, look id).
+# Look ids index TOWER_LOOKS in src/world/styles.ts.
+TOWER_LOOKS = [
+    (r'555 California', 6, 1),            # dark carnelian granite
+    (r'Embarcadero Center', 6, 2),        # white fins
+    (r'181 Fremont|Park Tower|350 Mission|Salesforce|535 Mission|500 Folsom|MIRA|399 Fremont|340 Fremont', 4, 3),
+    (r'Millennium Tower|Infinity|Jasper|One Rincon|LUMINA|Avery', 4, 4),
+    (r'California Center|101 California|One Front|555 Mission|Chevron Tower|575 Market|First Market', 4, 5),
+    (r'50 Fremont|44 Montgomery|McKesson|One California|100 Pine|One Maritime|650 California|425 Market|333 Market|45 Fremont|One Montgomery Tower|50 California', 6, 6),
+    (r'Russ Building|Shell Building|Hunter-Dulin|Mills Tower|Four Fifty Sutter|Central Tower|140 New Montgomery|Standard Oil|Pacific Telephone|Hobart', 5, 7),
+    (r'101 Montgomery|One Sansome|333 Bush|Marriott Marquis|Providian|Spear Tower|Stevenson Place|505 Montgomery', 6, 8),
+    (r'Crown-Zellerbach|Hartford|Alcoa', 4, 9),
+    (r'Hills Brothers|One Market|Rincon Center|Southern Pacific', 5, 10),
+    (r'Hyatt Regency', 6, 11),
+]

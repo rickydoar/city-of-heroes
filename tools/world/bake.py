@@ -11,7 +11,7 @@ from scipy.spatial import cKDTree
 from PIL import Image, ImageDraw, ImageFilter
 import mapbox_earcut as earcut
 from common import *
-from districts import DISTRICTS
+from districts import DISTRICTS, TOWER_LOOKS
 import osm
 
 WORLD = box(MIN_X, MIN_Z, MAX_X, MAX_Z)
@@ -435,6 +435,8 @@ parts, outers = [], []
 for wid, t, g in AREAS:
     if t.get('location') == 'underground' or num(t.get('layer'), 0) < 0:
         continue
+    if 'bridge:support' in t or t.get('building') in ('anchorage', 'bridge', 'tower') and ('man_made' in t or t.get('building') != 'tower') or t.get('man_made') in ('bridge', 'mast', 'crane'):
+        continue
     if 'building:part' in t and t['building:part'] not in ('no', 'window', 'roof') and 'building' not in t:
         if t.get('height') or t.get('building:levels'):
             parts.append((wid, t, g))
@@ -457,6 +459,7 @@ VIC, STUCCO, EDW, BRICK, GLASS, STONE, CONC, IND, CHINA, MODERN, MEDIT, PRESIDIO
 PAL = {  # palette sizes per style, must match styles.ts
     VIC: 12, STUCCO: 12, EDW: 10, BRICK: 6, GLASS: 8, STONE: 8, CONC: 6, IND: 8, CHINA: 8, MODERN: 8, MEDIT: 8, PRESIDIO: 4, HOUSE: 10, CIVIC: 4, GARAGE: 3, SHED: 4}
 BF_SHOP, BF_PITCH, BF_HIP, BF_CROWN, BF_HERO = 1, 2, 4, 8, 16
+START = np.array(to_world(37.79485, -122.39425), float)
 HERO = {'downtown', 'modern', 'soma', 'chinatown', 'edwardian', 'wharf', 'civic', 'victorian', 'marina'}
 
 
@@ -565,6 +568,8 @@ def clean(p, tol):
     return shapely.geometry.polygon.orient(q, 1.0)
 
 
+shapely.prepare(land)
+land_prep_contains = land.contains
 blds = []
 used_dsf = set()
 
@@ -573,8 +578,21 @@ def excluded(x, z):
     return any((x - l['x']) ** 2 + (z - l['z']) ** 2 < l['radius'] ** 2 for l in EXCL)
 
 
+def split_holes(p):
+    """Courtyard buildings: cut holed footprints into simple pieces."""
+    holes = [Polygon(i) for i in p.interiors if Polygon(i).area > 150]
+    if not holes:
+        return [p]
+    hc = max(holes, key=lambda q: q.area).centroid
+    x0, z0, x1, z1 = p.bounds
+    out = []
+    for q in (box(x0 - 1, z0 - 1, hc.x, hc.y), box(hc.x, z0 - 1, x1 + 1, hc.y), box(x0 - 1, hc.y, hc.x, z1 + 1), box(hc.x, hc.y, x1 + 1, z1 + 1)):
+        out += polys(p.intersection(q))
+    return out
+
+
 def add_building(g, h, minh, rec, t, key):
-    for p in polys(g):
+    for p in [q for pp in polys(g) for q in split_holes(pp)]:
         if p.area < 18:
             continue
         c = p.centroid
@@ -582,14 +600,25 @@ def add_building(g, h, minh, rec, t, key):
             continue
         di = district_idx(c.x, c.y)
         prof = DISTRICTS[di][7]
-        hero = prof in HERO
-        q = clean(p, 0.35 if hero else 0.6)
+        core = math.hypot(c.x - START[0], c.y - START[1]) < 1600
+        hero = core or prof in HERO
+        q = clean(p, 0.3 if core else 0.45 if hero else 0.7)
         if q is None:
             continue
-        r = h32(key, round(c.x), round(c.y))
+        r = h32(key) if key else h32(round(c.x), round(c.y))
         on_pier = len(pier_tree.query(c, predicate='intersects')) > 0
+        if not on_pier and not land_prep_contains(c):
+            if H(c.x, c.y) < -1 and h > 30:
+                continue
         st = classify(prof, h, q.area, rec, t, r, on_pier, c)
-        blds.append(dict(g=q, h=float(np.clip(h, 2.8, 400)), minh=minh, st=st, r=r, prof=prof, hero=hero, rec=rec, t=t, pier=on_pier, c=(c.x, c.y)))
+        look = 0
+        nm = t.get('name', '')
+        if nm and core or nm and h > 60:
+            for rx, s_, l_ in TOWER_LOOKS:
+                if re.search(rx, nm):
+                    st, look = s_, l_
+                    break
+        blds.append(dict(look=look, core=core, g=q, h=float(np.clip(h, 2.8, 400)), minh=minh, st=st, r=r, prof=prof, hero=hero, rec=rec, t=t, pier=on_pier, c=(c.x, c.y)))
 
 
 def osm_h(t):
@@ -611,6 +640,8 @@ def dsf_h(rec):
 for wid, t, g in outers:
     rec = dsf_osm.get(wid)
     c = g.representative_point()
+    if excluded(g.centroid.x, g.centroid.y):
+        continue
     if rec is None:
         hit = dsf_tree.query(c, predicate='intersects')
         if len(hit):
@@ -639,7 +670,7 @@ for wid, t, g in outers:
                 if ph - mh < 1:
                     continue
                 tt = dict(t); tt.update({k: v for k, v in pt.items() if k != 'building:part'})
-                add_building(pg, ph, mh, rec, tt, pw)
+                add_building(pg, ph, mh, rec, tt, wid)
             continue
     add_building(g, h, num(t.get('min_height')), rec, t, wid)
 
@@ -649,7 +680,7 @@ extra = 0
 for i, (g, rec) in enumerate(dsf_geo):
     if i in used_dsf or not rec['h']:
         continue
-    if len(otree.query(g.representative_point(), predicate='intersects')) == 0:
+    if g.area > 30 and len(otree.query(g.buffer(-1) if g.area > 60 else g, predicate='intersects')) == 0:
         add_building(g, dsf_h(rec), 0, rec, {}, i); extra += 1
 log('buildings kept', len(blds), 'datasf-only', extra)
 
@@ -719,9 +750,11 @@ for bi in order:
     ef = np.where(party, 1, 0) | np.where((~party) & (sd < 14), 2, 0)
     # party wall fully hidden when neighbour is at least as tall
     ef = ef | np.where(nb_h[e] >= h - 0.5, 4, 0)
-    flags = BF_HERO if b['hero'] else 0
+    flags = (BF_HERO if b['hero'] else 0) | (32 if b['core'] else 0)
     rec = b['rec'] or {}
     use, cls = rec.get('use', ''), rec.get('cls', '')
+    if b['core'] and front != 255 and st in (STONE, BRICK, EDW, CONC, MODERN, GLASS, CHINA) and h > 8:
+        flags |= BF_SHOP
     if front != 255 and st not in (HOUSE, PRESIDIO, GARAGE, SHED, IND) and (use in ('COMR', 'COMM', 'COMH') or cls.startswith('F') and cls != 'F' or cls in ('C', 'M', 'T') or shop_n[bi] >= (2 if use in ('SRES', 'MRES') else 1) or st in (CHINA, GLASS)):
         if not (st == VIC and shop_n[bi] < 2 and not use.startswith('COM')):
             flags |= BF_SHOP
@@ -741,7 +774,7 @@ for bi in order:
     cols['nv'].append(n); cols['base'].append(round(base * 10)); cols['drop'].append(min(255, round((base - lo) * 10)))
     cols['h'].append(round(h * 10)); cols['minh'].append(round(b['minh'] * 10))
     cols['style'].append(st); cols['color'].append((r >> 8) % PAL[st]); cols['flags'].append(flags)
-    cols['front'].append(front); cols['seed'].append((r >> 16) & 255)
+    cols['front'].append(front); cols['look'].append(b['look']); cols['seed'].append((r >> 16) & 255)
     b['base'] = base
 blds_kept = [blds[i] for i in order if not blds[i].get('skip')]
 cat = lambda k, dt: np.concatenate(cols[k]).astype(dt)
@@ -750,7 +783,7 @@ write_gz('buildings.bin', pack({
     'tstart': np.cumsum(tstart).astype(np.uint32), 'nv': col('nv', np.uint8), 'ntri': col('ntri', np.uint8),
     'base': col('base', np.int16), 'drop': col('drop', np.uint8), 'h': col('h', np.uint16), 'minh': col('minh', np.uint16),
     'style': col('style', np.uint8), 'color': col('color', np.uint8), 'flags': col('flags', np.uint8), 'front': col('front', np.uint8),
-    'seed': col('seed', np.uint8), 'vx': cat('vx', np.int16), 'vz': cat('vz', np.int16), 'ef': cat('ef', np.uint8), 'tri': cat('tri', np.uint8)}))
+    'seed': col('seed', np.uint8), 'look': col('look', np.uint8), 'vx': cat('vx', np.int16), 'vz': cat('vz', np.int16), 'ef': cat('ef', np.uint8), 'tri': cat('tri', np.uint8)}))
 log('styles', collections.Counter(cols['style']).most_common())
 
 # ------------------------------------------------------------------ encode roads (split at junctions and into <=200 m pieces)
@@ -899,99 +932,6 @@ for r in roads:
 draw(dr, [b['g'] for b in blds_kept], C_BLD)
 cov = np.array(im)
 
-# ------------------------------------------------------------------ trees
-log('trees')
-T_BROAD, T_PLANE, T_PINE, T_CYPRESS, T_EUC, T_PALM, T_SMALL, T_BUSH = range(8)
-
-
-def species(s):
-    s = s.lower()
-    if re.search('palm|phoenix|washingtonia|trachycarpus|syagrus|cordyline', s): return T_PALM
-    if re.search('eucalyptus|corymbia', s): return T_EUC
-    if re.search('cupressus|hesperocyparis|sequoia|juniperus', s): return T_CYPRESS
-    if re.search('pinus|cedrus|pine|araucaria', s): return T_PINE
-    if re.search('platanus|ficus|ulmus|london plane|metrosideros|magnolia|quercus', s): return T_PLANE
-    if re.search('prunus|tristania|lophostemon|arbutus|pittosporum|olea|cercis|lagerstroemia|pyrus', s): return T_SMALL
-    return T_BROAD
-
-
-tr = pk('datasf_trees.pkl')
-tx, tz = to_world(tr['lat'], tr['lon'])
-spc = {s: species(s) for s in set(tr['sp'])}
-trees = []
-for x, z, dbh, s in zip(tx, tz, tr['dbh'], tr['sp']):
-    k = spc[s]
-    d_in = dbh if dbh > 0 else 8
-    hgt = np.clip(3.5 + 1.25 * math.sqrt(d_in) * 1.6, 4, 22)
-    if k == T_PALM: hgt = np.clip(6 + d_in * 0.45, 7, 18)
-    if k == T_SMALL: hgt *= 0.75
-    trees.append((x, z, k, hgt))
-have = cKDTree(np.array([(t[0], t[1]) for t in trees]))
-for x, z, t in POIS:
-    if t.get('natural') == 'tree' and have.query((x, z))[0] > 4:
-        trees.append((x, z, species(t.get('species', '') + t.get('genus', '') + t.get('taxon', '')), num(t.get('height'), 9)))
-for _, t, c, _ in LINES:
-    if t.get('natural') == 'tree_row':
-        ls = LineString(c)
-        for s in np.arange(0, ls.length, 9):
-            p = ls.interpolate(s)
-            if have.query((p.x, p.y))[0] > 5:
-                trees.append((p.x, p.y, species(t.get('species', '') + t.get('genus', '')), 10))
-n_inv = len(trees)
-# canopy-derived trees on a jittered grid
-have = cKDTree(np.array([(t[0], t[1]) for t in trees]))
-G = 9.0
-gx_, gz_ = np.meshgrid(np.arange(MIN_X, MAX_X, G), np.arange(MIN_Z, MAX_Z, G))
-px = (gx_ + rng.uniform(0, G, gx_.shape)).ravel(); pz = (gz_ + rng.uniform(0, G, gx_.shape)).ravel()
-ci = np.clip(((px - MIN_X) / CS).astype(int), 0, NC - 1); cj = np.clip(((pz - MIN_Z) / CS).astype(int), 0, NC - 1)
-ch = canopy[cj, ci]; cc = cov[cj, ci]
-keep = (ch >= 4) & np.isin(cc, [C_GRASS, C_FOREST, C_DRY, C_YARD, C_URBAN, C_DIRT, C_WET])
-u = rng.uniform(size=len(px))
-keep &= np.where(np.isin(cc, [C_YARD, C_URBAN]), u < 0.45, u < 0.8)
-px, pz, ch, cc = px[keep], pz[keep], ch[keep], cc[keep]
-far_ = have.query(np.stack([px, pz], 1))[0] > 7
-px, pz, ch, cc = px[far_], pz[far_], ch[far_], cc[far_]
-grove = ndi.gaussian_filter(rng.normal(size=(NC // 16, NC // 16)), 2)
-grove = (grove - grove.mean()) / grove.std()
-for x, z, h_, c_ in zip(px, pz, ch, cc):
-    gv = grove[min(int((z - MIN_Z) / 64), grove.shape[0] - 1), min(int((x - MIN_X) / 64), grove.shape[1] - 1)] + rng.normal() * 0.6
-    if c_ in (C_YARD, C_URBAN):
-        k = [T_BROAD, T_SMALL, T_PLANE, T_PINE][rng.integers(4)]
-    elif gv > 0.7 or h_ > 24:
-        k = T_EUC
-    elif gv < -0.6:
-        k = T_CYPRESS
-    elif gv < 0.1:
-        k = T_PINE
-    else:
-        k = T_BROAD
-    trees.append((x, z, k, float(np.clip(h_ * 1.25 + 3, 5, 38))))
-log('trees inventory', n_inv, 'canopy', len(trees) - n_inv)
-# Lombard hedges
-if LOMBARD is not None:
-    ls = LineString(LOMBARD)
-    bed = ls.buffer(8).difference(ls.buffer(4.2))
-    x0, z0, x1, z1 = bed.bounds
-    for x in np.arange(x0, x1, 1.8):
-        for z in np.arange(z0, z1, 1.8):
-            jx, jz = x + rng.uniform(-.6, .6), z + rng.uniform(-.6, .6)
-            if bed.contains(Point(jx, jz)):
-                trees.append((jx, jz, T_BUSH, rng.uniform(0.9, 1.8)))
-T = np.array(trees)
-T = T[(T[:, 0] > MIN_X) & (T[:, 0] < MAX_X) & (T[:, 1] > MIN_Z) & (T[:, 1] < MAX_Z)]
-ci = ((T[:, 0] - MIN_X) / CS).astype(int); cj = ((T[:, 1] - MIN_Z) / CS).astype(int)
-okm = (cov[cj, ci] != C_WATER) & (cov[cj, ci] != C_BLD)
-for l in EXCL:
-    if l['id'] in ('oraclePark', 'cityHall', 'salesforce', 'transamerica', 'ferryBuilding', 'conservatory', 'ghirardelli'):
-        okm &= np.hypot(T[:, 0] - l['x'], T[:, 1] - l['z']) > l['radius'] * 0.8
-T = T[okm]
-tid = ((T[:, 1] - MIN_Z) // TILE).astype(int) * NT + ((T[:, 0] - MIN_X) // TILE).astype(int)
-o = np.argsort(tid, kind='stable'); T, tid = T[o], tid[o]
-tst = np.r_[0, np.cumsum(np.bincount(tid, minlength=NT * NT))].astype(np.uint32)
-lx = ((T[:, 0] - MIN_X) % TILE * 4).astype(np.uint16); lz = ((T[:, 1] - MIN_Z) % TILE * 4).astype(np.uint16)
-write_gz('trees.bin', pack({'tstart': tst, 'x': lx, 'z': lz, 'k': T[:, 2].astype(np.uint8), 'h': np.clip(T[:, 3] * 5, 1, 255).astype(np.uint8)}))
-log('trees total', len(T))
-
 # ------------------------------------------------------------------ write terrain + cover
 q = np.round(dem * 20).astype(np.int32)
 dq = np.diff(q, axis=1, prepend=0).astype(np.int16)
@@ -1046,7 +986,7 @@ manifest = dict(
     districts=[dict(id=d[0], name=d[1], x=round(float(DX[i, 0]), 1), z=round(float(DX[i, 1]), 1), r=d[4], min=d[5], max=d[6], style=d[7]) for i, d in enumerate(DISTRICTS)],
     places=[dict(id=i, name=n, x=round(W(a, b)[0], 1), z=round(W(a, b)[1], 1), r=r) for i, n, a, b, r in pois_out],
     exclusions=[dict(id=l['id'], x=round(l['x'], 1), z=round(l['z'], 1), r=l['radius']) for l in EXCL],
-    counts=dict(buildings=len(blds_kept), roads=len(pieces), trees=len(T), piers=len(piers), lakes=len(lakes)),
+    counts=dict(buildings=len(blds_kept), roads=len(pieces), piers=len(piers), lakes=len(lakes)),
     sources=json.load(open(cache('sources.json'))))
 json.dump(manifest, open(os.path.join(OUT, 'manifest.json'), 'w'), indent=1)
 log('done')

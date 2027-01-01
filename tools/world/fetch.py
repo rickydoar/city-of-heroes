@@ -195,39 +195,6 @@ def fetch_datasf_buildings():
     used('datasf_buildings', 'DataSF Building Footprints (ynuv-fyni, LiDAR heights) and Assessor Roll (wv5m-vpq2)', via, 'PDDL 1.0', 'https://data.sfgov.org/d/ynuv-fyni')
 
 
-def fetch_datasf_trees():
-    out = cache('datasf_trees.pkl')
-    if os.path.exists(out):
-        return
-    if reachable('https://data.sfgov.org/api/views/tkzw-k3nq.json'):
-        rows = [r for r in soda('tkzw-k3nq', 'species,mapdbh,latitude,longitude', order='treeid') if r.get('latitude')]
-        rows = [r for r in rows if not re.search(r'(?i)potential|stump|landscap|shrub|permit', r.get('species') or '')]
-        lat = np.array([float(r['latitude']) for r in rows]); lon = np.array([float(r['longitude']) for r in rows])
-        dbh = np.array([num(r.get('mapdbh'), 0) for r in rows]); sp = [r.get('species') or '' for r in rows]
-        via = 'https://data.sfgov.org/resource/tkzw-k3nq.json'
-    else:
-        t = json.load(gzip.open(dl(f'{EO}/sf-tree-sizes.json.gz', 'eo/sf-tree-sizes.json.gz')))
-        lat, lon = eo_geo(np.array(t['x']) / 10, np.array(t['z']) / 10)
-        dbh = np.maximum(np.array(t['dbh']) / 10, 0)
-        sp = [t['species'][i] for i in t['sp']]
-        via = EO + '/sf-tree-sizes.json.gz'
-    pickle.dump(dict(lat=lat, lon=lon, dbh=dbh, sp=sp), open(out, 'wb'))
-    used('datasf_trees', 'DataSF Street Tree Inventory (tkzw-k3nq)', via, 'PDDL 1.0', 'https://data.sfgov.org/d/tkzw-k3nq')
-
-
-def fetch_neighborhoods():
-    out = cache('neighborhoods.geojson')
-    if os.path.exists(out):
-        return
-    if reachable('https://data.sfgov.org/api/views/j2bu-swwd.json'):
-        dl('https://data.sfgov.org/api/geospatial/j2bu-swwd?method=export&format=GeoJSON', 'neighborhoods.geojson')
-        used('neighborhoods', 'DataSF Analysis Neighborhoods (j2bu-swwd)', 'data.sfgov.org', 'PDDL 1.0', 'https://data.sfgov.org/d/j2bu-swwd')
-    else:
-        u = f'{GH}/codeforgermany/click_that_hood/48ba05ad4c6969e3b3c25735492169227ae411f1/public/data/san-francisco.geojson'
-        dl(u, 'neighborhoods.geojson')
-        used('neighborhoods', 'San Francisco neighborhood boundaries (SF Find / DataSF, via click_that_hood)', u, 'PDDL 1.0 / MIT', 'https://github.com/codeforgermany/click_that_hood')
-
-
 # ---------------------------------------------------------------- Overture
 def fetch_overture():
     """land_use and places -> normalised pickles."""
@@ -377,35 +344,50 @@ def fetch_canopy():
     used('canopy', 'Meta & WRI High Resolution Canopy Height Maps', base, 'CC BY 4.0', 'https://registry.opendata.aws/dataforgood-fb-forests/')
 
 
-# ---------------------------------------------------------------- Textures
-TEXTURES = [  # layer order must match src/world/materials.ts
-    ('asphalt_02', 'asphalt-and-bitumen'), ('concrete_pavement', 'brick-and-block-2'),
-    ('leafy_grass', 'ground-and-terrain-3'), ('aerial_grass_rock', 'stone'),
-    ('cliff_side', 'stone'), ('coast_sand_01', 'ground-and-terrain'),
-    ('park_dirt', 'ground-and-terrain-4'), ('forest_ground_04', 'ground-and-terrain-2'),
-    ('white_stucco', 'concrete-3'), ('red_brick', 'brick-and-block-3'),
-    ('concrete_floor_02', 'concrete'), ('white_planks_clean', 'wood-3'),
-    ('gravel_concrete', 'concrete-2'), ('clay_roof_tiles_02', 'ceramic'),
-    ('rubble', 'concrete-3'), ('white_sandstone_blocks_02', 'brick-and-block-4'),
-    ('brick_pavement_02', 'brick-and-block'), ('corrugated_iron', 'metal'),
-    ('roof_09', 'ceramic'), ('damaged_concrete_floor', 'concrete-2'),
-]
+# ---------------------------------------------------------------- Satellite imagery
+S2_BUCKET = 'gcp-public-data-sentinel-2'
+S2_DATE = '20251017T185831'  # clear autumn pass over the Bay Area
 
 
-def fetch_textures():
-    direct = reachable('https://api.polyhaven.com/files/asphalt_02')
-    jobs = []
-    for name, grp in TEXTURES:
-        for m in ('diff', 'nor_gl'):
-            fn = f'{name}_{m}_1k.jpg'
-            url = f'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{name}/{fn}' if direct else f'{GH}/zuujis-cc0/polyhaven-textures-{grp}/HEAD/{name}/1k/{fn}'
-            jobs.append((url, 'tex/' + fn))
-    ez = 'https://media.githubusercontent.com/media/dgreenheck/ez-tree/dcf309bd86bd521083d9c70f01f2de45fdc7c457/src/app/public/textures/leaves/'
-    jobs += [(ez + f'{k}.png', f'tex/leaf_{k}.png') for k in ('oak', 'ash', 'pine', 'aspen')]
-    with ThreadPoolExecutor(12) as ex:
-        list(ex.map(lambda j: dl(*j), jobs))
-    used('textures', 'Poly Haven PBR textures', 'dl.polyhaven.org' if direct else 'github.com/zuujis-cc0 (Poly Haven mirror)', 'CC0 1.0', 'https://polyhaven.com/license')
-    used('leaves', 'EZ-Tree leaf textures (Daniel Greenheck)', ez, 'MIT', 'https://github.com/dgreenheck/ez-tree')
+def fetch_imagery():
+    out = cache('imagery.npz')
+    if os.path.exists(out):
+        return
+    import rasterio
+    from rasterio.enums import Resampling
+    from pyproj import Transformer
+    from scipy.ndimage import map_coordinates
+    tr = Transformer.from_crs(4326, 32610, always_xy=True)
+
+    def grid(x0, z0, size, n):
+        c = (np.arange(n) + .5) * size / n
+        X, Z = np.meshgrid(x0 + c, z0 + c)
+        lat, lon = to_geo(X, Z)
+        return tr.transform(lon, lat)
+
+    near, far = grid(MIN_X, MIN_Z, SIZE, 2048), grid(FAR_MIN_X, FAR_MIN_Z, FAR_MAX_X - FAR_MIN_X, 2048)
+    res = [np.zeros((2048, 2048, 3), np.float32) for _ in range(2)]
+    used_ids = []
+    for tile in ('10/S/EH', '10/S/EG'):
+        pre = f'L2/tiles/{tile}/S2A_MSIL2A_{S2_DATE}'
+        api = f'https://storage.googleapis.com/storage/v1/b/{S2_BUCKET}/o'
+        items = S.get(api, params={'prefix': pre, 'matchGlob': '**/*TCI_10m.jp2', 'fields': 'items(name)'}).json().get('items', [])
+        if not items:
+            continue
+        name = items[0]['name']
+        used_ids.append(name.split('/')[5])
+        p = dl(f'https://storage.googleapis.com/{S2_BUCKET}/{name}', 's2/' + os.path.basename(name))
+        with rasterio.open(p) as r:
+            for k, ((mx, my), f) in enumerate(((near, 1), (far, 4))):
+                a = r.read(out_shape=(3, r.height // f, r.width // f), resampling=Resampling.average).astype(np.float32)
+                t = r.transform
+                c, rr = (mx - t.c) / (t.a * f) - .5, (my - t.f) / (t.e * f) - .5
+                smp = np.stack([map_coordinates(b, [rr, c], order=1, cval=0) for b in a], -1)
+                ok = smp.sum(-1) > 6
+                res[k][ok] = smp[ok]
+    np.savez(out, near=res[0].astype(np.uint8), far=res[1].astype(np.uint8))
+    used('imagery', 'Copernicus Sentinel-2 L2A true colour imagery (2025)', 'gs://' + S2_BUCKET + ' ' + ', '.join(used_ids),
+         'Copernicus open data (free, full and open)', 'https://sentinels.copernicus.eu/')
 
 
 def check_google():
@@ -417,8 +399,8 @@ def check_google():
     log(SOURCES['google']['note'])
 
 
-STEPS = dict(google=check_google, textures=fetch_textures, neighborhoods=fetch_neighborhoods, overture=fetch_overture,
-             buildings=fetch_datasf_buildings, trees=fetch_datasf_trees, dem=fetch_dem, canopy=fetch_canopy, osm=fetch_osm)
+STEPS = dict(google=check_google, imagery=fetch_imagery, overture=fetch_overture,
+             buildings=fetch_datasf_buildings, dem=fetch_dem, canopy=fetch_canopy, osm=fetch_osm)
 
 if __name__ == '__main__':
     for k in (sys.argv[1:] or STEPS):
