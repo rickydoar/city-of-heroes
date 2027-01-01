@@ -32,10 +32,10 @@ const PRESETS: Preset[] = [
   // Late afternoon: high enough to reach into downtown streets, still warm.
   { elev: 22, lightColor: 0xffc48a, lightIntensity: 6.2, hemiSky: 0xa0bce8, hemiGround: 0xc8946c, hemiIntensity: 1.15, fogColor: 0xdccbb8, fogDensity: 0.00022, haze: 0.0008,
     interiorGlow: 0.4, wetness: 0.2, envIntensity: 0.6, mie: 0.025, cloudCoverage: 0.34, cloudDensity: 0.37, skyExposure: 0.1, night: 0, glowZenith: 0x3c4c78, glowHorizon: 0x7c7c8c,
-    exposure: 0.78, key: 0.12, contrast: 1.38, saturation: 1.1, bloom: 0.24, threshold: 1.2, balR: 1.04, balG: 1, balB: 0.96 },
+    exposure: 0.85, key: 0.1, contrast: 1.38, saturation: 1.1, bloom: 0.24, threshold: 1.2, balR: 1.04, balG: 1, balB: 0.96 },
   { elev: 60, lightColor: 0xfff5e8, lightIntensity: 6.6, hemiSky: 0xcfe0ff, hemiGround: 0xb89678, hemiIntensity: 1.58, fogColor: 0xc6dcf2, fogDensity: 0.00018, haze: 0.0003,
     interiorGlow: 0.24, wetness: 0.08, envIntensity: 0.58, mie: 0.02, cloudCoverage: 0.32, cloudDensity: 0.35, skyExposure: 0.06, night: 0, glowZenith: 0x3a4048, glowHorizon: 0x7a8694,
-    exposure: 0.62, key: 0.14, contrast: 1.3, saturation: 1.04, bloom: 0.18, threshold: 1.35, balR: 1.015, balG: 1, balB: 0.985 },
+    exposure: 0.6, key: 0.12, contrast: 1.3, saturation: 1.04, bloom: 0.18, threshold: 1.35, balR: 1.015, balG: 1, balB: 0.985 },
 ];
 const NUMS = (Object.keys(PRESETS[0]) as (keyof Preset)[]).filter((k) => k !== 'elev' && !(COLORS as readonly string[]).includes(k)) as NumKey[];
 const tmp = new THREE.Color();

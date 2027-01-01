@@ -18,6 +18,7 @@ To try one module on this branch, check its folders out and open `/?play&level=1
 - `cone` half angles are radians (values above PI are read as degrees). `damageArea` without a source hits monsters.
 - **Locomotion**: `moveAndCollide` integrates velocity without gravity. Overrides are tried from highest priority down. The engine does not reset `player.locomotion` on loadout changes; `player.resetLocomotion()` is available.
 - **Player extras**: `player.revive()` (in place), `player.respawn(point?)`, `player.setLevel(n)`, `player.swimming`, `player.sprinting`. With the real game module, it owns level, death and respawn. Without it the engine respawns the player after 8 s (`player.autoRespawn = 0` disables).
+- **Flight**: the engine never writes `player.flying`; the flight power owns it. The engine only reads it for camera framing and air moves. While an override is active the engine applies no gravity, mantling or locomotion animation.
 - **Avatar extras**: if `avatar.animations()` lists `mantle`, `kickAir` or `kickFly`, the engine uses them.
 - **Camera settings**: `cam.sensitivity`, `cam.invertY`, `cam.baseFov`, `cam.shakeScale`. `render.setQuality(q)` saves the choice and adjusts resolution; effect passes change on reload.
 - **Audio**: the engine plays no explicit movement or combat sounds. The audio module derives them from events and its own kit hook. The engine emits `audio:weather {rain, storm}`.
@@ -31,6 +32,7 @@ To try one module on this branch, check its folders out and open `/?play&level=1
 - `render.addPostHook('afterOpaque' | 'afterFog', fn)` runs `fn({ renderer, camera, target, depth, width, height, frame, pass })` on the HDR target and returns a remover. Keep the alpha channel: opaque standard materials store `2 + roughness` there for SSR. `render.depthTexture` is raw R32F depth.
 - `render.setFallbackReflections(texture)` supplies premultiplied screen-space reflections where SSR misses.
 - Extra `render.uniforms`: `interiorGlow`, `wetness`, `haze`, `shadowFar`, `skyFill`, `groundFill`. `render.lighting` holds the blended preset; `render.sun` is a two-cascade `SunLight`; `render.fill` is the hemisphere fill.
+- `render.fogLayout` places the marine fog. At the default `fog` of 0.15 the bank sits offshore (x = -10500) with a low layer under the Golden Gate; raising `fog` advances and thickens it.
 - `render.setPreset(name)`, `render.aimSun(bearing)`, `render.exposureBias`, `render.groundLevel`, `render.fogLayout`, `render.pipeline.settings`, `render.pipeline.cut()`.
 - The renderer uses `BasicShadowMap` with a custom PCSS filter. HDR values are in the range of a sun intensity near 5; bloom starts around 1.2 after exposure.
 - `onBeforeCompile` hooks on standard materials keep working. Avoid replacing `opaque_fragment` or `lights_fragment_begin` wholesale.

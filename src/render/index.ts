@@ -41,8 +41,11 @@ export class Renderer implements RenderSystem {
   preset: QualityPreset;
   pipeline: Pipeline;
   sun: ReturnType<typeof createSun>;
-  /** Where the default marine layer sits. Tuned for real-scale San Francisco. */
-  fogLayout = { frontX: -4200, coverX: 4000, top: 260, tongueZ: -3300, tongueWidth: 1100, tongueReach: 3200 };
+  /**
+   * Where the marine layer sits, tuned for real-scale San Francisco. By default the bank waits
+   * offshore and a low tongue drifts under the Golden Gate deck; heavier fog raises and advances it.
+   */
+  fogLayout = { frontX: -10500, coverX: 4000, top: 70, topFull: 300, tongueZ: -3500, tongueWidth: 900, tongueReach: 5200 };
   exposureBias = 1;
   autoResolution = true;
   underwater = false;
@@ -286,13 +289,13 @@ export class Renderer implements RenderSystem {
     const p = this.pipeline, F = this.fogLayout;
     const adv = smoothstep(0.1, 1, fog);
     p.fog.uLightDir.value.copy(this.lightDir);
-    p.fog.uBank.value.set(lerp(F.frontX, F.coverX, adv), F.top * (1 + adv * 0.3), 0.01 + adv * 0.004, smoothstep(0.6, 1, fog) * 0.8);
+    p.fog.uBank.value.set(lerp(F.frontX, F.coverX, adv), lerp(F.top, F.topFull, adv), lerp(0.004, 0.014, adv), smoothstep(0.6, 1, fog) * 0.8);
     p.fog.uTongue.value.set(F.tongueZ, F.tongueWidth, F.tongueReach, 0);
     p.fog.uWind.value.x -= dt * (12 + storm * 30);
     p.fog.uWind.value.y -= dt * 3;
     p.fog.uFogLit.value.copy(L.lightColor).multiplyScalar(direct * 0.3);
     p.fog.uFogAmb.value.copy(L.hemiSky).multiplyScalar(L.hemiIntensity * 0.45).lerp(haze, 0.4);
-    p.atmos.uFog.value.set(L.fogDensity, 900, heavy * heavy * 0.006 + storm * 0.0018 + over * 0.0002, 160);
+    p.atmos.uFog.value.set(L.fogDensity * 0.6, 900, heavy * heavy * 0.006 + storm * 0.0018 + over * 0.0002, 160);
     p.atmos.uUnder.value = this.underwater ? 1 : 0;
     p.atmos.uAirGlow.value = (L.haze + heavy * 0.006 + storm * 0.002) * 0.6;
 

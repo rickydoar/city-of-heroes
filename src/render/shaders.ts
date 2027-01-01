@@ -436,14 +436,17 @@ export const LUM = /* glsl */ `${COMMON}
 uniform sampler2D tSrc;
 uniform float uExposure;
 void main() {
-  float s = 0.0;
+  float s = 0.0, hi = 0.0;
   for (int i = 0; i < 4; i++) {
     vec2 o = (vec2(i & 1, i >> 1) - 0.5) / 64.0;
-    s += log2(clamp(luma(texture2D(tSrc, vUv + o).rgb) * uExposure, 0.002, 2.0));
+    float l = luma(texture2D(tSrc, vUv + o).rgb) * uExposure;
+    s += log2(clamp(l, 0.002, 2.0));
+    hi = max(hi, min(l, 1.5));
   }
   vec2 c = vUv - 0.5;
   float w = 1.0 - length(c) * 0.9;
-  gl_FragColor = vec4(s * 0.25 * w, w, 0.0, 1.0);
+  // Highlight metering favors the lower frame, where sunlit pavement sits.
+  gl_FragColor = vec4(s * 0.25 * w, w, hi * (vUv.y < 0.6 ? 1.0 : 0.5), 1.0);
 }`;
 
 export const ADAPT = /* glsl */ `${COMMON}
@@ -451,10 +454,12 @@ uniform sampler2D tLum;
 uniform sampler2D tPrev;
 uniform vec4 uAdapt; // key, min, max, rate
 void main() {
-  vec2 s = vec2(0.0);
-  for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) s += texture2D(tLum, (vec2(x, y) + 0.5) / 8.0).rg;
+  vec2 s = vec2(0.0); float hi = 0.0;
+  for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { vec3 v = texture2D(tLum, (vec2(x, y) + 0.5) / 8.0).rgb; s += v.rg; hi += v.b * v.b; }
   float avg = exp2(s.x / max(s.y, 1e-4));
   float target = clamp(log2(uAdapt.x / avg) * 0.45, uAdapt.y, uAdapt.z);
+  // Don't brighten a shaded frame so far that its sunlit areas wash out.
+  target = min(target, max(0.0, log2(0.32 / max(sqrt(hi / 64.0), 1e-3))));
   float prev = texture2D(tPrev, vec2(0.5)).r;
   if (!(abs(prev) < 4.0)) prev = 0.0;
   gl_FragColor = vec4(mix(prev, target, uAdapt.w), 0.0, 0.0, 1.0);
@@ -625,8 +630,9 @@ void main() {
   col = mix(col, l * uTintFx.rgb * 1.6 + col * uTintFx.rgb * 0.3, uTintFx.a);
   // Grade after slop-newyork (MIT): split tone, contrast about mid grey, saturation + vibrance.
   col *= mix(vec3(0.965, 1.005, 1.045), vec3(1.0), smoothstep(0.02, 0.6, l)) * mix(vec3(1.0), vec3(1.035, 1.005, 0.965), smoothstep(0.6, 3.0, l));
-  // Ease contrast off in the highlights so sunlit ground keeps its texture.
-  col *= pow(max(l, 1e-4) / 0.18, (uGrade.x - 1.0) * (1.0 - 0.4 * smoothstep(0.5, 3.0, l)));
+  // Contrast in the shadows and mids; above mid grey roll off so sunlit concrete keeps its texture.
+  if (l < 0.18) col *= pow(max(l, 1e-4) / 0.18, uGrade.x - 1.0);
+  else { float o = l - 0.18; col *= (0.18 + o * 0.55 + (o * 0.6) / (1.0 + o * 1.2)) / l; }
   float mx = max(col.r, max(col.g, col.b)), chroma = mx - min(col.r, min(col.g, col.b));
   col = max(mix(vec3(luma(col)), col, uGrade.y + 0.08 * (1.0 - chroma / max(mx, 1e-4))), 0.0);
   float vr = rad / length(asp * 0.5);

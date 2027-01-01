@@ -157,7 +157,6 @@ export class PlayerController extends BaseEntity implements Player {
     this.deadT = 0;
     this.drive = null;
     this.mantle = null;
-    this.flying = false;
     this.statuses.clear();
     this.avatar.stop();
     this.avatar.play('dead', { hold: true });
