@@ -14,8 +14,8 @@ export type PowerId = (typeof POWER_IDS)[number];
 
 export const MAX_LEVEL = 60;
 export const POWER_PICK_LEVELS = [1, 10, 20] as const;
-/** Points needed in each tree to unlock a two-power or three-power synergy. */
-export const SYNERGY_POINTS = 3, TRIAD_POINTS = 6;
+/** Talent points a synergy costs once all of its powers are owned. */
+export const SYNERGY_COST = 1;
 export const TREE_COST = 40;
 
 /** Global scaling. Author all player damage at level 1 (a basic hit is ~10, a big cooldown ~40, an ultimate ~150).
@@ -465,7 +465,7 @@ export interface SynergyDef {
   name: string;
   description: string;
   powers: PowerId[];
-  /** Points required in EACH listed tree. The game caps this at SYNERGY_POINTS, or TRIAD_POINTS for three powers. */
+  /** Points once required in EACH listed tree. The game now sells synergies for SYNERGY_COST and reads this only for older saves. */
   requiresPoints?: number;
   icon: string;
   ability?: AbilityDef;
@@ -481,6 +481,7 @@ export interface PowerSystem {
   grant(id: PowerId): void;
   rank(nodeId: string): number;
   invested(id: PowerId): number;
+  /** Accepts a talent id or a synergy id. */
   canLearn(nodeId: string): boolean;
   learn(nodeId: string): boolean;
   respec(): void;

@@ -1,4 +1,3 @@
-import * as contracts from '@/contracts';
 import { POWER_PICK_LEVELS, type AbilityDef, type PowerDef, type PowerId, type SlotId, type TalentNode } from '@/contracts';
 
 /** The first talent a typical player takes, and the branch they push deepest. */
@@ -73,9 +72,6 @@ export function talentOrder(def: PowerDef, points: number): string[] {
   return out;
 }
 
-// Older checkouts measured with --root lack this constant.
-const SYNERGY_POINTS: number = (contracts as any).SYNERGY_POINTS ?? 5;
-
 export interface Build { level: number; powers: PowerId[]; split: number[] }
 
 /** Default build for measuring one power: every point in that power, overflow into partners. */
@@ -86,8 +82,8 @@ export function soloBuild(p: PowerId, level: number): Build {
 /** A typical campaign build: one power per pick earned, weighted toward the first. */
 export function campaignBuild(p: PowerId, level: number): Build {
   const [b, c] = PARTNERS[p], [, second, third] = POWER_PICK_LEVELS;
-  // Each new power gets enough points to open its synergy, then a steady share.
-  const share = (since: number, k: number) => Math.max(SYNERGY_POINTS, Math.round((level - since + 10) * k));
+  // Each new power gets a few points at once, then a steady share.
+  const share = (since: number, k: number) => Math.max(3, Math.round((level - since + 10) * k));
   if (level < second) return { level, powers: [p], split: [level] };
   if (level < third) { const s = share(second, 0.3); return { level, powers: [p, b], split: [level - s, s] }; }
   const t = share(third, 0.3), s = share(second, 0.3);
@@ -96,6 +92,13 @@ export function campaignBuild(p: PowerId, level: number): Build {
 export function evenBuild(powers: PowerId[], level: number): Build {
   const each = Math.floor(level / powers.length);
   return { level, powers, split: powers.map((_, i) => each + (i < level % powers.length ? 1 : 0)) };
+}
+
+/** The same build after paying `cost` points for synergies, taken from whichever tree is deepest. */
+export function payFor(b: Build, cost: number): Build {
+  const split = b.split.slice();
+  for (let i = 0; i < cost; i++) { const k = split.indexOf(Math.max(...split)); if (split[k] > 0) split[k]--; }
+  return { ...b, split };
 }
 
 export function ranksFor(defs: Map<PowerId, PowerDef>, b: Build) {

@@ -1,4 +1,4 @@
-import { powerScale, SYNERGY_POINTS, TREE_COST, TRIAD_POINTS } from '@/contracts';
+import { powerScale, SYNERGY_COST, TREE_COST } from '@/contracts';
 import type {
   AbilityDef, GameContext, GameModule, LocomotionParams, PowerDef, PowerId, PowerPack, PowerRuntime, PowerSystem,
   SlotId, SlotState, SynergyDef, TalentNode,
@@ -8,13 +8,19 @@ import { freePerk, measure, nodeEnhancement, type EnhanceKind, type Measured, ty
 import { clamp, safe } from './util';
 
 export const MAX_POWERS = 3;
-/** Powers arrive early, so synergies open sooner than the packs authored them. */
-export const synergyReq = (s: SynergyDef) => { const cap = s.powers.length > 2 ? TRIAD_POINTS : SYNERGY_POINTS; return Math.min(s.requiresPoints ?? cap, cap); };
+/** Points each tree needed back when synergies unlocked on their own. */
+const legacyReq = (s: SynergyDef) => { const cap = s.powers.length > 2 ? 6 : 3; return Math.min(s.requiresPoints ?? cap, cap); };
 
 interface Task { fn: (dt: number, t: number) => boolean | void; t: number; dead: boolean }
 interface Runtime extends PowerRuntime { tasks: Task[]; cleanups: (() => void)[]; disposed: boolean; key: string }
 interface Active { def: AbilityDef; slot: SlotId; t: number; rt: Runtime }
-export interface PowerSave { owned: PowerId[]; ranks: Record<string, number>; slots: Partial<Record<SlotId, string>> }
+export interface PowerSave {
+  owned: PowerId[]; ranks: Record<string, number>; slots: Partial<Record<SlotId, string>>;
+  /** Synergies bought with talent points. Absent in saves from before synergies had a cost. */
+  synergies?: string[];
+  /** Synergies carried over from such a save at no charge until the next respec. */
+  keptSynergies?: string[];
+}
 export interface EnhanceEntry { name: string; description: string; powerId: PowerId | 'synergy'; color: string; nodeId?: string }
 
 export class Powers implements PowerSystem, GameModule {
@@ -44,6 +50,9 @@ export class Powers implements PowerSystem, GameModule {
   private slotCache: SlotState[] = SLOTS.map((slot) => ({ slot, ability: null, cooldown: 0, cooldownMax: 0, active: false, usable: false }));
   private unlocked: AbilityDef[] = [];
   private synActive: SynergyDef[] = [];
+  /** Bought synergies and the points paid for each. */
+  private bought = new Map<string, number>();
+  private offeredSyn = new Set<string>();
   private baseRt: Runtime;
   private initialized = false;
   private castSeen = false;
@@ -96,12 +105,17 @@ export class Powers implements PowerSystem, GameModule {
   owned() { return this.ownedIds.slice(); }
   rank(id: string) { return this.ranks.get(id) ?? 0; }
   invested(id: PowerId) { return this.inv.get(id) ?? 0; }
-  totalInvested() { let n = 0; for (const v of this.inv.values()) n += v; return n; }
+  /** Points spent in trees and on synergies. */
+  totalInvested() { let n = 0; for (const v of this.inv.values()) n += v; for (const v of this.bought.values()) n += v; return n; }
   node(id: string) { return this.nodes.get(id); }
   ability(id: string) { this.init(); return this.abilities.get(id); }
   synergyOf(abilityId: string) { return this.synByAbility.get(abilityId); }
   unlockedAbilities() { this.init(); return this.unlocked; }
   activeSynergies() { return this.synActive; }
+  /** Synergies whose powers are all owned and that have yet to be bought. */
+  availableSynergies() { return this.synergies.filter((s) => !this.bought.has(s.id) && this.holds(s)); }
+  synergy(id: string) { return this.synergies.find((s) => s.id === id); }
+  private holds(s: SynergyDef) { return s.powers.every((p) => this.ownedIds.includes(p)); }
   runtime(id: PowerId) { return this.rts.get(id) ?? null; }
   slotOf(abilityId: string): SlotId | null { for (const [s, a] of this.equipMap) if (a === abilityId) return s; return null; }
   colorOf(a: AbilityDef | null): string {
@@ -114,7 +128,14 @@ export class Powers implements PowerSystem, GameModule {
   /** Why a node cannot be learned, or null if it can. */
   lockReason(id: string): string | null {
     const e = this.nodes.get(id);
-    if (!e) return 'Unknown talent';
+    if (!e) {
+      const s = this.synergy(id);
+      if (!s) return 'Unknown talent';
+      const lack = s.powers.filter((p) => !this.ownedIds.includes(p));
+      if (lack.length) return 'Requires ' + lack.map((p) => this.defs.get(p)?.name ?? p).join(' + ');
+      if (this.bought.has(id)) return 'Mastered';
+      return (this.ctx.game?.state.talentPoints ?? 0) < SYNERGY_COST ? 'No talent points' : null;
+    }
     const { def, node } = e;
     if (!this.ownedIds.includes(def.id)) return `Requires ${def.name}`;
     if (this.rank(id) >= Math.max(1, node.maxRank || 1)) return 'Mastered';
@@ -138,6 +159,13 @@ export class Powers implements PowerSystem, GameModule {
   learn(id: string) {
     this.init();
     if (!this.canLearn(id)) return false;
+    const syn = this.nodes.has(id) ? undefined : this.synergy(id);
+    if (syn) {
+      this.buy(syn);
+      this.rebuild();
+      this.ctx.events.emit('talent:changed', { powerId: syn.powers[0], nodeId: id, rank: 1 });
+      return true;
+    }
     const { def } = this.nodes.get(id)!;
     this.addRank(id);
     this.ctx.game.state.talentPoints--;
@@ -145,6 +173,7 @@ export class Powers implements PowerSystem, GameModule {
     this.ctx.events.emit('talent:changed', { powerId: def.id, nodeId: id, rank: this.rank(id) });
     return true;
   }
+  private buy(s: SynergyDef) { this.bought.set(s.id, SYNERGY_COST); this.ctx.game.state.talentPoints -= SYNERGY_COST; }
   private addRank(id: string) {
     const { def } = this.nodes.get(id)!;
     this.ranks.set(id, this.rank(id) + 1);
@@ -153,19 +182,21 @@ export class Powers implements PowerSystem, GameModule {
   respec() {
     this.init();
     const refund = this.totalInvested();
-    this.ranks.clear();
+    this.ranks.clear(); this.bought.clear();
     for (const id of this.ownedIds) this.inv.set(id, 0);
     this.ctx.game.state.talentPoints += refund;
     this.rebuild();
     for (const id of this.ownedIds) this.ctx.events.emit('talent:changed', { powerId: id, nodeId: '', rank: 0 });
   }
-  /** Spend available points breadth-first, favoring actives early. Used by debug loadouts. */
+  /** Buy every available synergy, then spend the rest breadth-first, favoring actives early. Used by debug loadouts. */
   autoSpend(weights?: number[]) {
     this.init();
     const st = this.ctx.game.state;
     const w = this.ownedIds.map((_, i) => weights?.[i] ?? 1);
     const sum = w.reduce((a, b) => a + b, 0) || 1;
-    const total = st.talentPoints + this.totalInvested();
+    for (const s of this.availableSynergies()) if (this.canLearn(s.id)) this.buy(s);
+    let total = st.talentPoints;
+    for (const v of this.inv.values()) total += v;
     let guard = 200;
     while (st.talentPoints > 0 && guard-- > 0) {
       const order = this.ownedIds.map((id, i) => ({ id, gap: (w[i] / sum) * total - this.invested(id) })).sort((a, b) => b.gap - a.gap);
@@ -223,23 +254,32 @@ export class Powers implements PowerSystem, GameModule {
     if (s) this.equipMap.set(s, a.id);
   }
 
-  serialize(): PowerSave { return { owned: this.owned(), ranks: Object.fromEntries(this.ranks), slots: Object.fromEntries(this.equipMap) }; }
+  serialize(): PowerSave {
+    const ids = (paid: boolean) => [...this.bought].filter(([, c]) => (c > 0) === paid).map(([id]) => id);
+    const kept = ids(false);
+    return { owned: this.owned(), ranks: Object.fromEntries(this.ranks), slots: Object.fromEntries(this.equipMap), synergies: ids(true), ...(kept.length ? { keptSynergies: kept } : {}) };
+  }
   restore(s: PowerSave | null, budget: number) {
     this.init();
     this.stopAll();
     this.disposeAll();
-    this.ownedIds = []; this.ranks.clear(); this.inv.clear(); this.cds.clear(); this.known.clear(); this.knownSyn.clear();
+    this.ownedIds = []; this.ranks.clear(); this.inv.clear(); this.cds.clear(); this.known.clear(); this.knownSyn.clear(); this.bought.clear(); this.offeredSyn.clear();
     this.defaultBar();
     this.quiet = true;
     if (s) {
       for (const id of s.owned ?? []) if (this.defs.has(id) && !this.ownedIds.includes(id) && this.ownedIds.length < MAX_POWERS) { this.ownedIds.push(id); this.inv.set(id, 0); }
       let left = budget;
+      const list = (v: unknown) => (Array.isArray(v) ? this.synergies.filter((y) => v.includes(y.id) && this.holds(y)) : []);
+      for (const y of list(s.synergies)) if (left >= SYNERGY_COST) { this.bought.set(y.id, SYNERGY_COST); left -= SYNERGY_COST; }
+      for (const y of list(s.keptSynergies)) if (!this.bought.has(y.id)) this.bought.set(y.id, 0);
       for (const [id, r] of Object.entries(s.ranks ?? {})) {
         const e = this.nodes.get(id);
         if (!e || !this.ownedIds.includes(e.def.id)) continue;
         const n = Math.min(Math.floor(Number(r) || 0), Math.max(1, e.node.maxRank || 1), left);
         for (let i = 0; i < n; i++) { this.addRank(id); left--; }
       }
+      // Older saves keep what they had unlocked, so loading one never strips a build.
+      if (!Array.isArray(s.synergies)) for (const y of this.synergies) if (this.holds(y) && y.powers.every((p) => this.invested(p) >= legacyReq(y))) this.bought.set(y.id, 0);
       this.ctx.game.state.talentPoints = left;
     }
     this.rebuild();
@@ -263,7 +303,7 @@ export class Powers implements PowerSystem, GameModule {
       for (const n of d.talents) if (n.grants) { gated.add(n.grants); if (this.rank(n.id) > 0) granted.add(n.grants); }
       for (const a of d.abilities) if (granted.has(a.id) || !gated.has(a.id)) list.push(a);
     }
-    this.synActive = this.synergies.filter((s) => s.powers.every((p) => this.ownedIds.includes(p) && this.invested(p) >= synergyReq(s)));
+    this.synActive = this.synergies.filter((s) => this.bought.has(s.id) && this.holds(s));
     for (const s of this.synActive) if (s.ability) list.push(s.ability);
     this.unlocked = list;
   }
@@ -343,7 +383,8 @@ export class Powers implements PowerSystem, GameModule {
     }
     for (const s of this.synActive) {
       const rt = this.makeRuntime(s.id, 'synergy');
-      const avg = s.powers.reduce((a, id) => a + this.invested(id), 0) / s.powers.length;
+      // Packs scale synergies from the investment they were authored for, so a fresh purchase starts there.
+      const avg = Math.max(s.requiresPoints ?? 5, s.powers.reduce((a, id) => a + this.invested(id), 0) / s.powers.length);
       rt.invested = Math.round(avg);
       rt.mastery = clamp(avg / TREE_COST, 0, 1);
       this.rts.set(s.id, rt);
@@ -361,6 +402,9 @@ export class Powers implements PowerSystem, GameModule {
     for (const k of [...this.knownSyn]) if (!synIds.has(k)) this.knownSyn.delete(k);
     const freshSyn = this.synActive.filter((s) => !this.knownSyn.has(s.id));
     for (const s of freshSyn) this.knownSyn.add(s.id);
+    // Each synergy is announced once per run, so a respec stays quiet.
+    const offered = this.availableSynergies().filter((s) => !this.offeredSyn.has(s.id));
+    for (const s of [...offered, ...this.synActive]) this.offeredSyn.add(s.id);
 
     this.updateAura();
     for (const t of toggles) {
@@ -370,6 +414,7 @@ export class Powers implements PowerSystem, GameModule {
     }
     this.emitLoadout();
     if (!this.quiet) {
+      if (offered.length) this.ctx.events.emitAny('synergy:available', { synergies: offered });
       for (const s of freshSyn) this.ctx.events.emitAny('synergy:unlocked', { synergy: s });
       for (const a of fresh) if (!this.synByAbility.has(a.id)) this.ctx.events.emitAny('ability:unlocked', { ability: a, slot: this.slotOf(a.id) });
     }

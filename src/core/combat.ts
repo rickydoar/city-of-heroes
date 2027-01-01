@@ -61,7 +61,7 @@ export class Combat implements CombatSystem {
     const hero = this.ctx.player;
     if (target === hero) { const d = (this.ctx.game as { difficulty?: number } | undefined)?.difficulty; if (d && d !== 1) info.amount *= d; }
     const raw = info.amount;
-    if (info.source && info.source === hero && target.team === 'monster') info.amount *= outputScale(this.ctx.powers, info, target.tags?.has('boss'));
+    if (info.source && info.source === hero && target.team === 'monster') info.amount *= outputScale(this.ctx.powers, info, target.tags?.has('boss'), target.tags?.has('elite'));
     const hp = target.health;
     let negated = false;
     for (const m of this.mods) {

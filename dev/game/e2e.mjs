@@ -60,6 +60,26 @@ await p.keyboard.press('Escape'); await p.click('[data-a=quit]'); ok(await ph() 
 await p.reload(); await p.waitForFunction(() => window.__game); await adv(0.1);
 await p.click('[data-a=continue]'); await adv(0.2);
 ok(await E(() => { const G = window.__game; return G.game.state.level === 10 && G.powers.owned().length === 2 && G.powers.totalInvested() === 1 && G.game.state.talentPoints === 9 && G.powers.slots()[5].ability?.name === 'Ground Slam'; }), 'save restored');
+// synergies are bought with talent points
+await E(() => { const G = window.__game, k = 'superhuman.save.v1'; G.game.save(); const d = JSON.parse(localStorage.getItem(k)); d.powers.owned[1] = G.powers.synergies.find((s) => s.powers.length === 2 && s.powers.includes('strength') && s.ability).powers.find((x) => x !== 'strength'); localStorage.setItem(k, JSON.stringify(d)); G.game.load(); });
+await adv(0.2);
+const syn = await E(() => window.__game.powers.availableSynergies()[0]?.id);
+ok(!!syn && await E(() => window.__game.powers.activeSynergies().length === 0), 'synergy available but inactive');
+ok((await p.textContent('.callout')).includes('synergy available'), 'callout mentions synergy');
+await p.keyboard.press('KeyT'); await adv(0.1);
+ok(await p.locator('.t-tab.syn.on.avail').count() === 1, 'talents open on new synergy');
+await p.click(`[data-a=buysyn][data-s="${syn}"]`);
+ok(await E((id) => { const G = window.__game; return G.powers.activeSynergies()[0]?.id === id && G.game.state.talentPoints === 8 && G.powers.totalInvested() === 2; }, syn), 'buy synergy for one point');
+ok(await p.locator('.syncard.on').count() === 1, 'bought synergy shown active');
+await p.keyboard.press('Escape'); await adv(0.1);
+ok(await E((id) => { const G = window.__game; G.game.save(); G.game.load(); return G.powers.activeSynergies()[0]?.id === id && G.game.state.talentPoints === 8; }, syn), 'bought synergy survives reload');
+ok(await E(() => { const G = window.__game, P = G.powers, keep = P.serialize(); P.respec(); const back = G.game.state.talentPoints === 10 && !P.activeSynergies().length;
+  const ranks = {}; for (const id of keep.owned) for (const n of P.defs.get(id).talents.slice(0, 3)) ranks[n.id] = 1;
+  P.restore({ owned: keep.owned, ranks }, 10); const kept = P.activeSynergies().length === 1 && G.game.state.talentPoints === 4;
+  P.restore(P.serialize(), 10); const still = P.activeSynergies().length === 1 && G.game.state.talentPoints === 4;
+  P.respec(); const reset = G.game.state.talentPoints === 10 && !P.activeSynergies().length;
+  P.autoSpend(); const auto = P.activeSynergies().length === 1 && G.game.state.talentPoints === 0;
+  P.restore(keep, 10); return back && kept && still && reset && auto; }), 'respec, old saves and auto-assign handle synergies');
 // a save from before the picks moved earlier owes both
 await E(() => { const g = window.__game.game; g.save(); const k = 'superhuman.save.v1', d = JSON.parse(localStorage.getItem(k)); d.level = 25; d.powers = { owned: [d.powers.owned[0]], ranks: {} }; localStorage.setItem(k, JSON.stringify(d)); });
 await p.reload(); await p.waitForFunction(() => window.__game); await adv(0.1);

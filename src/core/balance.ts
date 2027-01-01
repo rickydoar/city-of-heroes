@@ -12,8 +12,8 @@ export function curve(pts: readonly (readonly [number, number])[], x: number) {
 }
 
 // Talents multiply a hero's output on top of powerScale. Monsters grow more slowly than that, so each level still feels stronger.
-const MONSTER_HP = [[1, 1.8], [6, 2], [10, 2.2], [15, 2.4], [20, 2.8], [30, 2.8], [40, 2.8], [60, 2.5]] as const;
-const MONSTER_DMG = [[1, 1.1], [5, 1.35], [10, 1.6], [15, 1.7], [20, 1.55], [40, 1.85], [60, 1.8]] as const;
+const MONSTER_HP = [[1, 1.8], [6, 2], [10, 2.25], [15, 2.5], [20, 3.1], [30, 3.1], [40, 3.1], [60, 2.95]] as const;
+const MONSTER_DMG = [[1, 1.1], [5, 1.35], [10, 1.6], [15, 1.7], [20, 1.45], [40, 1.6], [60, 1.55]] as const;
 /** `cost` is the creature's spawn cost: giants already carry large health pools, so they get less of the extra. */
 export const monsterHealth = (level: number, cost = 1) => 1 + (curve(MONSTER_HP, level) - 1) * (cost > 2 ? Math.max(0.55, 1 - (cost - 2) * 0.1) : 1);
 export const monsterDamage = (level: number) => curve(MONSTER_DMG, level);
@@ -57,8 +57,10 @@ const BOSS_OUTPUT: Partial<Record<PowerId, [number, number, number]>> = {
   radiation: [1.4, 1.2, 1.45],
 };
 
-/** Synergies have fixed numbers while the kits around them keep growing, so their output climbs with level. */
-const SYNERGY_OUTPUT = [[10, 0.6], [20, 0.9], [30, 1.4], [40, 1.8], [60, 2.2]] as const;
+/** Synergies have fixed numbers while the kits around them keep growing, so their output climbs with level. Each costs a talent point and should be worth more than one. */
+const SYNERGY_OUTPUT = [[10, 0.8], [20, 1.15], [30, 1.6], [40, 2], [60, 2.4]] as const;
+/** Share of that output kept against elites, which take the full weight of every burst. */
+const SYNERGY_VS_ELITE = 0.75;
 /** Heroes holding several powers bring more area attacks to each fight. Scales splash damage by the number of powers owned. */
 const KIT_OUTPUT = [1, 1, 0.85, 0.75] as const;
 
@@ -73,43 +75,51 @@ const ABILITY_OUTPUT: Record<string, number> = {
   'syn.avalancheFist': 3.2,
   'syn.blizzardFront': 3.2,
   'syn.boulderStorm': 3.2,
-  'syn.cherenkovCascade': 2.8,
-  'syn.cosmicCollapse': 0.7,
-  'syn.eclipse': 0.5,
+  'syn.cherenkovCascade': 5.6,
+  'syn.cosmicCollapse': 1.05,
+  'syn.eclipse': 1.0,
   'syn.falloutShroud': 3.2,
   'syn.falloutStorm': 1.2,
   'syn.faultRunner': 3.2,
-  'syn.fireTornado': 1.2,
-  'syn.fulguriteField': 2.1,
-  'syn.fusionIgnition': 2.9,
+  'syn.fireTornado': 1.78,
+  'syn.fulguriteField': 5.46,
+  'syn.fusionIgnition': 1.74,
   'syn.gammaColossus': 0.6,
-  'syn.infernoOrbit': 1.1,
-  'syn.lightspeedLance': 2.5,
+  'syn.infernoOrbit': 2.2,
+  'syn.lightspeedLance': 5.0,
   'syn.livingLightning': 0.9,
-  'syn.magmaFists': 1.3,
+  'syn.magmaFists': 1.82,
   'syn.meteorDive': 2.2,
-  'syn.nightfall': 1.5,
+  'syn.nightfall': 3.0,
   'syn.orbitBreaker': 3.2,
   'syn.orbitalBarrage': 3.2,
   'syn.phantomRush': 3.2,
-  'syn.phoenixWings': 2.2,
-  'syn.primalCataclysm': 0.7,
-  'syn.pyroclasticStorm': 0.5,
-  'syn.starfall': 0.5,
+  'syn.phoenixWings': 1.32,
+  'syn.primalCataclysm': 0.53,
+  'syn.pyroclasticStorm': 0.65,
+  'syn.starfall': 0.75,
   'syn.stormRider': 0.9,
-  'syn.superconductor': 2.3,
-  'syn.teslaPuppets': 2.8,
+  'syn.superconductor': 4.27,
+  'syn.teslaPuppets': 5.55,
   'syn.thermalShock': 1.4,
   'syn.titanForm': 0.7,
   'syn.voidMaw': 1.4,
-  'syn.volcano': 1.2,
-  'syn.supernova': 1.3,
+  'syn.volcano': 2.4,
+  'syn.supernova': 1.25,
+  'syn.glacierLance': 3.6,
+  'syn.gammaSingularity': 1.08,
+  'syn.tidalGrip': 3.6,
+  'syn.tectonicUpheaval': 4.32,
+  'syn.frozenNight': 3.6,
+  'syn.ionStorm': 3.6,
+  'syn.ballLightningWell': 3.51,
+  'syn.permafrost': 3.6,
 };
 
-export function outputScale(pw: PowerSystem | undefined, info: DamageInfo, boss = false): number {
+export function outputScale(pw: PowerSystem | undefined, info: DamageInfo, boss = false, elite = false): number {
   if (!pw?.invested) return 1;
   const id = info.abilityId ?? '';
-  if (id.startsWith('syn.')) return curve(SYNERGY_OUTPUT, info.source?.level ?? 1) * ((ABILITY_OUTPUT[id.split('.').slice(0, 2).join('.')] ?? 1.8) / 1.8);
+  if (id.startsWith('syn.')) return curve(SYNERGY_OUTPUT, info.source?.level ?? 1) * ((ABILITY_OUTPUT[id.split('.').slice(0, 2).join('.')] ?? 1.8) / 1.8) * (elite && !boss ? SYNERGY_VS_ELITE : 1);
   // Plain punches and throws follow the hero's first power.
   const owned = pw.owned(), owner = info.powerId ?? owned[0];
   if (!owner) return 1;
@@ -122,6 +132,7 @@ export function outputScale(pw: PowerSystem | undefined, info: DamageInfo, boss 
   }
   let total = 0;
   for (const p of owned) total += pw.invested(p);
+  total += pw.activeSynergies?.().length ?? 0; // points spent on synergies count too
   const v = POWER_OUTPUT[owner];
   let k = v ? curve([[0, v[0]], [5, v[1]], [10, v[2]], [22, v[3]], [40, v[4]]], pts) : 1;
   // Starter boosts are for a hero's opening kit, so later powers get less of them.

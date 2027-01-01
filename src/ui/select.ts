@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import type { PowerDef, PowerId, Vec3 } from '@/contracts';
+import { SYNERGY_COST, type PowerDef, type PowerId, type Vec3 } from '@/contracts';
 import { ENHANCE_INFO, freePerk, nodeEnhancement } from '@/game/enhance';
-import { synergyReq } from '@/game/powers';
 import { clamp, safe, smooth, v3 } from '@/game/util';
 import { $, $$, dmgChip, esc, h, retrigger, type UI } from './dom';
 import { emblem, icon } from './icons';
@@ -148,7 +147,7 @@ export class PowerSelect {
       <p class="si-desc">${esc(d.description)}</p>
       <div class="si-sec"><label>Awakens now</label>
         <div class="perk"><div class="perk-ic">${perk.ability && perk.kind === 'active' ? abilityIcon(perk.ability) : icon(perk.kind)}</div><div><b>${esc(perk.name)}</b><em>${perk.kind === 'active' ? 'New ability' : ENHANCE_INFO[perk.kind].label}</em><p>${esc(perk.description)}</p></div></div></div>
-      ${syn.length ? `<div class="si-sec syn"><label>Synergy with your powers</label>${syn.map((s) => `<div class="synrow">${icon('synergy')}<div><b>${esc(s.name)}</b><span>${esc(s.description)} <em>${synergyReq(s)} pts in each</em></span></div></div>`).join('')}</div>` : ''}
+      ${syn.length ? `<div class="si-sec syn"><label>Synergy with your powers · ${SYNERGY_COST} talent point each</label>${syn.map((s) => `<div class="synrow">${icon('synergy')}<div><b>${esc(s.name)}</b><span>${esc(s.description)}</span></div></div>`).join('')}</div>` : ''}
       ${early.length ? `<div class="si-sec"><label>Early talents</label><ul class="early">${early.map((t) => { const e = nodeEnhancement(d, t); return `<li>${icon(e.kind)}<div><b>${esc(t.name)}</b> <em>${ENHANCE_INFO[e.kind].short}</em><span>${esc(t.description)}</span></div></li>`; }).join('')}</ul></div>` : ''}
       ${acts.length ? `<div class="si-sec"><label>Abilities to unlock</label><div class="acts">${acts.slice(0, 6).map((a) => `<span title="${esc(a.description)}">${abilityIcon(a)}${esc(a.name)}</span>`).join('')}</div></div>` : ''}
       ${caps.length ? `<div class="si-sec"><label>Mastery</label><div class="caps">${caps.map((c) => `<span>${icon('active')}${esc(c.name)}</span>`).join('')}</div></div>` : ''}

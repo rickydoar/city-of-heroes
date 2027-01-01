@@ -1,4 +1,4 @@
-// Usage: node dev/balance/run.mjs [suite,...] [--powers a,b] [--levels 1,10] [--seeds 3] [--workers 6] [--out file.json] [--root dir] [--job '{...}'] [--eval file.js]
+// Usage: node dev/balance/run.mjs [suite,...] [--powers a,b] [--levels 1,10] [--seeds 3] [--workers 6] [--out file.json] [--root dir] [--job '{...}'] [--eval file.js] [--nosyn]
 // Suites: targets, opening, pack, growth, hits, talents, group, elite, boss, dummy, synergy, freeze, pace, all (default: group,elite)
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -65,7 +65,8 @@ else for (const s of suites) {
   if (s === 'freeze') for (const level of [1, 10, 20, 40, 60]) jobs.push({ kind: 'freeze', power: 'ice', level, seed: 1 });
   if (s === 'synergy') for (const y of synergies) {
     if (opt('syn') && !opt('syn').split(',').some((k) => y.id.includes(k))) continue;
-    const level = Number(opt('synLevel', y.powers.length > 2 ? 40 : 20));
+    // `off` spends the same points in the trees, so the gain is what the purchase is worth.
+    const level = Number(opt('synLevel', y.powers.length > 2 ? 30 : 20));
     for (const seed of S(Math.min(seeds, 2))) for (const off of [false, true]) jobs.push({ kind: 'synergy', power: y.powers[0], powers: y.powers, build: 'even', level, seed, syn: y.id, off, limit: 24 });
   }
   if (s === 'pace') {
@@ -74,6 +75,8 @@ else for (const s of suites) {
     for (const level of [5, 15, 25, 35, 45, 55]) ['clear', 'nests', 'rampage', 'purge'].forEach((act, i) => jobs.push({ kind: 'activity', power: sample[(i + level) % sample.length], level, seed: 2, build: 'campaign', act }));
   }
 }
+// `--nosyn` measures builds that skip synergies and put those points in their trees.
+if (args.includes('--nosyn')) for (const j of jobs) j.off = true;
 // Longest jobs first.
 jobs.sort((a, b) => (b.kind === 'boss') - (a.kind === 'boss') || b.level - a.level);
 

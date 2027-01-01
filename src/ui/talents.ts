@@ -1,6 +1,5 @@
-import { POWER_PICK_LEVELS, TREE_COST, type AbilityDef, type PowerDef, type PowerId, type SynergyDef, type TalentNode } from '@/contracts';
+import { POWER_PICK_LEVELS, SYNERGY_COST, TREE_COST, type AbilityDef, type PowerDef, type PowerId, type SynergyDef, type TalentNode } from '@/contracts';
 import { ENHANCE_INFO, freePerk, nodeEnhancement, type EnhanceKind } from '@/game/enhance';
-import { synergyReq } from '@/game/powers';
 import { clamp } from '@/game/util';
 import { $, $$, cap, dmgChip, esc, h, retrigger, type Screen, type UI } from './dom';
 import { anyIcon, emblem, glyphFor, icon } from './icons';
@@ -81,6 +80,7 @@ export class Talents implements Screen {
       <div class="t-body">
         <div class="t-main">
           <div class="t-tools"><label class="search">${icon('search')}<input placeholder="Search talents" spellcheck="false"></label><div class="filters"></div><div class="t-zoom"><button data-z="-1" title="Zoom out">${icon('minus')}</button><button data-z="0" title="Fit tree">${icon('locate')}</button><button data-z="1" title="Zoom in">${icon('plus')}</button></div></div>
+          <div class="t-synbar hidden"></div>
           <div class="t-canvas"><div class="t-world"></div></div>
           <div class="t-syn hidden"></div>
         </div>
@@ -103,9 +103,13 @@ export class Talents implements Screen {
     addEventListener('pointerup', () => { if (drag?.moved) this.panned = performance.now(); drag = null; cv.classList.remove('panning'); });
   }
   private panned = 0;
+  private seenSyn = new Set<string>();
 
   show(arg?: any) {
     const owned = this.ui.pw.owned();
+    // Open on the synergy board the first time a newly available synergy can be bought.
+    const fresh = this.ui.pw.availableSynergies().filter((s) => !this.seenSyn.has(s.id) && this.ui.pw.canLearn(s.id));
+    if (!arg && fresh.length) { this.cur = 'synergy'; this.sel = null; }
     if (arg && (arg === 'synergy' || owned.includes(arg))) this.cur = arg;
     if (!this.cur || (this.cur !== 'synergy' && !owned.includes(this.cur))) { this.cur = owned[0] ?? null; this.sel = null; }
     this.fitted = '';
@@ -130,23 +134,23 @@ export class Talents implements Screen {
       if (this.sel === d.id && pw.canLearn(d.id)) this.learn(d.id);
       else { this.sel = d.id; ui.sfx('ui.hover'); this.markSel(); this.side(); }
     } else if (d.a === 'learn' && this.sel) this.learn(this.sel);
-    else if (d.a === 'respec') ui.confirm('Reset all talents?', `${pw.totalInvested()} points return to you. Your powers stay; unlocked synergies and abilities reset.`, 'Reset talents', () => { pw.respec(); ui.sfx('ui.respec'); this.render(); });
+    else if (d.a === 'buysyn' && d.s) this.learn(d.s);
+    else if (d.a === 'respec') ui.confirm('Reset all talents?', `${pw.totalInvested()} points return to you. Your powers stay; learned synergies and abilities reset.`, 'Reset talents', () => { pw.respec(); ui.sfx('ui.respec'); this.render(); });
     else if (d.a === 'auto') { pw.autoSpend(pw.owned().map((p) => (p === this.cur ? 3 : 1))); ui.sfx('ui.learn'); this.render(); }
     else if (d.a === 'pick') { ui.close(); game.openPowerSelect(); }
     else if (d.a === 'loadout') ui.open('loadout');
-    else if (d.a === 'goto' && d.p) { this.cur = d.p as PowerId; this.sel = null; this.fitted = ''; this.render(); }
   }
 
   private learn(id: string) {
     const ui = this.ui, pw = ui.pw;
-    const before = new Set(pw.activeSynergies().map((s) => s.id));
     if (!pw.learn(id)) { const n = this.nodeEl(id); if (n) retrigger(n, 'deny'); ui.sfx('ui.error'); return; }
     ui.sfx('ui.learn');
-    this.sel = id; this.render();
+    const syn = pw.synergy(id);
+    if (!syn) this.sel = id;
+    this.render();
     const n = this.nodeEl(id); if (n) retrigger(n, 'learned-now');
-    const fresh = pw.activeSynergies().filter((s) => !before.has(s.id));
-    if (fresh.length) {
-      const pop = h('div', 'syn-pop', `<small>Synergy discovered</small>${fresh.map((s) => `<h3>${esc(s.name)}</h3><p>${esc(s.description)}</p>`).join('')}`, this.el);
+    if (syn) {
+      const pop = h('div', 'syn-pop', `<small>Synergy learned</small><h3>${esc(syn.name)}</h3><p>${esc(syn.description)}</p>`, this.el);
       setTimeout(() => pop.remove(), 4200);
     }
   }
@@ -161,12 +165,16 @@ export class Talents implements Screen {
       if (id) { const d = pw.defs.get(id)!, inv = pw.invested(id); return `<button class="t-tab ${this.cur === id ? 'on' : ''}" data-tab="${id}" style="--c:${d.color}">${emblem(d)}<div><b>${esc(d.name)}</b><span><i style="width:${(inv / TREE_COST) * 100}%"></i></span></div><em>${inv}<small>/${TREE_COST}</small></em></button>`; }
       return game.state.level >= lv && game.state.pendingPicks > 0 ? `<button class="t-tab pickable" data-a="pick">${icon('plus')}<div><b>Choose power</b></div></button>` : `<div class="t-tab locked">${icon('lock')}<div><b>Level ${lv}</b><small>New power</small></div></div>`;
     }).join('');
-    const rel = this.relevant();
-    $(this.el, '.t-tabs').innerHTML = `${tabs}<button class="t-tab syn ${this.cur === 'synergy' ? 'on' : ''}" data-tab="synergy" style="--c:#d8b878">${icon('synergy')}<div><b>Synergies</b><small>${pw.activeSynergies().length} active · ${rel.length} possible</small></div></button>
+    const rel = this.relevant(), avail = pw.availableSynergies(), active = pw.activeSynergies().length;
+    if (this.cur === 'synergy') for (const s of avail) if (pw.canLearn(s.id)) this.seenSyn.add(s.id);
+    $(this.el, '.t-tabs').innerHTML = `${tabs}<button class="t-tab syn ${this.cur === 'synergy' ? 'on' : ''} ${avail.length ? 'avail' : ''}" data-tab="synergy" style="--c:#d8b878">${icon('synergy')}<div><b>Synergies</b><small>${avail.length ? `${avail.length} available · ${active} active` : `${active} active · ${rel.length} possible`}</small></div>${avail.length ? `<em class="t-badge">${avail.length}</em>` : ''}</button>
       <div class="t-pts ${pts ? 'has' : ''}"><b>${pts}</b><span>Talent point${pts === 1 ? '' : 's'}<br>available</span></div>
       <div class="t-actions">${pts >= 3 ? '<button class="btn sm" data-a="auto">Auto-assign</button>' : ''}<button class="btn sm" data-a="respec" ${pw.totalInvested() ? '' : 'disabled'}>${icon('reset')} Reset</button></div>`;
     const isSyn = this.cur === 'synergy';
     $(this.el, '.t-tools').classList.toggle('hidden', !def); $(this.el, '.t-canvas').classList.toggle('hidden', !def); $(this.el, '.t-syn').classList.toggle('hidden', !isSyn);
+    const bar = $(this.el, '.t-synbar');
+    bar.classList.toggle('hidden', !def || !avail.length);
+    bar.innerHTML = def && avail.length ? `<label>${icon('synergy')} Synerg${avail.length > 1 ? 'ies' : 'y'} available</label>${avail.map((s) => `<div class="sb-item" title="${esc(s.description)}"><button class="sb-name" data-tab="synergy">${esc(s.name)}</button><button class="sb-buy" data-a="buysyn" data-s="${esc(s.id)}" ${pw.canLearn(s.id) ? '' : 'disabled'}>Learn · ${SYNERGY_COST} pt</button></div>`).join('')}` : '';
     if (def) { this.renderFilters(); this.tree(def); this.applyFilter(); if (this.fitted !== def.id) { this.fitted = def.id; this.fit(); } }
     else if (isSyn) this.synBoard();
     this.side();
@@ -343,7 +351,6 @@ export class Talents implements Screen {
       const slot = e.ability ? pw.slotOf(e.ability.id) : e.kind === 'melee' ? pw.slotOf('base.melee') : e.kind === 'throw' ? pw.slotOf('base.throw') : null;
       const key = slot ? pw.bindings.label(slot) : ['jump', 'dodge', 'sprint'].includes(e.kind) ? ENHANCE_INFO[e.kind].key : '';
       const reqs = (n.requires ?? []).map((q) => pw.node(q)?.node).filter(Boolean) as TalentNode[];
-      const unlocksSyn = pw.synergies.filter((s) => s.powers.includes(def.id) && s.powers.every((p) => pw.owned().includes(p)) && pw.invested(def.id) < synergyReq(s));
       side.innerHTML = `<div class="d-head ${n.capstone ? 'capstone' : ''}"><div class="d-ic">${nodeIcon(def, n)}</div><div><small>${esc(br)}${n.capstone ? ' · Capstone' : ''}</small><h3>${esc(n.name)}</h3></div></div>
         <div class="d-kind k-${e.kind}">${icon(e.kind)}<span>${esc(e.label)}</span>${key ? `<kbd>${esc(key)}</kbd>` : ''}</div>
         ${max > 1 && n.rankDescriptions?.length ? n.rankDescriptions.map((t, i) => `<div class="d-rank ${i < r ? 'got' : ''}"><label>Rank ${i + 1}</label><p>${esc(t)}</p></div>`).join('') : `<p class="d-desc">${esc(n.description)}</p>`}
@@ -351,12 +358,12 @@ export class Talents implements Screen {
         ${e.kind !== 'active' ? `<p class="d-note">Always active. Takes no slot on your ability bar.</p>` : ''}
         ${reqs.length || n.requiresPoints ? `<div class="d-req"><label>Requires</label>${reqs.map((q) => `<div class="${pw.rank(q.id) ? 'ok' : ''}" data-id="${esc(q.id)}">${icon(pw.rank(q.id) ? 'check' : 'lock')}${esc(q.name)}</div>`).join('')}${n.requiresPoints ? `<div class="${pw.invested(def.id) >= n.requiresPoints ? 'ok' : ''}">${icon(pw.invested(def.id) >= n.requiresPoints ? 'check' : 'lock')}${n.requiresPoints} points in ${esc(def.name)} <em>${pw.invested(def.id)}/${n.requiresPoints}</em></div>` : ''}</div>` : ''}
         <button class="cta" data-a="learn" ${why ? 'disabled' : ''}><span>${why === null ? (r ? 'Learn next rank' : 'Learn talent') : why === 'Mastered' ? 'Learned' : why === 'No talent points' ? 'No points available' : 'Locked'}</span>${why === null ? '<small>1 point</small>' : ''}</button>
-        ${why === null && unlocksSyn.length ? `<p class="d-note gold">${icon('synergy')} ${unlocksSyn.map((s) => `${synergyReq(s) - pw.invested(def.id)} more to ${esc(s.name)}`).slice(0, 2).join(' · ')}</p>` : ''}
         <div class="d-foot"><span>Click again or <kbd>Enter</kbd> to learn</span></div>`;
       return;
     }
     if (this.cur === 'synergy' || !this.cur) {
-      side.innerHTML = `<div class="d-over"><small>Combined power</small><h3>Synergies</h3><p class="d-desc">Certain powers react with each other. Invest in each power of a pairing to discover an ability or transformation neither has alone.</p>
+      side.innerHTML = `<div class="d-over"><small>Combined power</small><h3>Synergies</h3><p class="d-desc">Certain powers react with each other. Once you hold every power of a pairing, spend ${SYNERGY_COST} talent point to learn an ability or transformation neither has alone.</p>
+      <p class="d-desc sub">Synergies grow stronger as you invest in their powers. Resetting talents refunds them.</p>
       <p class="d-desc sub">Pairings with powers you don't hold remain hidden until that power is offered to you.</p></div>`; return;
     }
     const def = pw.defs.get(this.cur)!, perk = freePerk(def, pw.measuredFor(def.id)), inv = pw.invested(def.id);
@@ -374,8 +381,8 @@ export class Talents implements Screen {
       <div class="d-foot"><span>Select a talent to inspect it. Drag to pan, scroll to zoom.</span></div>`;
   }
   private synMini(s: SynergyDef) {
-    const { pw } = this.ui, on = pw.activeSynergies().includes(s), req = synergyReq(s);
-    return `<div class="synmini ${on ? 'on' : ''}" data-tab="synergy">${anyIcon(s.icon, 'synergy')}<div><b>${esc(s.name)}</b><span>${on ? 'Active' : s.powers.map((p) => `${esc(pw.defs.get(p)?.name ?? p)} ${Math.min(req, pw.invested(p))}/${req}`).join(' · ')}</span></div></div>`;
+    const on = this.ui.pw.activeSynergies().includes(s);
+    return `<div class="synmini ${on ? 'on' : 'avail'}" data-tab="synergy">${anyIcon(s.icon, 'synergy')}<div><b>${esc(s.name)}</b><span>${on ? 'Active' : `Available · ${SYNERGY_COST} talent point`}</span></div></div>`;
   }
 
   // ---------- synergy board ----------
@@ -388,15 +395,19 @@ export class Talents implements Screen {
     const future = rel.filter((s) => !live.includes(s) && s.powers.filter((p) => !owned.includes(p)).length <= room);
     const pair = (s: SynergyDef, hide: boolean) => s.powers.map((p) => { const d = pw.defs.get(p)!; return hide && !owned.includes(p) ? `<span class="pp unk">${icon('question')}</span>` : `<span class="pp" style="--c:${d.color}">${emblem(d)}</span>`; }).join('<i>+</i>');
     const card = (s: SynergyDef) => {
-      const on = act.includes(s), req = synergyReq(s), c1 = pw.defs.get(s.powers[0])!.color, c2 = pw.defs.get(s.powers[1] ?? s.powers[0])!.color;
+      const on = act.includes(s), can = pw.canLearn(s.id), c1 = pw.defs.get(s.powers[0])!.color, c2 = pw.defs.get(s.powers[1] ?? s.powers[0])!.color;
       const slot = s.ability ? pw.slotOf(s.ability.id) : null;
-      return `<div class="syncard ${on ? 'on' : ''}" style="--c:${c1};--c2:${c2}"><div class="sc-top"><div class="pair">${pair(s, false)}</div><span class="state">${on ? 'Discovered' : 'Dormant'}</span></div>
+      return `<div class="syncard ${on ? 'on' : 'avail'}" data-syn="${esc(s.id)}" style="--c:${c1};--c2:${c2}"><div class="sc-top"><div class="pair">${pair(s, false)}</div><span class="state">${on ? 'Active' : 'Available'}</span></div>
         <h3>${esc(s.name)}</h3><div class="sc-kind">${s.ability ? 'Synergy ability' : 'Passive transformation'}${slot ? ` <kbd>${esc(pw.bindings.label(slot))}</kbd>` : ''}</div><p>${esc(s.description)}</p>
-        ${s.powers.map((p) => { const d = pw.defs.get(p)!, v = pw.invested(p); return `<div class="sc-req" data-a="goto" data-p="${p}" style="--c:${d.color}"><span>${esc(d.name)}</span><div class="meter"><i style="width:${clamp(v / Math.max(1, req), 0, 1) * 100}%"></i></div><b>${Math.min(v, req)}/${req}</b></div>`; }).join('')}</div>`;
+        <div class="sc-from">${s.powers.map((p) => esc(pw.defs.get(p)!.name)).join(' + ')}</div>
+        ${s.ability ? `<div class="meta">${abilityMeta(s.ability)}</div>` : ''}
+        <button class="cta" data-a="buysyn" data-s="${esc(s.id)}" ${can ? '' : 'disabled'}><span>${on ? 'Learned' : can ? 'Learn synergy' : 'No points available'}</span>${on ? '' : `<small>${SYNERGY_COST} point</small>`}</button></div>`;
     };
+    const section = (title: string, list: SynergyDef[]) => (list.length ? `<section><h4>${title} <span>${list.length}</span></h4><div class="syngrid">${list.map(card).join('')}</div></section>` : '');
     const next = game.nextPick();
     $(this.el, '.t-syn').innerHTML = `
-      <section><h4>Your combinations</h4>${live.length ? `<div class="syngrid">${live.sort((a, b) => +act.includes(b) - +act.includes(a)).map(card).join('')}</div>` : `<div class="empty-note">${owned.length < 2 ? `Synergies awaken once you hold two compatible powers.${next ? ` Your next power arrives at level ${next}.` : ''}` : 'Your current powers share no known synergy.'}</div>`}</section>
+      ${section('Available to learn', live.filter((s) => !act.includes(s)))}${section('Active', act)}
+      ${live.length ? '' : `<section><h4>Your combinations</h4><div class="empty-note">${owned.length < 2 ? `Synergies become available to buy once you hold two compatible powers.${next ? ` Your next power arrives at level ${next}.` : ''}` : 'Your current powers share no known synergy.'}</div></section>`}
       ${future.length ? `<section><h4>Undiscovered resonances <span>${future.length}</span></h4><div class="syngrid small">${future.map((s) => { const hidden = s.powers.filter((p) => !owned.includes(p)).map((p) => pw.defs.get(p)!); return `<div class="syncard unk"><div class="sc-top"><div class="pair">${pair(s, true)}</div><span class="state">${s.powers.length > 2 ? 'Triad' : 'Unknown'}</span></div><h3>${esc(s.name.replace(/[a-z]/g, (c, i) => (i % 3 === 1 ? c : '·')))}</h3><p>Resonates with ${hidden.map((d) => `${cap(d.damageType).toLowerCase()}`).join(' and ')} energy.</p></div>`; }).join('')}</div></section>` : ''}`;
   }
 }
