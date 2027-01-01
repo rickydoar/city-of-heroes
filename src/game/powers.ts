@@ -50,6 +50,7 @@ export class Powers implements PowerSystem, GameModule {
   private offCast: () => void;
 
   constructor(private ctx: GameContext, packs: PowerPack[]) {
+    if (ctx.input && 'dragging' in ctx.input) (ctx.input as any).mouse = { use: (c: string) => this.mouseUse(c), send: this.bindings.routeMouse() };
     for (const p of packs) {
       for (const d of p.powers ?? []) {
         this.defs.set(d.id, d);
@@ -541,6 +542,19 @@ export class Powers implements PowerSystem, GameModule {
     }
     for (const rt of [...this.rts.values()]) this.tick(rt, dt);
     this.tick(this.baseRt, dt);
+  }
+
+  /** Tells the engine whether a mouse button has an action and whether holding it matters. */
+  private mouseUse(code: string): 'none' | 'tap' | 'hold' {
+    const ctx = this.ctx;
+    if (!this.allowInput || (ctx.game?.state.phase ?? 'playing') !== 'playing' || !ctx.player.alive || ctx.player.controlEnabled === false) return 'none';
+    this.init();
+    const slot = SLOTS.find((s) => this.bindings.map[s] === code);
+    const id = slot && this.equipMap.get(slot), a = id ? this.abilities.get(id) : undefined;
+    // Powers may listen for raw presses even when the slot is empty.
+    if (!a) return code === 'Mouse0' || code === 'Mouse2' ? 'tap' : 'none';
+    if (a.kind === 'hold' || a.kind === 'charge') return 'hold';
+    return (a.kind === 'instant' || !a.kind) && a.cooldown <= 1.2 && (slot === 'primary' || slot === 'secondary') && a.id !== 'base.throw' ? 'hold' : 'tap';
   }
 
   private handleInput(dt: number) {

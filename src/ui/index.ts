@@ -31,7 +31,7 @@ export function createUI(ctx: GameContext): GameModule {
   const root = h('div', 'gt', '', ctx.uiRoot);
   const settings = loadSettings(ctx);
   let fixedDt = 0;
-  let screen: ScreenId = 'none', last = performance.now(), lockLostAt = 0, hadLock = false, openedAt = 0;
+  let screen: ScreenId = 'none', last = performance.now(), openedAt = 0;
 
   const tipEl = h('div', 'tip');
   const ui: UI = {
@@ -78,15 +78,13 @@ export function createUI(ctx: GameContext): GameModule {
 
   // ---------- navigation ----------
   let returnTo: ScreenId = 'none';
-  const lock = () => { if (ctx.params.has('nolock')) return; const c = ctx.render?.renderer?.domElement; try { const p: any = c?.requestPointerLock?.(); p?.catch?.(() => {}); } catch { /* needs a gesture */ } };
-  const unlock = () => { hadLock = false; if (document.pointerLockElement) document.exitPointerLock(); };
   function hideScreens() { for (const s of Object.values(screens)) if (!s!.el.classList.contains('hidden')) { s!.hide?.(); s!.el.classList.add('hidden'); } shell.classList.add('hidden'); }
   function open(s: ScreenId, arg?: any) {
     const ph = game.state.phase;
     if (ph === 'playing') { openedAt = performance.now(); returnTo = 'none'; game.setPhase('paused'); }
     else if (ph !== 'paused' && ph !== 'menu') return;
     if (screen === 'pause' && s !== 'pause') returnTo = 'pause';
-    hideScreens(); screen = s; unlock();
+    hideScreens(); screen = s;
     if (s === 'pause') { returnTo = 'none'; showPause(); return; }
     overlay.classList.add('hidden'); menu.classList.add('hidden');
     const sc = screens[s]!; shell.classList.remove('hidden'); shell.dataset.s = s; shell.classList.toggle('solo', ph === 'menu');
@@ -97,7 +95,7 @@ export function createUI(ctx: GameContext): GameModule {
   function close() {
     hideScreens(); overlay.classList.add('hidden'); screen = 'none'; returnTo = 'none';
     if (game.state.phase === 'menu') { showMenu(); return; }
-    if (game.state.phase === 'paused') { game.save(); game.setPhase('playing'); lock(); }
+    if (game.state.phase === 'paused') { game.save(); game.setPhase('playing'); }
   }
   function back() { if (returnTo === 'pause' && screen !== 'pause') open('pause'); else close(); }
 
@@ -126,10 +124,10 @@ export function createUI(ctx: GameContext): GameModule {
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-p]'); if (!t) return; ui.sfx('ui.click');
     if (t.dataset.p) { const i = quick.powers.indexOf(t.dataset.p), max = quick.level >= 40 ? 3 : quick.level >= 20 ? 2 : 1; if (i >= 0) quick.powers.splice(i, 1); else { if (quick.powers.length >= max) quick.powers.shift(); quick.powers.push(t.dataset.p); } showQuick(); return; }
     switch (t.dataset.a) {
-      case 'continue': game.load(); lock(); break;
-      case 'new': if (game.hasSave()) ui.confirm('Start a new game?', 'Your saved hero will be replaced once you choose a new power.', 'Start over', () => { game.debug = false; game.newGame(); lock(); }); else { game.debug = false; game.newGame(); lock(); } break;
+      case 'continue': game.load(); break;
+      case 'new': if (game.hasSave()) ui.confirm('Start a new game?', 'Your saved hero will be replaced once you choose a new power.', 'Start over', () => { game.debug = false; game.newGame(); }); else { game.debug = false; game.newGame(); } break;
       case 'quick': showQuick(); break;
-      case 'go': { const ids = quick.powers.filter(isPowerId); const n = quick.level >= 40 ? 3 : quick.level >= 20 ? 2 : 1; const rest = [...pw.defs.keys()].filter((p) => !ids.includes(p)).sort(() => Math.random() - 0.5); game.startDebug({ level: quick.level, powers: [...ids, ...rest].slice(0, ids.length || n) }); lock(); break; }
+      case 'go': { const ids = quick.powers.filter(isPowerId); const n = quick.level >= 40 ? 3 : quick.level >= 20 ? 2 : 1; const rest = [...pw.defs.keys()].filter((p) => !ids.includes(p)).sort(() => Math.random() - 0.5); game.startDebug({ level: quick.level, powers: [...ids, ...rest].slice(0, ids.length || n) }); break; }
       case 'settings': open('settings'); break;
       case 'credits': open('credits'); break;
     }
@@ -153,8 +151,8 @@ export function createUI(ctx: GameContext): GameModule {
   }
   overlay.addEventListener('click', (e) => {
     const a = (e.target as HTMLElement).closest<HTMLElement>('[data-a]')?.dataset.a; if (!a) return; ui.sfx('ui.click');
-    if (a === 'resume') close(); else if (a === 'respawn') { if (game.canRespawn) { game.respawn(); lock(); } }
-    else if (a === 'cont') { game.continueAfterVictory(); lock(); }
+    if (a === 'resume') close(); else if (a === 'respawn') { if (game.canRespawn) { game.respawn(); } }
+    else if (a === 'cont') { game.continueAfterVictory(); }
     else if (a === 'pick') { close(); game.openPowerSelect(); }
     else if (a === 'quit') { game.save(); screen = 'none'; game.toMenu(); }
     else open(a as ScreenId);
@@ -190,11 +188,10 @@ export function createUI(ctx: GameContext): GameModule {
     if (p !== 'origin' && p !== 'intro') $(cine, '.cine-fade').style.opacity = '0';
     subsHome(p);
     switch (p) {
-      case 'menu': unlock(); hud.reset(); showMenu(); break;
-      case 'powerSelect': unlock(); select.show(game.offerPowers()); break;
-      case 'dead': unlock(); showDeath(); break;
-      case 'victory': unlock(); showVictory(); break;
-      case 'paused': unlock(); break;
+      case 'menu': hud.reset(); showMenu(); break;
+      case 'powerSelect': select.show(game.offerPowers()); break;
+      case 'dead': showDeath(); break;
+      case 'victory': showVictory(); break;
     }
   }
   const subs = $(root, '.subs');
@@ -209,7 +206,7 @@ export function createUI(ctx: GameContext): GameModule {
     if (e.code === 'Enter' && (ph === 'intro' || ph === 'origin')) { skipDown = true; return; }
     if (e.repeat) return;
     if (ph === 'powerSelect') { e.stopPropagation(); if (e.code === 'Space' || e.code === 'Enter') e.preventDefault(); select.key(e); return; }
-    if (ph === 'dead') { if ((e.code === 'Enter' || e.code === 'Space') && game.canRespawn) { game.respawn(); lock(); } return; }
+    if (ph === 'dead') { if ((e.code === 'Enter' || e.code === 'Space') && game.canRespawn) { game.respawn(); } return; }
     if (screen !== 'none') {
       if (screens[screen]?.key?.(e)) { e.stopPropagation(); return; }
       if (typing(e)) { e.stopPropagation(); return; }
@@ -224,13 +221,6 @@ export function createUI(ctx: GameContext): GameModule {
   };
   const onUp = (e: KeyboardEvent) => { if (e.code === 'Enter') skipDown = false; };
   addEventListener('keydown', onKey, true); addEventListener('keyup', onUp, true);
-  // Browsers swallow Esc while the pointer is locked; losing the lock mid-play means the player pressed it.
-  const onLock = () => {
-    if (document.pointerLockElement) { hadLock = true; return; }
-    if (hadLock && game.state.phase === 'playing' && performance.now() - lockLostAt > 300) { hadLock = false; lockLostAt = performance.now(); open('pause'); }
-    hadLock = false;
-  };
-  document.addEventListener('pointerlockchange', onLock);
   $(cine, '.skip').addEventListener('click', () => game.skipIntro());
 
   apply();
@@ -258,6 +248,6 @@ export function createUI(ctx: GameContext): GameModule {
 
   return Object.assign({
     update(dt: number) { extTick = performance.now(); frame(dt); },
-    dispose() { cancelAnimationFrame(raf); removeEventListener('keydown', onKey, true); removeEventListener('keyup', onUp, true); removeEventListener('resize', scale); document.removeEventListener('pointerlockchange', onLock); select.hide(); root.remove(); },
+    dispose() { cancelAnimationFrame(raf); removeEventListener('keydown', onKey, true); removeEventListener('keyup', onUp, true); removeEventListener('resize', scale); select.hide(); root.remove(); },
   }, { ui, hud, select, open, close, setFixedDt: (d: number) => { fixedDt = d; } });
 }

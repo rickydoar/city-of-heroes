@@ -26,8 +26,8 @@ const CSS = `
 .mx-title.center .k{justify-content:center}.mx-title.center .k::after{content:"";width:42px;height:1px;background:currentColor}
 .mx-title.center .s{margin:12px auto 0}
 .mx-title.boss .k{color:#ff6a50}
-.mx-skip{position:absolute;right:3vw;bottom:3.6vh;z-index:6;font-size:12px;letter-spacing:.14em;text-transform:uppercase;opacity:0;transition:opacity .4s;display:flex;align-items:center;gap:10px;pointer-events:auto;cursor:pointer;color:#ddd}
-.mx-skip.on{opacity:.85}
+.mx-skip{position:absolute;right:3vw;bottom:3.6vh;z-index:6;font-size:12px;letter-spacing:.14em;text-transform:uppercase;opacity:0;transition:opacity .4s;display:flex;align-items:center;gap:10px;pointer-events:none;cursor:pointer;color:#ddd}
+.mx-skip.on{opacity:.85;pointer-events:auto}
 .mx-key{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border:1px solid rgba(255,255,255,.7);border-radius:4px;font-weight:700;font-size:12px;letter-spacing:0;background:rgba(0,0,0,.35);position:relative;overflow:hidden}
 .mx-key i{position:absolute;left:0;bottom:0;width:100%;background:rgba(255,255,255,.45);height:0}
 .mx-goal{position:absolute;left:3vw;top:6vh;z-index:4;opacity:0;transition:opacity .6s;text-shadow:0 1px 4px #000;max-width:340px}

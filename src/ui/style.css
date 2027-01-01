@@ -550,5 +550,5 @@ position:fixed;inset:0;overflow:hidden;color:var(--fg);font-family:'GT Sans','Ba
 .credits th{color:var(--fg);font-weight:600}
 .credits summary{cursor:pointer;color:var(--fg)}
 .credits pre{white-space:pre-wrap;font-size:.8em;margin:.8em 0 0;padding:1em;background:rgba(255,255,255,.04)}
-.gt[data-phase=intro] .skip{bottom:9em}
+.gt[data-phase=intro] .skip{bottom:12.5em}
 .gt[data-phase=intro] .loc{display:none}

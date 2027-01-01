@@ -41,7 +41,7 @@ Any of `level`, `powers`, `showcase`, `play`, `chapter`, `screen`, `skipintro` s
 | `screen=talents[:synergy]\|loadout\|map\|journal\|bestiary\|settings\|pause\|select` | Open a screen |
 | `offer=a,b,c,d` | Force the first offer |
 | `skipintro`, `intro` | Start at the first pick, or play the origin |
-| `god`, `ambient=0`, `tod=18`, `nolock` | Invulnerable, no ambient spawns, time of day, no pointer lock |
+| `god`, `ambient=0`, `tod=18`, `nolock` | Invulnerable, no ambient spawns, time of day, no pointer lock (harness only) |
 
 ## Events
 

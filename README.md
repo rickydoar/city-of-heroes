@@ -19,7 +19,13 @@ Open `http://localhost:5173` and choose **New game**. `npm run build` makes a pr
 
 ## Controls
 
-WASD move, mouse look, Shift sprint, Space jump (double-tap to fly with Flight), C descend, Ctrl or V dodge, left click melee, right click or F grab and throw, F interact, 1-6 abilities, Q and E synergies, R utility, T talents, K abilities, M map, J journal, B bestiary, U unstick, Esc pause. Hold Enter to skip the origin.
+WASD move, hold right mouse and drag to look, scroll to zoom, Shift sprint, Space jump (double-tap to fly with Flight), C descend, Ctrl or V dodge, left click melee, right click or F grab and throw, F interact, 1-6 abilities, Q and E synergies, R utility, T talents, K abilities, M map, J journal, B bestiary, U unstick, Esc pause. Hold Enter to skip the origin.
+
+The mouse cursor stays visible and free at all times, and attacks aim at the crosshair in the center of the screen.
+
+- **Look around:** hold the right mouse button and drag. This does not trigger the secondary ability. The middle mouse button works too.
+- **Secondary ability:** right click. For abilities you hold or that repeat, such as Fire Bolt, hold the right button still for a moment to start, then drag to aim.
+- **Primary attack:** left click, or hold left to keep attacking. Dragging while you hold left turns the camera as you attack.
 
 ## Quick starts
 

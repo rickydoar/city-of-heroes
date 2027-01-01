@@ -324,7 +324,7 @@ export class Hud {
 
     // callouts & hints
     html(this.q('.callout'), s.phase !== 'playing' ? '' : s.pendingPicks > 0 ? `<div class="co pick"><kbd>N</kbd> Choose your new power</div>` : s.talentPoints > 0 && pw.owned().length ? `<div class="co"><kbd>T</kbd> ${s.talentPoints} talent point${s.talentPoints > 1 ? 's' : ''}</div>` : '');
-    html(this.q('.hints'), s.phase === 'intro' ? `<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span><span><kbd>Shift</kbd> Run</span>` : `<span><kbd>T</kbd> Talents</span><span><kbd>K</kbd> Abilities</span><span><kbd>M</kbd> Map</span><span><kbd>B</kbd> Bestiary</span>`);
+    html(this.q('.hints'), s.phase === 'intro' ? `<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span><span><kbd>Drag</kbd> Look</span><span><kbd>Shift</kbd> Run</span>` : `<span><kbd>RMB drag</kbd> Look</span><span><kbd>T</kbd> Talents</span><span><kbd>K</kbd> Abilities</span><span><kbd>M</kbd> Map</span><span><kbd>B</kbd> Bestiary</span>`);
     const pr = this.prompt ?? (game as any).prompt ?? this.extPrompt();
     html(this.q('.prompt'), pr ? `<div class="pr"><kbd>${esc(pr.key ?? 'F')}</kbd><span>${esc(pr.text)}</span>${pr.progress !== undefined ? `<div class="bar"><i class="fill" style="transform:scaleX(${clamp(pr.progress, 0, 1)})"></i></div>` : ''}</div>` : '');
 

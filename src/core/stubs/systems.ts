@@ -386,7 +386,7 @@ export function createStubUI(ctx: GameContext): GameModule {
   .sh .hint{position:absolute;right:24px;bottom:24px;padding:10px 14px;background:rgba(10,14,20,.6);border-radius:8px;font-weight:500;line-height:1.6;opacity:.85}
   .sh .msg{position:absolute;top:18%;width:100%;text-align:center;font-size:26px;letter-spacing:.08em;transition:opacity .4s}
   </style><div class="sh"><div class="x"></div><div class="st"><span class="lv"></span><div class="bar"><i class="hp" style="background:#e5484d"></i></div><div class="bar"><i class="en" style="background:#3e9bff"></i></div><div class="bar" style="height:4px"><i class="xp" style="background:#f5c542"></i></div></div><div class="hb"></div><div class="msg"></div>
-  <div class="hint">Click to play · WASD move · Shift sprint · Space jump<br>Ctrl/Alt/V dodge · LMB attack · RMB/F grab &amp; throw</div></div>`;
+  <div class="hint">RMB drag to look · WASD move · Shift sprint · Space jump<br>Ctrl/Alt/V dodge · LMB attack · RMB/F grab &amp; throw</div></div>`;
   ctx.uiRoot.appendChild(el);
   const $ = (s: string) => el.querySelector(s) as HTMLElement;
   let msgT = 0, sig = '', acc = 1;
@@ -405,7 +405,7 @@ export function createStubUI(ctx: GameContext): GameModule {
       $('.hp').style.width = `${(p.health / p.maxHealth) * 100}%`;
       $('.en').style.width = `${(p.energy / p.maxEnergy) * 100}%`;
       $('.xp').style.width = `${(g.xp / g.xpToNext) * 100}%`;
-      $('.hint').style.display = (ctx.input as any).locked || ctx.time > 40 ? 'none' : '';
+      $('.hint').style.display = ctx.time > 40 ? 'none' : '';
       const sl = ctx.powers.slots().filter((s) => s.ability);
       const k = sl.map((s) => s.slot + s.ability!.id).join();
       if (k !== sig) {
