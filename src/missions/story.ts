@@ -1,6 +1,7 @@
 import type { ActKind } from './activities';
 import type { FamilyId } from './families';
 import type { Line } from './overlay';
+import { DAY_NIGHT } from '@/render/daytime';
 
 export const CAST = {
   okafor: { who: 'Dr. Ife Okafor', color: '#e9b872', radio: true },
@@ -117,7 +118,7 @@ export const CHAPTERS: Chapter[] = [
         done: [['okafor', 'Serial number seven branded on its flank. There were at least nine.']] },
       { id: '5b', title: 'Glasshouse', kind: 'nests', level: 43, at: P('Golden Gate Park', 37.7699, -122.4661, 'golden gate park'), family: 'fungal', count: 4, text: 'Purge the engineered growths in Golden Gate Park',
         brief: [['june', 'Halcyon was growing feedstock for its chimeras inside the park. It has taken over the meadows.']],
-        done: [['june', "I'm publishing all of it tonight. The whole world is going to know what Halcyon did."]] },
+        done: [['june', `I'm publishing all of it ${DAY_NIGHT ? 'tonight' : 'today'}. The whole world is going to know what Halcyon did.`]] },
       { id: '5c', title: 'Fault Crystals', kind: 'clear', level: 45, at: P('the Sunset', 37.7530, -122.4940, 'sunset'), family: 'crystal', count: 3, text: 'Shatter the crystal-armored pack in the Sunset',
         brief: [['okafor', 'Chimera 6 seeded mineral growths under the Sunset. Living things wearing quartz like plate armor.']],
         done: [['okafor', 'Remarkable. Horrifying, but remarkable.']] },

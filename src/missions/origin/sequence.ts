@@ -3,8 +3,9 @@ import type { GameContext, HeroAnim, SoundHandle, Vec3 } from '@/contracts';
 import { Person, CIVILIANS } from '../assets';
 import { Fx, randDir } from '../fx';
 import type { Overlay, Line } from '../overlay';
-import { V, clamp, lerp, smooth, ease, rand, pick, yawTo, angleLerp, dist2, sfx, safe, isOpen, damp, clearWalk, groundAt, openPoint, setWeather } from '../util';
+import { V, clamp, lerp, smooth, ease, rand, pick, yawTo, angleLerp, dist2, sfx, safe, isOpen, damp, clearWalk,  groundAt, openPoint, setWeather } from '../util';
 import { ARC, isDry, type OriginSite } from './site';
+import { DAY_NIGHT } from '@/render/daytime';
 
 const VOSS = { who: 'Dr. Mara Voss', color: '#8fd0e8' };
 const OKAFOR = { who: 'Dr. Ife Okafor', color: '#e9b872' };
@@ -158,20 +159,21 @@ export class OriginSequence {
     const { ctx, fx, ui, site } = this;
     const pl = ctx.player, core = site.coreWorld, g = site.frame.gap;
     const B = this.beats;
+    const day = !DAY_NIGHT;
 
     B.push({
       name: 'establish', dur: 7,
       enter: () => {
         ui.fade(1); safe(() => ctx.audio.setMusic('calm'), undefined);
-        // Keep the engine's golden hour; only move the clock if a session left it somewhere else.
+        // With the day/night cycle on, keep the engine's golden hour; only move the clock if a session left it somewhere else.
         const r = ctx.render as GameContext['render'] & { setPreset?: (n: string) => void };
-        if (!ctx.params.has('time') && !(r.timeOfDay >= 15.5 && r.timeOfDay <= 21)) safe(() => (r.setPreset ? r.setPreset('golden') : r.setTimeOfDay(18.5)), undefined);
+        if (!day && !ctx.params.has('time') && !(r.timeOfDay >= 15.5 && r.timeOfDay <= 21)) safe(() => (r.setPreset ? r.setPreset('golden') : r.setTimeOfDay(18.5)), undefined);
         const mins = Math.round((r.timeOfDay || 18.7) * 60) % 1440, hh = Math.floor(mins / 60);
         const clock = `${((hh + 11) % 12) + 1}:${String(mins % 60).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`;
         this.place(this.start, this.meet);
         this.sound('amb.shiphorn', 0.5); this.loop('amb.crowd', 0.5, this.meet);
         this.cue(1.2, () => ui.card('San Francisco', 'The Embarcadero', `Tuesday, ${clock}`, 4.6));
-        this.line(2.5, { ...JUNE, text: "Tell me you're at the waterfront. Halcyon's switching on that reactor ship tonight." });
+        this.line(2.5, { ...JUNE, text: `Tell me you're at the waterfront. Halcyon's switching on that reactor ship ${day ? 'today' : 'tonight'}.` });
       },
       update: (t) => { ui.fade(1 - smooth(0, 1.8, t)); },
       shot: (_t, k, pos, look) => {
@@ -186,7 +188,7 @@ export class OriginSequence {
       name: 'walk', dur: 40, play: true,
       enter: () => {
         ui.fade(0);
-        this.goal('An ordinary evening', 'Head to the Halcyon demonstration', 'WASD to walk  ·  Shift to jog', this.meet);
+        this.goal(day ? 'An ordinary afternoon' : 'An ordinary evening', 'Head to the Halcyon demonstration', 'WASD to walk  ·  Shift to jog', this.meet);
         ui.say([{ ...JUNE, text: 'Free clean power for the whole city, apparently. Get close and send me a video.' }]);
         this.line(9, { ...PA, text: 'Ladies and gentlemen, the Lantern ignition begins in one minute. Please remain behind the barrier.' });
       },
@@ -205,7 +207,7 @@ export class OriginSequence {
         this.place(this.meet, core);
         this.voss.p.play('talk');
         this.line(0.3, { ...VOSS, text: 'For forty years this city has bought its power from somewhere else.', dur: 3.6 });
-        this.line(4, { ...VOSS, text: 'Tonight, we make our own. Ignite Lantern.', dur: 3 });
+        this.line(4, { ...VOSS, text: `${day ? 'Today' : 'Tonight'}, we make our own. Ignite Lantern.`, dur: 3 });
         this.cue(6.5, () => { this.chargeTarget = 0.35; this.sound('power.charge', 1, core, 0.6); this.loop('world.hum', 0.8, core); this.sound('civilian.cheer', 0.6, this.meet); for (const e of this.extras) if (e.state === 'watch' && Math.random() < 0.5) e.p.play('cheer'); });
         this.cue(9.3, () => { this.chargeTarget = 0.5; safe(() => ctx.audio.setMusic('tension'), undefined); this.shakeAmt = 0.3; this.sound('world.sparks', 1, core, 0.8); this.loop('origin.geiger', 0.6); });
         this.line(9.4, { ...OKAFOR, radio: true, text: 'Mara, the flux is climbing past the model. Way past.', dur: 2.4 });

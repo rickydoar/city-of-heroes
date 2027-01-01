@@ -4,9 +4,10 @@ import { Fx } from './fx';
 import { MAX_POWERS, type Powers, type PowerSave } from './powers';
 import { isPowerId, killReward, nextPickLevel, picksEarned, rollOffer, xpToNext } from './progression';
 import { clamp, dist2, safe, store, streetPoint, v3 } from './util';
+import { DAY_NIGHT } from '@/render/daytime';
 
 export const TITLE = 'ASCENDANT';
-export const TAGLINE = 'You were nobody this morning. By nightfall, the city is counting on you.';
+export const TAGLINE = DAY_NIGHT ? 'You were nobody this morning. By nightfall, the city is counting on you.' : 'You were nobody this morning. Now the whole city is counting on you.';
 
 const SAVE_KEY = 'superhuman.save.v1';
 export interface SaveData {
