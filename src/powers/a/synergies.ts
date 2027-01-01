@@ -185,7 +185,7 @@ export const synergies: SynergyDef[] = [
     { cd: 90, en: 80, range: 150, fn: (k) => {
       const g = k.aimGround(150);
       dive(k, g, 130, () => {
-        k.scr.flash(0xffd8b0, 0.6, 0.8); k.scr.slowMo(0.3, 0.8);
+        k.scr.flash(0xffd8b0, 0.25, 0.5); k.scr.slowMo(0.3, 0.8);
         k.fx.quake(g, 45, PAL.fire, 1, { power: 1 });
         k.ph.fireball(above(g, 8), 16); k.wait(0.3, () => k.ph.fireball(above(g, 20), 11));
         for (let i = 0; i < 8; i++) k.wait(0.1 + i * 0.08, () => k.ph.fireball(around(g, 20, i * 0.785, 3), 7));
@@ -193,6 +193,6 @@ export const synergies: SynergyDef[] = [
         k.blast(g, 50, 250, { kb: 40, up: 25, d: 100, st: ['burn', 6, 12], tags: ['ultimate'] }); k.scatter(g, 55, 40, 14);
         burnZone(k, g, 25, 8, 10);
         flyer(k)?.land(); k.p.onGround = true;
-      }, (a, b) => { k.ph.wakeLine(a, b, 2, { c: new THREE.Color(0.1, 0.09, 0.08), a: 0.6, life: 1.8, heat: 1.4, burn: 2.5 }); k.fx.one(b, P.GLOW, PAL.fire.c, 4, 0.1, 3); });
+      }, (a, b) => { k.ph.wakeLine(a, b, 2, { c: new THREE.Color(0.1, 0.09, 0.08), a: 0.45, life: 1.8, heat: 0.9, burn: 3 }); k.fx.one(b, P.GLOW, PAL.fire.c, 4, 0.1, 3); });
     } }),
 ];

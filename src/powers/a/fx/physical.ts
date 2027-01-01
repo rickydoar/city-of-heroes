@@ -338,8 +338,9 @@ export class Physical {
   }
   /** Lay a wake along a segment so fast movers leave a continuous trail. */
   wakeLine(a: Vec3, b: Vec3, size: number, o: Parameters<Physical['wake']>[2] = {}) {
-    const n = Math.min(10, Math.max(1, Math.ceil(a.distanceTo(b) / (size * 0.9))));
-    for (let i = 0; i < n; i++) if (rnd() < Math.max(0.4, this.fx.q)) this.wake(a.clone().lerp(b, i / n), size, o);
+    const len = a.distanceTo(b), n = Math.min(24, Math.max(1, Math.ceil(len / (size * 0.6 / Math.max(0.5, this.fx.q)))));
+    const s = Math.max(size, (len / n) * 1.4);
+    for (let i = 0; i < n; i++) this.wake(a.clone().lerp(b, (i + rnd()) / n), s * rr(0.8, 1.3), o);
   }
   /** Spinning column of dust and condensation. */
   whirl(c: Vec3, r: number, h: number, dur: number, o: { c?: THREE.Color; heat?: number; a?: number } = {}) {
@@ -372,7 +373,7 @@ export class Physical {
     for (let i = 0; i < this.fx.n(14 + r * 4); i++) {
       const d = V(rr(-1, 1), rr(-0.2, 1), rr(-1, 1)).normalize(), sp = r * rr(1.2, 3.2);
       this.smoke.emit({ x: at.x + d.x * r * 0.2, y: at.y + d.y * r * 0.2, z: at.z + d.z * r * 0.2, vx: d.x * sp, vy: d.y * sp + r * 0.5, vz: d.z * sp,
-        s0: r * 0.25, s1: r * rr(0.5, 0.8), life: o.smoke === false ? rr(0.7, 1.1) : rr(1.8, 3.2), a: 0.85, drag: 3, rise: 2.5, floor: fl, heat: rr(0.6, 1.5), burn: o.smoke === false ? 1.1 : 2.2, ...this.dustRGB(1.2, SOOT) });
+        s0: r * 0.25, s1: r * rr(0.5, 0.8), life: o.smoke === false ? rr(0.7, 1.1) : rr(1.8, 3.2), a: 0.85, drag: 3, rise: 2.5, floor: fl, heat: rr(0.5, 1.25), burn: o.smoke === false ? 1.1 : 2.2, ...this.dustRGB(1.2, SOOT) });
     }
     this.sparks(at, 20 + r * 5, 12 + r * 2.5);
     this.fx.burst(at, { n: 15 + r * 3, kind: P.EMBER, col: 0xff8a30, i: 6, speed: r * 2, r: r * 0.5, up: 4, life: [0.8, 2], size: [0.03, 0.07], drag: 1.5 });
@@ -405,7 +406,6 @@ export class Physical {
     this.chunks(g, 24 + r * 6, 6 + r * 0.7, 0.07 + r * 0.014, { r: R * 0.6, trails: 0.04 + m * 0.06, slabs: 0.04 });
     this.grit(g, 40 + r * 6, 10 + r);
     this.airStreaks(g.clone().setY(g.y + 0.5), null, 20 + r * 2, 20 + r * 3, { r: 1 });
-    if (r > 6) this.vaporRing(g.clone().setY(g.y + 1), UP, r, { n: 36, a: 0.16, life: 0.6 });
     if (m > 0.5 && r > 8) {
       // lingering pall and a column of displaced dust
       for (let i = 0; i < this.fx.n(6 + r * 0.6); i++) this.smoke.emit({ x: g.x + rr(-R, R) * 0.5, y: g.y + 0.5, z: g.z + rr(-R, R) * 0.5, vx: rr(-3, 3), vy: rr(5, 8 + r * 0.9), vz: rr(-3, 3), s0: 0.8 + r * 0.05, s1: 2 + r * 0.2, life: rr(2.2, 3.8), a: 0.45, drag: 1.8, rise: 0.8, floor: g.y, delay: rr(0, 0.25), ...this.dustRGB(0.85) });

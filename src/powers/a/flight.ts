@@ -159,7 +159,7 @@ export function zip(k: K, to: Vec3, speed: number, end?: () => void, o: { tick?:
   let prev = k.chest();
   return k.dashTo(to, speed, { anim: o.anim ?? 'flyFast', arc: o.arc, tick: (dt) => {
     const c = k.chest(); a.push(c.clone().add(side)); b.push(c.clone().sub(side));
-    k.ph.wakeLine(prev, c, 0.5, { a: 0.12, life: 0.5 }); prev = c; o.tick?.(dt);
+    k.ph.wakeLine(prev, c, 0.6, { a: 0.08, life: 0.5 }); prev = c; o.tick?.(dt);
   }, end: () => { a.end(); b.end(); end?.(); } });
 }
 
@@ -329,7 +329,7 @@ const hyper = ability('flight.hypersonic', 'Hypersonic Barrage', 'Fly from enemy
     const from = k.chest(); i++;
     zip(k, to, 220, () => {
       const d = k.chest().sub(from).normalize();
-      k.ph.wakeLine(from, k.chest(), 1, { a: 0.2, life: 1 });
+      k.ph.wakeLine(from, k.chest(), 1.2, { a: 0.12, life: 1 });
       k.ph.strike(k.chest(), d, 2, 1); k.ph.vaporRing(k.chest(), d, 5, { n: 20, a: 0.35 });
       k.blast(k.chest(), 7, 30, { kb: 10, up: 8, d: 25, tags: ['ultimate'] }); k.fx.shake(0.3, 0.15);
       k.wait(0.07, next);
