@@ -5,10 +5,10 @@ import { L } from './assets';
 import { clamp, rng, FABRIC } from './config';
 import { baseSdf, woundSize, type Field, type Wound } from './field';
 
-export const WALL = 0.42;
+export const WALL = 0.5;
 export const SLAB = 0.4;
 
-let SHAPES: { rock: Shape[]; slab: Shape[]; plank: Shape[]; brick: Shape[] } | null = null;
+let SHAPES: { rock: Shape[]; slab: Shape[]; plank: Shape[]; brick: Shape[]; block: Shape[] } | null = null;
 export function shapes() {
   if (SHAPES) return SHAPES;
   const r = rng(99);
@@ -17,6 +17,7 @@ export function shapes() {
     slab: Array.from({ length: 5 }, () => fragment(r, 1, 0.16, 0.8, 7, 0.4, 0.25)),
     plank: Array.from({ length: 3 }, () => fragment(r, 1, 0.05, 0.12, 3, 0.3, 0.1)),
     brick: Array.from({ length: 3 }, () => fragment(r, 1, 0.32, 0.5, 3, 0.3, 0.1)),
+    block: Array.from({ length: 5 }, () => fragment(r, 1, 0.7, 0.8, 6, 0.3, 0.1)),
   };
   return SHAPES;
 }
@@ -32,8 +33,10 @@ export function coreLayer(m: Massing) {
 }
 export function coreColor(m: Massing) {
   const c = new THREE.Color(FABRIC[m.fabric].core);
-  if (m.fabric !== 'glass' && m.fabric !== 'wood') c.lerp(m.color, 0.25);
-  return c;
+  if (m.fabric !== 'glass' && m.fabric !== 'wood' && m.fabric !== 'brick') c.lerp(m.color, 0.2);
+  // Keep fresh fracture faces in a mid, dusty range whatever the facade colour.
+  const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
+  return c.multiplyScalar(clamp(l, 0.2, 0.36) / Math.max(l, 0.01));
 }
 
 function cap(b: Builder, r: Ring, tris: number[][], y: number, up: boolean) {
@@ -263,7 +266,7 @@ export function buildInterior(m: Massing, f0: number, f1: number, detail: number
 }
 
 // ---------------------------------------------------------------- breach detail
-const _slab = new THREE.Color(0x9a948a);
+const _slab = new THREE.Color(0xa8a298);
 
 type Sdf = (x: number, y: number, z: number) => number;
 
@@ -300,7 +303,7 @@ export function buildBreach(m: Massing, field: Field, detail: number, char: numb
   const layer = coreLayer(m), cc = coreColor(m);
   const wallF: Sdf = (x, y, z) => field.sdf(x, y, z, false);
   const coreF: Sdf = (x, y, z) => field.sdf(x, y, z, true);
-  let budget = Math.floor(2600 * detail);
+  let budget = Math.floor(3200 * detail);
 
   interface Reg { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; w?: Wound }
   const regs: Reg[] = [];
@@ -359,30 +362,45 @@ export function buildBreach(m: Massing, field: Field, detail: number, char: numb
           if (len < 1e-3) return;
           // orient so the strip faces the hole
           if ((bu - au) * gv - (bv - av) * gu > 0) { [au, bu] = [bu, au]; [av, bv] = [bv, av]; }
-          const o = 0.04;
-          b.char = char * 0.6;
-          b.mat(layer, cc, brick || wood ? 0.2 : 0.6, 0.9);
-          const A0 = P(au + gu * o, av + gv * o, 0.02), B0 = P(bu + gu * o, bv + gv * o, 0.02);
-          const jit = () => (r() - 0.6) * step * 0.5;
-          const A1 = P(au + gu * jit(), av + gv * jit(), thick * 0.5), B1 = P(bu + gu * jit(), bv + gv * jit(), thick * 0.5);
-          const A2 = P(au + gu * 0.1, av + gv * 0.1, thick + 0.05), B2 = P(bu + gu * 0.1, bv + gv * 0.1, thick + 0.05);
-          b.quad(A0, B0, B1, A1, [1, 1, 0.8, 0.8]);
-          b.quad(A1, B1, B2, A2, [0.8, 0.8, 0.55, 0.55]);
-          // lip over the facade edge hides any mismatch
-          b.quad(P(au + gu * 0.16, av + gv * 0.16, -0.015), P(bu + gu * 0.16, bv + gv * 0.16, -0.015), B0, A0);
+          const o = 0.05;
+          b.char = char * 0.35;
+          b.mat(layer, cc, brick ? 0.45 : wood ? 0.5 : 0.75, 1);
+          // Solid cross-section of the wall, from just proud of the facade to behind the lining.
+          const A0 = P(au + gu * o, av + gv * o, -0.03), B0 = P(bu + gu * o, bv + gv * o, -0.03);
+          const A1 = P(au - gu * 0.03, av - gv * 0.03, thick * 0.5), B1 = P(bu - gu * 0.03, bv - gv * 0.03, thick * 0.5);
+          const A2 = P(au + gu * 0.12, av + gv * 0.12, thick + 0.08), B2 = P(bu + gu * 0.12, bv + gv * 0.12, thick + 0.08);
+          b.quad(A0, B0, B1, A1);
+          b.quad(A1, B1, B2, A2, [1, 1, 0.85, 0.85]);
+          b.quad(P(au + gu * 0.22, av + gv * 0.22, -0.03), P(bu + gu * 0.22, bv + gv * 0.22, -0.03), B0, A0);
           budget -= 1;
           acc += len;
-          if (acc > Math.max(0.45, step * 1.3) / Math.max(0.5, detail)) {
-            acc = 0;
-            const q = P(mu, mv, thick * 0.5);
-            const s = clamp(step * (0.5 + r() * 0.6), 0.1, 0.6);
+          const gap = (brick ? 0.28 : 0.4) * Math.max(1, step / 0.4) / Math.max(0.6, detail);
+          while (acc > gap) {
+            acc -= gap;
+            const t = r(), cu = au + (bu - au) * t + gu * 0.05, cv = av + (bv - av) * t + gv * 0.05;
+            const q = P(cu, cv, thick * 0.5);
             const yaw = Math.atan2(-e.tz, e.tx);
-            if (brick) { b.mat(L.brick, 0xffffff, 0, 0.9); place(b, S.brick[Math.floor(r() * 3)], q[0], q[1], q[2], 0.16 + r() * 0.1, 0.2, 0.3, 0, yaw, (r() - 0.5) * 0.3); }
-            else if (wood) { b.mat(L.wood, 0xb0a090, 0, 0.9); place(b, S.plank[Math.floor(r() * 3)], q[0], q[1], q[2], 0.3 + r() * 0.4, 1, 0.8, 0, yaw, Math.atan2(-gv, -gu) + (r() - 0.5)); }
-            else place(b, S.rock[Math.floor(r() * 6)], q[0], q[1], q[2], s, s, s * 0.8, r() * 3, r() * 3, r() * 3);
-            if (!wood && !brick && r() < 0.5) {
-              b.char = 0; b.mat(L.rust, 0x6a5048, 0.5, 0.9);
-              rebar(q[0], q[1], q[2], -e.tx * gu, -gv, -e.tz * gu, 0.4 + r() * 0.9, 0.25);
+            const tone = 0.85 + r() * 0.3;
+            b.char = char * 0.35 * r();
+            if (brick) {
+              // courses of brick stepping out of the break
+              b.mat(L.brick, cc, 0.75, 1); b.rgb(cc.r * tone, cc.g * tone, cc.b * tone);
+              const rows = 1 + Math.floor(r() * 3), push = r() * 0.18;
+              for (let k = 0; k < rows; k++) {
+                const w3 = P(cu - gu * push * (1 - k * 0.3), cv + (k - rows / 2) * 0.16, thick * (0.3 + r() * 0.4));
+                place(b, S.brick[(k + rows) % 3], w3[0], w3[1], w3[2], 0.2 + r() * 0.08, 0.24, 0.42, 0, yaw + (r() - 0.5) * 0.25, (r() - 0.5) * 0.12);
+              }
+            } else if (wood) {
+              b.mat(L.wood, cc, 0.6, 1);
+              place(b, S.plank[Math.floor(r() * 3)], q[0], q[1], q[2], 0.3 + r() * 0.4, 1.6, 1, 0, yaw, Math.atan2(-gv, -gu) + (r() - 0.5));
+            } else {
+              const s = clamp(step * (0.55 + r() * 0.5), 0.16, 0.7);
+              b.mat(L.broken, cc, 0.75, 1); b.rgb(cc.r * tone, cc.g * tone, cc.b * tone);
+              place(b, S.block[Math.floor(r() * 5)], q[0], q[1], q[2], s, s, Math.max(s, thick * 0.55), (r() - 0.5) * 0.8, yaw + (r() - 0.5) * 0.6, r() * 3);
+              if (r() < 0.4) {
+                b.char = 0; b.mat(L.rust, 0x7a5a4c, 0.6, 1);
+                rebar(q[0], q[1], q[2], -e.tx * gu, -gv, -e.tz * gu, 0.4 + r() * 0.8, 0.25);
+              }
             }
           }
         });
@@ -408,43 +426,45 @@ export function buildBreach(m: Massing, field: Field, detail: number, char: numb
         const len = Math.hypot(bx - ax, bz - az);
         if (len < 1e-3) return;
         if ((bz - az) * gx - (bx - ax) * gz < 0) { [ax, bx] = [bx, ax]; [az, bz] = [bz, az]; }
-        b.char = char * 0.6;
-        b.mat(wood ? L.wood : L.broken, wood ? 0xffffff : _slab, wood ? 0 : 0.5, 1);
-        const top = y + 0.03, bot = y - SLAB - 0.01, o = 0.06;
-        const j1 = (r() - 0.5) * 0.25, j2 = (r() - 0.5) * 0.25;
-        b.quad([ax + gx * o, bot, az + gz * o], [bx + gx * o, bot, bz + gz * o], [bx + gx * j2, yy, bz + gz * j2], [ax + gx * j1, yy, az + gz * j1], [0.6, 0.6, 0.9, 0.9]);
-        b.quad([ax + gx * j1, yy, az + gz * j1], [bx + gx * j2, yy, bz + gz * j2], [bx + gx * o, top, bz + gz * o], [ax + gx * o, top, az + gz * o]);
-        b.quad([ax + gx * o, top, az + gz * o], [bx + gx * o, top, bz + gz * o], [bx + gx * 0.4, top, bz + gz * 0.4], [ax + gx * 0.4, top, az + gz * 0.4]);
-        b.quad([bx + gx * o, bot, bz + gz * o], [ax + gx * o, bot, az + gz * o], [ax + gx * 0.4, bot, az + gz * 0.4], [bx + gx * 0.4, bot, bz + gz * 0.4], [0.6, 0.6, 0.6, 0.6]);
+        b.char = char * 0.35;
+        const sc = wood ? cc : _slab;
+        b.mat(wood ? L.wood : L.broken, sc, wood ? 0.5 : 0.75, 1);
+        const top = y + 0.04, bot = y - SLAB - 0.02, o = 0.08;
+        b.quad([ax + gx * o, bot, az + gz * o], [bx + gx * o, bot, bz + gz * o], [bx - gx * 0.04, yy, bz - gz * 0.04], [ax - gx * 0.04, yy, az - gz * 0.04], [0.85, 0.85, 1, 1]);
+        b.quad([ax - gx * 0.04, yy, az - gz * 0.04], [bx - gx * 0.04, yy, bz - gz * 0.04], [bx + gx * o, top, bz + gz * o], [ax + gx * o, top, az + gz * o]);
+        b.quad([ax + gx * o, top, az + gz * o], [bx + gx * o, top, bz + gz * o], [bx + gx * 0.5, top, bz + gz * 0.5], [ax + gx * 0.5, top, az + gz * 0.5]);
+        b.quad([bx + gx * o, bot, bz + gz * o], [ax + gx * o, bot, az + gz * o], [ax + gx * 0.5, bot, az + gz * 0.5], [bx + gx * 0.5, bot, bz + gz * 0.5], [0.8, 0.8, 0.8, 0.8]);
         budget -= 1;
         acc += len;
-        const every = 0.4 / Math.max(0.5, detail);
+        const every = 0.45 / Math.max(0.5, detail);
         while (acc > every) {
           acc -= every;
           const k = r(), px = ax + (bx - ax) * k, pz = az + (bz - az) * k;
+          const yaw = Math.atan2(gz, -gx); // local +x points into the hole
           if (wood) {
-            if (r() < 0.5) { b.mat(L.wood, 0xa89888, 0, 0.8); place(b, S.plank[0], px - gx * 0.3, yy, pz - gz * 0.3, 0.6, 2.2, 0.6, 0, Math.atan2(gz, -gx), (r() - 0.6) * 0.4); }
+            if (r() < 0.5) { b.mat(L.wood, cc, 0.5, 1); place(b, S.plank[0], px - gx * 0.3, yy, pz - gz * 0.3, 0.6, 2.2, 0.6, 0, yaw, (r() - 0.6) * 0.4); }
             continue;
           }
-          b.char = 0; b.mat(L.rust, 0x705448, 0.5, 0.9);
-          rebar(px, yy + (r() - 0.5) * 0.12, pz, -gx, 0, -gz, 0.5 + r() * 1.3, 0.15 + r() * 0.35);
+          const tone = 0.85 + r() * 0.25;
+          b.char = char * 0.35 * r(); b.mat(L.broken, sc, 0.75, 1); b.rgb(sc.r * tone, sc.g * tone, sc.b * tone);
+          const cs = 0.18 + r() * 0.22;
+          place(b, S.block[Math.floor(r() * 5)], px + gx * 0.05, yy, pz + gz * 0.05, cs, SLAB * 0.62, cs * 1.3, 0, yaw + (r() - 0.5) * 0.8, (r() - 0.5) * 0.3);
+          b.char = 0; b.mat(L.rust, 0x7a5a4c, 0.6, 1);
+          rebar(px, yy + (r() - 0.5) * 0.12, pz, -gx, 0, -gz, 0.5 + r() * 1.1, 0.15 + r() * 0.3);
           const roll = r();
-          const yaw = Math.atan2(gz, -gx); // local +x points into the hole
-          if (roll < 0.07 && size > 5) {
-            // slab fragment hanging by its rebar
-            const s = 0.6 + r() * 0.9;
-            b.char = char * 0.6; b.mat(L.concrete, 0x8a857d, 0.8, 0.85);
-            place(b, S.slab[Math.floor(r() * 5)], px - gx * s * 0.6, yy - s * 0.6, pz - gz * s * 0.6, s, 0.9, s, (r() - 0.5) * 0.4, yaw, -0.7 - r() * 0.6);
-          } else if (roll < 0.13) {
-            // dangling cable
-            b.mat(L.concrete, 0x151515, 1, 0.8);
-            const L2 = 1 + r() * 2.2, sx = (r() - 0.5) * 0.6, sz = (r() - 0.5) * 0.6;
-            b.tube([[px + gx * 0.3, bot, pz + gz * 0.3], [px - gx * 0.2, bot - 0.2, pz - gz * 0.2], [px - gx * 0.3 + sx * 0.5, bot - L2 * 0.5, pz - gz * 0.3 + sz * 0.5], [px - gx * 0.25 + sx, bot - L2, pz - gz * 0.25 + sz]], 0.018);
-          } else if (roll < 0.45) {
-            // debris resting on the slab edge
-            b.char = char * 0.6; b.mat(L.broken, cc, 0.5, 0.8);
+          if (roll < 0.035 && size > 6) {
+            // thick slab fragment sagging on its rebar
+            const s = 0.7 + r() * 0.7;
+            b.char = char * 0.3; b.mat(L.concrete, sc, 0.8, 1);
+            place(b, S.slab[Math.floor(r() * 5)], px - gx * s * 0.55, yy - s * 0.35, pz - gz * s * 0.55, s, 1.5, s, (r() - 0.5) * 0.2, yaw, -0.45 - r() * 0.35);
+          } else if (roll < 0.07) {
+            b.mat(L.concrete, 0x2a2a2a, 1, 1);
+            const L2 = 1 + r() * 1.6, sx = (r() - 0.5) * 0.6, sz = (r() - 0.5) * 0.6;
+            b.tube([[px + gx * 0.3, bot, pz + gz * 0.3], [px - gx * 0.2, bot - 0.2, pz - gz * 0.2], [px - gx * 0.3 + sx * 0.5, bot - L2 * 0.5, pz - gz * 0.3 + sz * 0.5], [px - gx * 0.25 + sx, bot - L2, pz - gz * 0.25 + sz]], 0.02);
+          } else if (roll < 0.35) {
+            b.char = char * 0.3; b.mat(L.broken, cc, 0.7, 1);
             const s = 0.12 + r() * 0.25, back = 0.4 + r() * 1.5;
-            place(b, S.rock[Math.floor(r() * 6)], px + gx * back, y + s * 0.4, pz + gz * back, s, s, s, r() * 3, r() * 3, 0);
+            if (inRing(ring, px + gx * back, pz + gz * back)) place(b, S.block[Math.floor(r() * 5)], px + gx * back, y + s * 0.4, pz + gz * back, s, s, s, r(), r() * 3, r());
           }
         }
       });
@@ -462,8 +482,8 @@ export function buildBreach(m: Massing, field: Field, detail: number, char: numb
           const x = w.x + Math.cos(a) * (d + w.ex * 0.7), z = w.z + Math.sin(a) * (d + w.ez * 0.7);
           if (!m.inside(x, z, y + 0.5) || (fl > 0 && coreF(x, y - 0.1, z) < 0.3) || baseSdf(w, x, y + 1, z) > 2.5) continue;
           const s = 0.1 + r() * r() * 0.45;
-          b.char = char * 0.6; b.mat(brick ? L.brick : L.broken, cc, brick ? 0 : 0.5, 0.75);
-          place(b, r() < 0.3 ? S.slab[i % 5] : S.rock[i % 6], x, y + s * 0.3, z, s * 1.3, s, s * 1.3, r(), r() * 6, r());
+          b.char = char * 0.3; b.mat(brick ? L.brick : L.broken, cc, 0.7, 0.95);
+          place(b, S.block[i % 5], x, y + s * 0.3, z, s * 1.3, s, s * 1.3, r() * 0.5, r() * 6, r() * 0.5);
           budget -= 0.5;
         }
       }
@@ -479,7 +499,7 @@ export function buildBreach(m: Massing, field: Field, detail: number, char: numb
         let yy = y;
         if (fl > 0 && coreF(x, y - 0.1, z) < 0) { if (fl < 1) continue; yy = m.levels[fl - 1]; }
         const s = 0.3 + r() * r() * 1.6;
-        b.char = char * 0.7; b.mat(r() < 0.5 ? L.concrete : L.broken, cc, 0.5, 0.85);
+        b.char = char * 0.4; b.mat(r() < 0.5 ? L.concrete : L.broken, cc, 0.75, 1);
         place(b, r() < 0.55 ? S.slab[i % 5] : S.rock[i % 6], x, yy + s * 0.2, z, s, s * (r() < 0.5 ? 1 : 0.7), s, (r() - 0.5) * 0.8, r() * 6, (r() - 0.5) * 0.8);
         if (!wood && r() < 0.3) { b.char = 0; b.mat(L.rust, 0x705448, 0.5, 0.9); rebar(x, yy, z, 0, 1, 0, 1 + r() * 1.5, -0.05); }
       }

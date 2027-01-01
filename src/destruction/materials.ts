@@ -35,6 +35,7 @@ varying vec3 vDxP; varying vec3 vDxW; varying vec3 vDxN;
 uniform vec4 dxGrid; uniform vec4 dxCore; uniform vec4 dxInner; uniform vec4 dxFace[4]; uniform float dxEmit;
 ${FIELD_GLSL}
 ${LOOK_GLSL}
+float dxSoot = 0.;
 float dxFbm(vec3 p){ return dxNoise(p)*.55+dxNoise(p*2.3+7.)*.3+dxNoise(p*5.1+3.)*.15; }
 // Distance to the nearest border of a 2D Voronoi pattern, plus the cell id.
 vec2 dxCells(vec2 p){
@@ -68,45 +69,62 @@ const FACADE_SURF = /* glsl */ `
     vec2 gc = vec2(tuv.x - face.x, tuv.y - dxGrid.x) / gs;
     vec2 gi = floor(gc), gf = gc - gi;
     ivec3 gid = ivec3(ivec2(gi) + 2048, int(dN.x*3.+dN.z*7.+20.));
-    float rnd = dxHash(gid), rnd2 = dxHash(gid + ivec3(0,0,40));
-    float br = dxGlassD * 1.6 - rnd * 0.9;
+    float rnd = dxHash(gid), rnd2 = dxHash(gid + ivec3(0,0,40)), rnd3 = dxHash(gid + ivec3(0,0,80)), rnd4 = dxHash(gid + ivec3(0,0,120));
+    // Breakage comes in loose clusters, with survivors and outliers mixed in.
+    float cluster = dxNoise(vec3(gi * .45, 7.));
+    float br = dxGlassD * 1.9 - rnd * 1.0 + (cluster - .5) * .7;
     if (br > 0.) {
-      // position inside the pane, -1..1
       vec2 wf = vec2(dxInner.z, dxInner.w);
+      vec2 half_ = max(wf * gs * .5, vec2(.2));
       vec2 pc = (gf - vec2(.5, dxClip.w)) / max(wf * .5, vec2(.05));
-      vec2 pm = pc * wf * gs * .5;
-      vec2 o = (vec2(rnd, rnd2) - .5) * wf * gs * .5;
+      // Many windows are two sashes; treat each independently.
+      if (rnd3 > .45 && half_.y > .6) { float sy = step(0., pc.y); pc.y = pc.y * 2. + 1. - 2. * sy; half_.y *= .5; br += (sy - .5) * (rnd4 - .5) * 1.6; rnd2 = fract(rnd2 + sy * .37); }
+      vec2 pm = pc * half_;
+      vec2 o = (vec2(rnd, rnd2) - .5) * half_ * 1.5;
       vec2 q = pm - o;
       float ang = atan(q.y, q.x), rl = length(q);
-      float spokes = 7. + floor(rnd2 * 6.);
-      float sa = ang / 6.2832 * spokes + dxNoise(vec3(rl * 3., rnd * 50., 1.)) * .5;
-      float sid = floor(sa);
-      float srnd = dxHash(ivec3(int(sid) + 64, gid.x, gid.y));
       float near = 1. - smoothstep(0.03, 0.15, px);
-      if (br > 0.35) {
-        // blown out: only teeth cling to the frame
-        float edgeD = 1. - max(abs(pc.x), abs(pc.y));
-        float corner = abs(pc.x) * abs(pc.y);
-        float tooth = abs(fract(sa * 1.7 + srnd) - .5) * 2.;
-        float reachT = (0.02 + 0.28 * srnd * srnd * tooth * tooth * 1.6 + corner * corner * .45) * clamp(1.4 - br, .3, 1.);
-        if (edgeD > reachT) {
+      if (br > 0.45) {
+        // Each side of the frame keeps its own run of uneven teeth.
+        vec4 sd = vec4(1. + pc.x, 1. - pc.x, 1. + pc.y, 1. - pc.y) * half_.xxyy;
+        float keepT = -1.;
+        float amt = clamp(1.3 - br, .15, 1.) * (.3 + rnd4);
+        for (int i = 0; i < 4; i++) {
+          float along = i < 2 ? pm.y : pm.x;
+          float hs = dxHash(gid + ivec3(i * 31, 7, int(rnd2 * 100.)));
+          float fq = 2. + hs * 5.;
+          float t = along * fq + hs * 10.;
+          float ti = floor(t), tf = fract(t);
+          float th = dxHash(ivec3(int(ti) + 512, i, gid.x + gid.y * 7));
+          float skew = .2 + .6 * fract(th * 7.3);
+          float tri = tf < skew ? tf / skew : (1. - tf) / (1. - skew);
+          float len = (hs < .3 ? 0. : (.04 + .5 * th * th)) * amt * min(half_.x, half_.y) * 1.6;
+          keepT = max(keepT, len * tri + .015 - sd[i]);
+        }
+        if (keepT < 0.) {
           if (dxGrid.w > 0.5 && vDxP.y > dxInner.x && vDxP.y < dxInner.y) discard;
           diffuseColor.rgb = vec3(0.01);
           totalEmissiveRadiance = totalEmissiveRadiance * 0.06 + vec3(.004);
           roughnessFactor = 0.95; metalnessFactor = 0.;
         } else {
-          float glint = 1. - smoothstep(0., .03 + px, reachT - edgeD);
-          diffuseColor.rgb = mix(vec3(.03, .035, .04), vec3(.4,.42,.44), glint * .6);
+          float glint = (1. - smoothstep(0., .012 + px, keepT)) * near;
+          diffuseColor.rgb = mix(vec3(.03, .035, .04), vec3(.35,.37,.39), glint * .5);
         }
-      } else {
-        float lw = .006 + px * .6;
-        float sp = abs(fract(sa) - .5);
-        float d1 = (.5 - sp) / spokes * 6.2832 * rl;
-        float ring = abs(fract(rl * 3.2 + srnd * .7) - .5) / 3.2;
-        float cr = max(1. - smoothstep(lw * .5, lw * 1.5, d1), (1. - smoothstep(lw * .5, lw * 1.5, ring)) * step(.45, srnd) * step(rl, .7));
-        cr *= near * (1. - smoothstep(.3, 1.2 + br * 3., rl));
-        float haze = (1. - smoothstep(0., .25, rl)) * .5;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.5, .53, .55), clamp(cr * .6 + haze * .4, 0., 1.));
+      } else if (br > 0.) {
+        float spokes = 5. + floor(rnd4 * 9.);
+        float sa = (ang / 6.2832 + .5) * spokes;
+        sa += sin(sa * 2.3 + rnd * 20.) * .35 + (dxNoise(vec3(rl * 4., rnd * 50., 1.)) - .5) * .25;
+        float sid = floor(sa + .5);
+        float srnd = dxHash(ivec3(int(sid) + 64, gid.x, gid.y));
+        float lw = .003 + px * .5;
+        float d1 = abs(sa - sid) / spokes * 6.2832 * rl;
+        float reachS = (.25 + srnd * 1.3) * (.5 + br * 2.5);
+        float cr = (1. - smoothstep(lw * .5, lw * 1.5, d1)) * step(rl, reachS) * step(.2, srnd);
+        float ring = abs(fract(rl * (2. + rnd3 * 4.) + srnd) - .5) / 3.;
+        cr = max(cr, (1. - smoothstep(lw * .5, lw * 1.5, ring)) * step(.6, fract(srnd * 13.1)) * step(rl, .15 + rnd2 * .5));
+        cr *= near;
+        float haze = (1. - smoothstep(0., .06 + rnd3 * .12, rl));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.45, .48, .5), clamp(cr * .45 + haze * .35, 0., 1.));
         roughnessFactor = mix(roughnessFactor, .4, cr);
       }
     }
@@ -119,20 +137,21 @@ const FACADE_SURF = /* glsl */ `
     float n3 = dxNoise(vDxP * 17.);
     float near = 1. - smoothstep(0.04, 0.25, px);
     // Spalled band of raw material around every opening.
-    float band = (0.1 + 0.7 * n1 * n1 * 1.6) * dxCore.a;
+    float band = (0.12 + 0.6 * n1 * n1 * 1.6) * dxCore.a;
     float chip = dxChips(vDxP * 3.1 + 500.);
     float chip2 = dxChips(vDxP * 9. + 700.);
-    float spall = step(dxEdge + (chip - .5) * .45 + (chip2 - .5) * .12, band);
-    vec3 raw = dxCore.rgb * (0.6 + 0.45 * n2 + 0.25 * (n3 - .5)) * (0.85 + 0.3 * chip2);
-    raw *= mix(.55, 1., smoothstep(-.1, .25, dxEdge));
+    float spall = step(dxEdge + (chip - .5) * .4 + (chip2 - .5) * .12, band);
+    // Freshly broken material is paler and dustier than the weathered face.
+    vec3 raw = dxCore.rgb * (0.85 + 0.3 * n2 + 0.3 * (n3 - .5)) * (0.9 + 0.2 * chip2);
+    raw = mix(raw, vec3(.42, .4, .37), .25 * n1);
     diffuseColor.rgb = mix(diffuseColor.rgb, raw, spall);
     roughnessFactor = mix(roughnessFactor, 0.95, spall);
     metalnessFactor *= 1. - spall;
     totalEmissiveRadiance *= 1. - spall;
-    if (spall > 0.) normal = normalize(normal + (vec3(chip2, n2, n3) - .5) * 1.1);
+    if (spall > 0.) { normal = normalize(normal + (vec3(chip2, n2, n3) - .5) * .6); totalEmissiveRadiance += raw * .06; }
     // shadow line where the render coat broke away
     float lipd = dxEdge + (chip - .5) * .45 + (chip2 - .5) * .12 - band;
-    diffuseColor.rgb *= 1. - .5 * (1. - smoothstep(0., .05, abs(lipd))) * near;
+    diffuseColor.rgb *= 1. - .25 * (1. - smoothstep(0., .04, abs(lipd))) * near;
 
     // A few jagged fractures running out from the impact.
     float cr = 0.;
@@ -157,36 +176,49 @@ const FACADE_SURF = /* glsl */ `
       diffuseColor.rgb *= 1. - cr * 0.7;
     }
     // Stain: soot, frost, char, residue.
-    float src = kind.y > 0.3 ? max(dxHalo, dxSootUp) : dxHalo;
-    float streak = wall ? dxNoise(vec3(tuv.x * 1.6, tuv.y * 0.3, 3.)) * .6 + dxNoise(vec3(tuv.x * 5., tuv.y * .8, 5.)) * .4 : n1;
-    float st = smoothstep(0.05, 0.6, src + (n1 - .5) * 0.6 + (streak - .5) * 0.45 * kind.y) * stain.a * smoothstep(0., .1, src);
-    st = max(st, dxMisc.w * smoothstep(0.3, 0.7, n1 + dxMisc.w * 0.4));
+    float src = kind.y > 0.3 ? max(dxHalo * .7, dxSootUp) : dxHalo;
+    float st = 0.;
     vec3 sc = stain.rgb * (0.7 + 0.6 * n2);
     if (dxType == 4) {
       float xtal = dxNoise(vDxP * 23.) * .5 + dxNoise(vDxP * 9.) * .5;
       float fr = smoothstep(0.2, 0.9, src + (n1 - .5) * 0.7 + (xtal - .5) * 0.6) * smoothstep(0., .15, src);
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * vec3(.8, .95, 1.15), sc, .35 + .5 * xtal), fr * 0.8);
       roughnessFactor = mix(roughnessFactor, 0.3, fr);
-    } else if (kind.y > 0.3) {
-      diffuseColor.rgb = mix(diffuseColor.rgb, sc + diffuseColor.rgb * 0.05, st);
-      roughnessFactor = mix(roughnessFactor, 0.95, st);
-      metalnessFactor *= 1. - st;
-      totalEmissiveRadiance *= 1. - st * 0.8;
-    } else {
-      // grime and settled dust
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * .55 + sc * .3, st);
+    } else if (kind.y <= 0.3) {
+      st = smoothstep(0.05, 0.6, src + (n1 - .5) * 0.6) * stain.a * smoothstep(0., .1, src);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * .6 + sc * .3, st);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.36,.34,.31), smoothstep(.4, 1., dxHalo + (n1-.5)*.6) * .35);
     }
     if (heat > 0.01) {
       float rim = (1. - smoothstep(0., 0.12 + n1 * 0.3, dxEdge)) * step(dxEdge, 2.);
-      float emb = smoothstep(0.78, 0.95, dxNoise(vDxP * 11. + dxMisc.y * 0.2)) * smoothstep(.75, 1., src) * smoothstep(.5,.7,n1);
+      float emb = smoothstep(0.82, 0.97, dxNoise(vDxP * 11. + dxMisc.y * 0.2)) * (1. - smoothstep(.3, 1.5, dxEdge));
       float flick = dxType == 5 ? step(0.4, fract(sin(floor(dxMisc.y * 18.)) * 437.5)) : 0.8 + 0.2 * sin(dxMisc.y * 7. + n1 * 20.);
-      totalEmissiveRadiance += glow.rgb * heat * flick * (cr * 0.8 + rim * (n2 * n2 * 1.2) + emb * 0.35) * dxEmit;
+      float gk = dxType == 3 ? .25 : 1.;
+      totalEmissiveRadiance += glow.rgb * heat * flick * gk * (cr * .5 + rim * (n2 * n2 * .8) + emb * 0.3) * dxEmit;
     }
-  } else if (glassy && dmg > 0.2) {
+  } else if (glassy && dmg > 0.2 && dxType == 4) {
     float st = smoothstep(0.3, 0.9, dmg) * stain.a * 0.6;
-    if (dxType == 4) { diffuseColor.rgb = mix(diffuseColor.rgb, stain.rgb, st); roughnessFactor = mix(roughnessFactor, .5, st); }
-    if (kind.y > .3 || dxType == 4) totalEmissiveRadiance *= 1. - st * 0.7;
+    diffuseColor.rgb = mix(diffuseColor.rgb, stain.rgb, st); roughnessFactor = mix(roughnessFactor, .5, st);
+    totalEmissiveRadiance *= 1. - st * 0.7;
+  }
+  // Soot settles over wall, frame and glass alike, as one soft irregular plume.
+  if ((kind.y > 0.3 && dmg > 0.001) || dxMisc.w > 0.) {
+    vec2 w2 = vec2(dxNoise(vDxP * .35), dxNoise(vDxP * .35 + 17.)) - .5;
+    vec2 sp = tuv + w2 * 3.;
+    float body = dxFbm(vec3(sp * vec2(.55, .32), 1.));
+    float wisp = dxNoise(vec3(sp.x * 1.8, sp.y * .45, 4.)) * .6 + dxNoise(vec3(sp * vec2(4., 1.5), 8.)) * .4;
+    float src = kind.y > 0.3 ? max(dxSootUp, smoothstep(.3, 1., dxHalo) * .8) : 0.;
+    float v = src * 1.7 + (body - .5) * 1.5 + (wisp - .5) * .4;
+    float st = smoothstep(.15, 1.05, v) * smoothstep(0., .25, src) * stain.a;
+    st = max(st, dxMisc.w * smoothstep(0.35, 0.75, body + dxMisc.w * 0.3));
+    vec3 sc = mix(stain.rgb, vec3(.012, .011, .01), .4) * (0.7 + 0.9 * wisp);
+    // Perceptual falloff: a half-covered wall should look half dark.
+    float cov = 1. - (1. - st) * (1. - st);
+    diffuseColor.rgb = mix(diffuseColor.rgb, sc + diffuseColor.rgb * 0.03, cov);
+    dxSoot = cov;
+    roughnessFactor = mix(roughnessFactor, 0.9, st);
+    metalnessFactor *= 1. - st;
+    totalEmissiveRadiance *= 1. - cov * (glassy ? .9 : .6);
   }
 }
 `;
@@ -224,6 +256,7 @@ export function facadeMaterial(src: THREE.Material, f: FieldUniforms, toLocal: T
       fs = inject(fs, '#include <common>', FRAG_HEAD);
       fs = inject(fs, '#include <clipping_planes_fragment>', cut);
       fs = inject(fs, '#include <lights_physical_fragment>', FACADE_SURF, true);
+      fs = inject(fs, '#include <aomap_fragment>', 'reflectedLight.indirectSpecular *= 1. - dxSoot * .9; reflectedLight.directSpecular *= 1. - dxSoot * .9;');
     } else if (fs.includes('#include <clipping_planes_fragment>')) {
       fs = inject(fs, '#include <common>', FRAG_HEAD);
       fs = inject(fs, '#include <clipping_planes_fragment>', cut);
@@ -322,7 +355,7 @@ if (glw > 0.001) {
 diffuseColor.rgb = sA;
 `;
 
-export interface SurfOpts { field?: FieldUniforms; toLocal?: THREE.Matrix4; macro?: boolean; instanced?: boolean; side?: THREE.Side; interior?: boolean; key?: string }
+export interface SurfOpts { fill?: number; field?: FieldUniforms; toLocal?: THREE.Matrix4; macro?: boolean; instanced?: boolean; side?: THREE.Side; interior?: boolean; key?: string }
 
 export function surfaceMaterial(sh: Shared, o: SurfOpts = {}) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: o.side ?? THREE.FrontSide });
@@ -332,7 +365,7 @@ export function surfaceMaterial(sh: Shared, o: SurfOpts = {}) {
     dxTime: sh.time, dxNight: sh.night, dxAmb: sh.amb, dxEmit: sh.emit,
   };
   if (o.field) Object.assign(uni, o.field.u, { dxToLocal: { value: o.toLocal ?? new THREE.Matrix4() } });
-  const key = `dx-surf-${o.field ? 1 : 0}${o.macro ? 1 : 0}${o.instanced ? 1 : 0}${o.interior ? 1 : 0}`;
+  const key = `dx-surf-${o.fill ?? 0}-${o.field ? 1 : 0}${o.macro ? 1 : 0}${o.instanced ? 1 : 0}${o.interior ? 1 : 0}`;
   m.customProgramCacheKey = () => key;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uni);
@@ -362,19 +395,19 @@ ${o.field ? VERT_MAIN : ''}`);
   float edge = 1. - smoothstep(.05, .5 + nz2.r * .4, dxEdge);
   if (layer < 50. || layer >= 100.) {
     vec3 raw = texture(dxAlb, vec3(uv * .6, 1.)).rgb;
-    sA = mix(sA, raw * .9, edge);
+    sA = mix(sA, vec3(.3, .285, .265) * clamp(dot(raw, vec3(.33)) / max(dot(dxMeta[1].rgb, vec3(.33)), .01), .5, 1.6), edge);
   }
   sE *= 1. - smoothstep(.0, .3, h);
   chr = max(chr, dxMisc.w * (.5 + nz.r));
   sA = mix(sA, sA * .1 + .01, dxMisc.w * (.5 + nz.r * .6));
   if (dxType == 4) sA = mix(sA, stain.rgb * (.6 + .4 * nz2.r), st * (.25 + .5 * step(.5, gN.y)));
-  else sA = mix(sA, stain.rgb + sA * .08, st * (kind.y > .3 ? .85 : .3));
+  else sA = mix(sA, stain.rgb + sA * .15, st * (kind.y > .3 ? .6 : .3));
   // dust over everything near damage
   sA = mix(sA, vec3(.32,.3,.27) * (.7 + .6 * nz2.r), h * .35 * step(.5, gN.y));
   float heat = exp(-max(dxAge, 0.) / glow.a);
   float cr = 1. - smoothstep(0., .25, nz2.b);
   float lipG = (1. - smoothstep(0., .18, dxEdge)) * smoothstep(.4, .7, nz2.r);
-  sE += glow.rgb * heat * (lipG * .5 + cr * smoothstep(.6, 1., h) * smoothstep(.45, .7, nz.r) * .6) * dxEmit;
+  sE += glow.rgb * heat * (lipG * (dxType == 3 ? .12 : .4) + cr * smoothstep(.6, 1., h) * smoothstep(.55, .75, nz.r) * (dxType == 3 ? .15 : .5)) * dxEmit;
   ao = mix(ao, max(ao, .75), smoothstep(0., .8, h));
 }`;
     }
@@ -395,7 +428,7 @@ ${o.field ? VERT_MAIN : ''}`);
     }
     fs = fs.replace('#include <emissivemap_fragment>', o.interior
       ? 'totalEmissiveRadiance = sE + sA * dxAmb * (0.35 + 0.9 * ao);'
-      : 'totalEmissiveRadiance = sE;');
+      : o.fill ? `totalEmissiveRadiance = sE + sA * dxAmb * ${o.fill.toFixed(2)};` : 'totalEmissiveRadiance = sE;');
     fs = inject(fs, '#include <aomap_fragment>', `
 reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= ao * ao * .6;
 ${o.interior ? 'reflectedLight.directDiffuse *= mix(.55, 1., ao); reflectedLight.directSpecular *= ao;' : 'reflectedLight.directDiffuse *= mix(1., ao, .4);'}`, true);

@@ -67,26 +67,59 @@ for j in range(32):
     i0 = int(t); i1 = min(i0 + 1, 24); f = t - i0
     put(j, *relight(cache[i0] * (1 - f) + cache[i1] * f))
 
-# 32..63: softer six-way puff
+# 32..47: softer six-way puff
 sp, sn = frames('smoke_puff_six_pos', 8, 8), frames('smoke_puff_six_neg', 8, 8)
-for j in range(32):
-    k = 6 + int(j / 31 * 54)
-    p, n = arr(sp[k]), arr(sn[k])[..., :3]
-    put(32 + j, p, n)
+for j in range(16):
+    k = 8 + int(j / 15 * 50)
+    put(32 + j, arr(sp[k]), arr(sn[k])[..., :3])
+
+# 48..63: broad cloud masses composited from many billows, so one sprite already reads as a connected bank
+rs = np.random.RandomState(4)
+yy, xx = np.mgrid[0:S, 0:S] / (S - 1) * 2 - 1
+for v in range(4):
+    blobs = []
+    for b in range(16):
+        a = rs.rand() * 6.283; d = np.sqrt(rs.rand()) * 0.55
+        blobs.append((np.cos(a) * d * 1.15, np.sin(a) * d * 0.8 + 0.05, 0.28 + rs.rand() * 0.25, rs.randint(6, 16), rs.rand() < .5, rs.rand()))
+    blobs.sort(key=lambda q: q[5])
+    for t in range(4):
+        acc = np.zeros((S, S)); L = np.zeros((S, S))
+        for (bx, by, br, fi, fl, z) in blobs:
+            src_f = cache[min(24, fi + t * 2)]
+            if fl: src_f = src_f[:, ::-1]
+            grow = 1 + t * 0.06
+            n = int(S * br * grow * 1.25)
+            im = np.asarray(Image.fromarray((src_f * 255).astype(np.uint8)).resize((n, n), Image.BILINEAR)).astype(np.float32) / 255
+            cx = int((bx * grow * .5 + .5) * S) - n // 2; cy = int((by * grow * .5 + .5) * S) - n // 2
+            x0, y0, x1, y1 = max(cx, 0), max(cy, 0), min(cx + n, S), min(cy + n, S)
+            sub = im[y0 - cy:y1 - cy, x0 - cx:x1 - cx]
+            al = sub[..., 3] * 0.85
+            L[y0:y1, x0:x1] = L[y0:y1, x0:x1] * (1 - al) + sub[..., 0] * (0.8 + 0.4 * z) * al
+            acc[y0:y1, x0:x1] = acc[y0:y1, x0:x1] * (1 - al) + al
+        lum = L / np.maximum(acc, 1e-3)
+        edge = np.clip((1 - np.sqrt(xx ** 2 + yy ** 2)) / 0.25, 0, 1)
+        a = np.stack([lum, lum, lum, np.clip(acc * 1.3, 0, 1) * edge * (1 - t * 0.12)], -1)
+        put(48 + v * 4 + t, *relight(a))
 
 def out(a, path, q=90):
     Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)).save(path, quality=q, method=5, exact=True, alpha_quality=90)
 out(pos, f'{O}/fx/smoke_pos.webp'); out(neg, f'{O}/fx/smoke_neg.webp')
 
-# fire atlas 2048x2048: top half 64 frames 128x256 (16x4) flame; bottom-left 32 frames blaze 8x4 of 256; bottom-right fireball
-fire = Image.new('RGB', (2048, 2048))
-for k, f in enumerate(frames('fire_flame_a', 16, 4)):
+# Fire atlas of simulated flipbooks, stored as heat (R) so the shader can ramp it without clipping to white.
+def heat(f):
     a = np.asarray(f).astype(np.float32) / 255
-    rgb = a[..., :3] * a[..., 3:]
-    fire.paste(Image.fromarray((rgb * 255).astype(np.uint8)).resize((128, 256)), ((k % 16) * 128, (k // 16) * 256))
-bl = frames('fire_blaze', 8, 8); fb = frames('fireball_a', 8, 8)
-for k in range(16):
-    fire.paste(bl[k * 2].convert('RGB').resize((256, 256)), ((k % 8) * 256, 1024 + (k // 8) * 256))
-    fire.paste(fb[k * 4].convert('RGB').resize((256, 256)), ((k % 8) * 256, 1536 + (k // 8) * 256))
-fire.save(f'{O}/fx/fire.webp', quality=88, method=5)
+    c = a[..., :3] * a[..., 3:]
+    return np.clip(c[..., 0] * 0.45 + c[..., 1] * 0.4 + c[..., 2] * 0.35, 0, 1)
+H = np.zeros((2048, 2048), np.float32)
+def place(h, x, y, w, hh):
+    H[y:y + hh, x:x + w] = np.asarray(Image.fromarray((h * 255).astype(np.uint8)).resize((w, hh), Image.LANCZOS)).astype(np.float32) / 255
+for k, f in enumerate(frames('fire_flame_a', 16, 4)):
+    place(heat(f), (k % 16) * 128, (k // 16) * 192, 128, 192)          # 0..768
+for k, f in enumerate(frames('fire_flame_b', 16, 4)):
+    place(heat(f), (k % 16) * 128, 768 + (k // 16) * 192, 128, 192)    # 768..1536
+for k, f in enumerate(frames('fireball_b', 8, 8)[::2]):
+    place(heat(f), (k % 16) * 128, 1536 + (k // 16) * 128, 128, 128)   # 1536..1792
+for k, f in enumerate(frames('fireball_c', 8, 8)[::2]):
+    h = heat(f); place(np.clip(h * 1.5, 0, 1), (k % 16) * 128, 1792 + (k // 16) * 128, 128, 128)
+Image.fromarray((H * 255).astype(np.uint8)).convert('RGB').save(f'{O}/fx/fire.webp', quality=90, method=5)
 Image.open(F + 'explosion_hd.webp').save(f'{O}/fx/explosion.webp', quality=88, method=5, exact=True)

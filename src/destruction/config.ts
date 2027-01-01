@@ -83,12 +83,12 @@ export function fabricOf(surface: SurfaceKind, style = ''): Fabric {
 }
 
 export const FABRIC: Record<Fabric, { dust: number; core: number; tough: number; burn: number; debris: SurfaceKind }> = {
-  concrete: { dust: 0xa8a49e, core: 0x8d877e, tough: 1, burn: 0.6, debris: 'concrete' },
-  brick: { dust: 0xa69a90, core: 0x9a6a58, tough: 0.92, burn: 0.8, debris: 'brick' },
-  wood: { dust: 0xaaa296, core: 0x7a6248, tough: 0.85, burn: 1.4, debris: 'wood' },
-  glass: { dust: 0xa3a3a1, core: 0x86837e, tough: 1, burn: 0.5, debris: 'glass' },
-  metal: { dust: 0x8e8a84, core: 0x6a6662, tough: 1, burn: 0.5, debris: 'metal' },
-  stone: { dust: 0xb0aca4, core: 0x9a9284, tough: 1.08, burn: 0.5, debris: 'concrete' },
+  concrete: { dust: 0xa8a49e, core: 0xa39d93, tough: 1, burn: 0.6, debris: 'concrete' },
+  brick: { dust: 0xa69a90, core: 0xa8705a, tough: 0.92, burn: 0.8, debris: 'brick' },
+  wood: { dust: 0xaaa296, core: 0x9a7c5c, tough: 0.85, burn: 1.4, debris: 'wood' },
+  glass: { dust: 0xa3a3a1, core: 0x9c9892, tough: 1, burn: 0.5, debris: 'glass' },
+  metal: { dust: 0x8e8a84, core: 0x8a8680, tough: 1, burn: 0.5, debris: 'metal' },
+  stone: { dust: 0xb0aca4, core: 0xaaa294, tough: 1.08, burn: 0.5, debris: 'concrete' },
 };
 
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);

@@ -77,6 +77,17 @@ class Destruction implements Host {
       depth: { value: null }, screen: { value: new THREE.Vector4(1, 1, 0.3, 20000) }, hasDepth: { value: 0 }, wind: new THREE.Vector3(2.2, 0, 0.9),
     };
     this.fx = new Fx(ctx, this.sh, this.env, B, (x, z, y) => this.floorAny(x, z, y));
+    if (this.access) this.fx.smoke.obstacle = (x, z) => {
+      let top = -Infinity;
+      try {
+        const b = this.access!.at?.(x, z);
+        if (b) {
+          const d = this.buildings.get(b.id);
+          if (!d) top = b.topY; else if (d.solid) top = Math.min(b.topY, d.field.top + b.baseY);
+        }
+      } catch { /* ignore */ }
+      return top;
+    };
     this.decals = new Decals(B.decals, this.sh, this.env, hooked);
     if (hooked) {
       this.offs.push(render.addPostHook('afterOpaque', (c: PostCtx) => {
@@ -85,9 +96,9 @@ class Destruction implements Host {
         this.decals.render(c);
       }));
     } else this.root.add(this.decals.mesh);
-    this.moundMat = surfaceMaterial(this.sh, { macro: true });
-    this.bitMat = surfaceMaterial(this.sh, {});
-    this.craterMat = surfaceMaterial(this.sh, { macro: true });
+    this.moundMat = surfaceMaterial(this.sh, { macro: true, fill: 0.35 });
+    this.bitMat = surfaceMaterial(this.sh, { fill: 0.35 });
+    this.craterMat = surfaceMaterial(this.sh, { macro: true, fill: 0.25 });
     this.root.name = 'destruction';
     this.root.add(this.fx.group);
     ctx.scene.add(this.root);
@@ -145,7 +156,7 @@ class Destruction implements Host {
     p.group.position.y = p.group.userData.y - (1 - g) * (p.height * 1.6 + 1.5);
     p.group.visible = g > 0.01;
   }
-  private removePile(p: Pile) {
+  removePile(p: Pile) {
     p.group.removeFromParent(); p.mound.geometry.dispose(); p.bits.geometry.dispose();
     this.piles.splice(this.piles.indexOf(p), 1);
     const b = this.buildings.get(p.owner);
@@ -434,6 +445,14 @@ class Destruction implements Host {
 
     const r = clamp((1.2 + (pw - 12) * 0.17) * (0.75 + 0.25 * look.hole) + Math.min(radius, 40) * 0.08, 1.5, 22);
     const scorch = clamp(Math.max(look.soot, explosive ? 0.8 : 0) * (look.index === 4 ? 0 : 1), 0, 1);
+    // Another module already opened the ground for this same blow.
+    const claimed = this.craters.find((c) => c.external !== undefined && c.sunk && Math.hypot(c.x - p.x, c.z - p.z) < Math.max(c.r, r * 0.6));
+    if (claimed) {
+      if (explosive) this.fx.explosion(_o.copy(p).setY(p.y + r * 0.3), clamp(r * 0.9, 3, 16));
+      if (look.ignite >= 1) this.fx.ignite(_o.set(p.x, p.y + craterOffset(claimed, p.x, p.z), p.z), UP, clamp(r * 0.3, 1, 4), 20);
+      this.emitDestroyed('ground', p, r * 2, byPlayer);
+      return;
+    }
     // Re-striking a crater widens it.
     let rr0 = r;
     for (const c of [...this.craters]) {
@@ -448,7 +467,7 @@ class Destruction implements Host {
     if (own.length >= this.B.craters) this.removeCrater(own[0]);
     const c = this.makeCrater(p.x, p.z, rr0, kind, look, scorch, this.canCut);
     this.decals.removeWhere((d) => d.owner === -1 && Math.hypot(d.pos.x - c.x, d.pos.z - c.z) < c.r);
-    if (!soft) this.decals.add({ pos: p, normal: UP, size: c.r * 2.3, mask: MASK.crack2, opacity: 0.8, depth: 2 });
+    if (!soft) this.decals.add({ pos: p, normal: UP, size: c.r * 2.2, mask: MASK.crack2, opacity: 0.6, depth: 0.6 });
     if (look.index > 2) this.decals.forType(look, p, UP, c.r * 1.8, -1, 0.7);
 
     p.y = c.y;
@@ -480,7 +499,7 @@ class Destruction implements Host {
 
   private makeCrater(x: number, z: number, r: number, kind: SurfaceKind, look: TypeLook, scorch: number, sunk: boolean, o: Partial<Crater> = {}, bare = false) {
     const c: Crater = { x, z, y: this.ground(x, z), r, depth: sunk ? clamp(r * 0.28, 0.4, 5) : 0, rim: clamp(r * 0.09, 0.12, 1.6), sunk, scorch, born: this.time,
-      group: new THREE.Group(), seed: this.seed++ * 7919, heal: 1, expires: Infinity, collide: true, ...o };
+      group: new THREE.Group(), seed: this.seed++ * 7919, heal: 1, expires: Infinity, collide: true, form: 'bowl', maxSink: Infinity, ...o };
     c.group.name = 'destruction-crater';
     buildCrater(c, kind, look, (a, b) => this.ground(a, b), this.craterMat, this.B.detail, this.B.shadows, bare);
     this.root.add(c.group);
@@ -495,7 +514,10 @@ class Destruction implements Host {
     this.cutsDirty = true;
   }
 
-  /** ground:cut { id, x, z, r, scorch?, duration, cut?, depth?, fill?, collide?, type? } */
+  /**
+   * ground:cut { id, x, z, r, scorch?, duration }.
+   * Optional extras: shape 'bed' | 'pit', depth, cut, fill, collide, debris, type.
+   */
   private externalCut(e: any) {
     if (!e) return;
     const id = String(e.id ?? `${e.x},${e.z}`);
@@ -509,21 +531,30 @@ class Destruction implements Host {
     if (old) this.removeCrater(old);
     if (!(r > 0) || !Number.isFinite(x + z)) return;
     const ext = this.craters.filter((c) => c.external !== undefined);
-    if (ext.length >= 12) this.removeCrater(ext[0]);
+    if (ext.length >= 16) this.removeCrater(ext[0]);
     const R2 = clamp(r, 0.3, 80);
     const cut = e.cut !== false;
     const scorch = clamp(Number(e.scorch ?? (cut ? 0.3 : 1)) || 0, 0, 1);
-    let kind: SurfaceKind = 'dirt';
-    try { kind = this.world.surfaceAt(x, z) ?? 'dirt'; } catch { /* default */ }
-    const base: Partial<Crater> = { external: id, expires, collide: cut && e.collide !== false };
-    if (Number(e.depth) > 0) base.depth = clamp(Number(e.depth), 0.1, 40);
-    if (!cut || e.fill === false) {
-      const c: Crater = { x, z, y: this.ground(x, z), r: R2, depth: 0, rim: 0, sunk: cut, scorch, born: this.time, group: new THREE.Group(), seed: 0, heal: 1, expires, collide: false, ...base };
-      c.collide = false;
-      this.craters.push(c); this.cutsDirty = true;
+    // Chasms from the earth powers draw their own interior over a deep opening and keep walking on the surface.
+    const pit = e.shape ? e.shape === 'pit' : id.startsWith('powersD.');
+    if (!cut || e.fill === false || !this.canCut) {
+      if (!this.canCut) return;
+      this.craters.push({ x, z, y: this.ground(x, z), r: R2, depth: 0, rim: 0, sunk: cut, scorch, born: this.time, group: new THREE.Group(), seed: 0, heal: 1, expires, collide: false, external: id, form: 'bed', maxSink: 0 });
+      this.cutsDirty = true;
       return;
     }
-    this.makeCrater(x, z, R2, kind, lookOf(e.type), scorch, this.canCut, { ...base, ...(this.canCut ? {} : { depth: 0 }) }, e.debris !== true);
+    // Take over any crater of ours from the same blow.
+    for (const c of [...this.craters]) if (c.external === undefined && this.time - c.born < 1.5 && Math.hypot(c.x - x, c.z - z) < Math.max(c.r, R2)) this.removeCrater(c);
+    let kind: SurfaceKind = 'dirt';
+    try { kind = this.world.surfaceAt(x, z) ?? 'dirt'; } catch { /* default */ }
+    const asked = Number(e.depth) > 0 ? clamp(Number(e.depth), 0.1, 40) : 0;
+    if (pit) {
+      this.makeCrater(x, z, R2, kind, lookOf(e.type), Math.max(scorch, 0.6), true, { external: id, expires, form: 'pit', depth: asked || clamp(R2 * 2, 2, 5), rim: 0, collide: e.collide === true }, true);
+    } else {
+      // Callers that probe the floor to confirm the hole may ignore offsets beyond half a metre.
+      const depth = asked || clamp(R2 * 0.16, 0.45, 1.4);
+      this.makeCrater(x, z, R2, kind, lookOf(e.type), scorch, true, { external: id, expires, form: 'bed', depth, rim: 0, collide: e.collide !== false, maxSink: asked ? Infinity : 0.4 }, e.debris === false);
+    }
   }
 
   private pushCuts() {

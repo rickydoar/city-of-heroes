@@ -100,7 +100,8 @@ export class Field {
     for (let i = 0; i < this.wounds.length; i++) {
       const w = this.wounds[i];
       if (!w.cut) continue;
-      let k = rough ? woundSdf(w, x, y, z) : baseSdf(w, x, y, z);
+      let k = baseSdf(w, x, y, z);
+      if (rough && Math.abs(k) < w.amp * 1.6) k += jag(x, y, z, jagScale(w.amp)) * w.amp * (core ? 0.5 : 1);
       if (core) k += coreInset(w);
       if (k < d) d = k;
     }
@@ -183,11 +184,11 @@ float dxField(vec3 p, bool full){
     vec4 A=dxA[i], B=dxB[i], C=dxC[i], D=dxD[i];
     float b=dxBox(p,A,B.xyz);
     float reach=max(C.z*1.3,D.y)+B.w*1.6+max(B.x,max(B.y,B.z))*.5;
-    if(b>reach&&(!full||b>reach*2.3+(A.w+B.y)*1.3)) continue;
+    if(b>reach&&(!full||p.y<A.y||b>(max(B.x,B.z)+A.w)*3.5+C.z*1.5+6.)) continue;
     bool cut=C.w<.5;
     float k=b;
     if(cut){
-      k=dxRough(b,p,B.w)+(dxSkin>.5?-.12:core*D.x);
+      k=dxRough(b,p,B.w); if(core>.5&&dxSkin<.5) k=mix(b,k,.5)+D.x; else if(dxSkin>.5) k-=.12;
       d=min(d,k);
       if(k<0.&&!full) { dxEdge=d; return d; }
     }
@@ -199,12 +200,16 @@ float dxField(vec3 p, bool full){
       float avg=(ext.x+ext.y+ext.z)/3.;
       float e=cut?mix(k,(length(rel/ext)-1.)*avg,.65):length(rel);
       float h=1.-clamp(e/span,0.,1.);
-      // soot climbs above the source and widens as it rises
-      vec3 up=rel; float rise=max(rel.y,0.);
-      up.y=rel.y>0.?rel.y*.45:rel.y*1.5;
-      up.xz/=1.+rise/(avg*3.+4.);
-      float eu=cut?(length(up/ext)-.9)*avg:length(up);
-      float su=1.-clamp(eu/(span*1.2),0.,1.);
+      // Soot plume: hugs the opening, then rises in a widening, meandering column.
+      float hw=max(max(ext.x,ext.z),.6);
+      float rise=rel.y-ext.y*.3;
+      float tall=min(hw*3.5+span*1.5+6.,60.);
+      float tr=clamp(rise/tall,0.,1.);
+      vec2 lat=rel.xz+vec2(sin(rise*.3+A.x)+.5*sin(rise*.8+A.z),cos(rise*.27+A.z)+.5*sin(rise*.7+A.x))*tr*hw*.6;
+      float width=hw*(1.05+tr*.9)+1.2;
+      float across=length(lat)/width;
+      float su=rise>0.?(1.-smoothstep(.45,1.25,across))*pow(1.-tr,.6):(1.-smoothstep(.3,1.1,length(rel/(ext*vec3(1.,.8,1.)+1.2))));
+      su=max(su,(1.-smoothstep(.7,1.6,length(rel/(ext+1.2))))*.85);
       int ty=int(C.x+.5);
       // Staining damage outranks plain fractures where wounds overlap.
       float pri=max(h,su*.8)*(ty>2?1.6:1.)+(ty>2&&max(h,su)>0.?.25:0.);
@@ -262,7 +267,7 @@ export class FieldUniforms {
       u.dxB.value[n].set(w.ex, w.ey, w.ez, w.amp);
       u.dxC.value[n].set(w.type, w.born, w.halo, w.cut ? 0 : 1);
       u.dxD.value[n].set(coreInset(w), w.glass, 0, 0);
-      const m = w.r + (Math.max(w.halo * 1.3, w.glass) + w.amp * 1.6) * 2.3 + (w.r + w.ey) * 1.3;
+      const m = w.r + Math.max(w.halo * 1.3, w.glass) + w.amp * 1.6 + (Math.max(w.ex, w.ez) + w.r) * 3.5 + w.halo * 1.5 + 6;
       box.expandByPoint(new THREE.Vector3(w.x - w.ex - m, w.y - w.ey - m, w.z - w.ez - m));
       box.expandByPoint(new THREE.Vector3(w.x + w.ex + m, w.y + w.ey + m, w.z + w.ez + m));
       n++;

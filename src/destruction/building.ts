@@ -16,6 +16,7 @@ export interface Host {
   now(): number;
   emitDestroyed(kind: DestroyKind, p: THREE.Vector3, size: number, byPlayer: boolean): void;
   addPile(spec: PileSpec, owner: number, grow?: number): Pile;
+  removePile(p: Pile): void;
   spawnProp(p: THREE.Vector3, size: number, v: THREE.Vector3): void;
   debris(p: THREE.Vector3, kind: (typeof FABRIC)['concrete']['debris'], amount: number, speed: number, dir?: THREE.Vector3): void;
   activePieces(): number;
@@ -217,7 +218,7 @@ export class Building {
     fx.burst(h.p, h.n, fxSize, 4 + pw * 0.5, dust, { floor: floorY, heat: look.index === 3 ? 0.6 : 0 });
     fx.typed(look, h.p, h.n, fxSize, pw, floorY);
     if (h.explosive && pw >= 15) fx.explosion(h.p, clamp(pw * 0.16, 2.5, 14), h.n);
-    const glow = look.glowAmt > 1 ? new THREE.Color(look.glow).multiplyScalar(look.glowAmt * 0.6) : undefined;
+    const glow = look.glowAmt > 1 ? new THREE.Color(look.glow).multiplyScalar(look.glowAmt * (look.index === 3 ? 0.25 : 0.6)) : undefined;
 
     if (glassR > 0 && !h.roof && pw >= 6) {
       const n = fx.n((m.fabric === 'glass' ? 50 : 22) + pw * 2, h.p);
@@ -254,18 +255,15 @@ export class Building {
       if (h.dir && look.index !== 2) out.addScaledVector(h.dir, -0.3).normalize();
       const inward = look.index === 2;
       fx.chunks.burst(m.fabric, _v.copy(h.p).addScaledVector(h.n, inward ? 1.5 : 0.2), fx.n(14 + wr * 9, h.p), wr * 0.7,
-        inward ? out.clone().negate() : out, 4 + pw * 0.22, clamp(0.12 + wr * 0.07, 0.12, 0.7), this.face, this.core, { char: look.soot * 0.7, glow });
+        inward ? out.clone().negate() : out, 4 + pw * 0.22, clamp(0.12 + wr * 0.07, 0.12, 0.7), this.face, this.core, { char: look.soot * 0.4, glow });
       H.debris(h.p, fab.debris, Math.min(20, 6 + pw * 0.3), 5 + pw * 0.2, h.n);
       H.decals.removeWhere((d) => d.owner === this.id && d.pos.distanceTo(c) < wr);
-      if (look.index > 2) H.decals.forType(look, h.p, h.n, wr * 2.6, this.id, 0.8);
+      if (look.index === 5 || look.index === 4) H.decals.forType(look, h.p, h.n, wr * 2.4, this.id, 0.7);
       H.emitDestroyed('buildingPart', h.p, wr * 2, h.byPlayer);
       fx.shake(h.p, clamp(pw / 80, 0.1, 0.6), 0.4, 40 + pw);
       if (wr > 2.5 && R() < 0.5) H.spawnProp(_v.copy(h.p).addScaledVector(h.n, 1.5), clamp(wr * 0.25, 0.6, 1.4), _a.copy(h.n).multiplyScalar(5).setY(3));
       // spill at the foot of the wall
-      if (!h.roof && wr > 2 && h.p.y - floorY < 30) {
-        const s = clamp(wr * 0.7, 1.5, 5);
-        this.pile({ cx: h.p.x + h.n.x * s * 0.5, cz: h.p.z + h.n.z * s * 0.5, c: 1, s: 0, ring: null, hx: s, hz: s, height: clamp(wr * 0.16, 0.3, 1.4), spill: s * 0.8, stumps: false }, 0.01);
-      }
+      if (!h.roof && wr > 1.2 && h.p.y - floorY < 60) this.spill(h.p, h.n, wr, wr * wr * 3, look);
       this.maybeIgnite(h, w);
       this.notify(c, wr);
       fx.chunks.wake(c, wr + 2);
@@ -292,10 +290,10 @@ export class Building {
         const y = m.levels[f];
         if (y > w.y + w.ey + w.r * 0.6) break;
         for (let k = 0; k < 6; k++) {
-          const o = rr(-0.6, 0.6) * r, d = rr(0.6, 2.2);
+          const o = rr(-0.6, 0.6) * r, d = 0.3;
           const x = o0.x - ln.z * o - ln.x * d, z = o0.z + ln.x * o - ln.z * d;
-          if (this.field.sdf(x + ln.x * d, y + 1.2, z + ln.z * d, false, false) > 0) continue;
-          this.H.fx.ignite(m.world(x, y + 0.05, z), h.n, clamp(r * 0.55, 1.2, 3.5), rr(25, 45) + h.power * 0.4, this.id);
+          if (this.field.sdf(x + ln.x * d, y + 1.5, z + ln.z * d, false, false) > -0.3) continue;
+          this.H.fx.ignite(m.world(x, y + 0.05, z), h.n, clamp(r * 0.5, 1.2, 3.2), rr(25, 45) + h.power * 0.4, this.id, m.levels[f + 1] - y - SLAB);
           lit++; break;
         }
       }
@@ -311,7 +309,7 @@ export class Building {
         const f = this.m.floorAt(lp.y - r * 0.4);
         const ln = this.m.dirLocal(h.n.x, h.n.z);
         const nr = nearest(this.m.tierAt(lp.y).ring, lp.x, lp.z);
-        p = this.m.world(nr.x - ln.x * 0.8, this.m.levels[f] + 0.1, nr.z - ln.z * 0.8);
+        p = this.m.world(nr.x + ln.x * 0.6, this.m.levels[f] + 0.1, nr.z + ln.z * 0.6);
       }
       this.H.fx.ignite(p, h.roof ? UP : h.n, clamp(r * 0.6, 1, 4.5), rr(25, 45) + h.power * 0.4, this.id);
     }
@@ -456,7 +454,7 @@ export class Building {
     const piece = this.makePiece(u, c, half, Math.max(ex, ez, half), y - ey, yTop);
     const out = m.dirWorld(c.x, c.z).normalize();
     if (out.lengthSq() < 0.1) out.copy(h.n).setY(0).normalize();
-    piece.vel.copy(out).multiplyScalar(rr(2, 4) + h.power * 0.05); piece.vel.y = rr(0, 2);
+    piece.vel.copy(out).multiplyScalar(rr(4, 6) + h.power * 0.06); piece.vel.y = rr(0, 2);
     piece.spin.crossVectors(UP, out).multiplyScalar(rr(0.35, 0.7));
     piece.delay = 0.25;
     const ext = Math.min(ex, ez) * 0.5;
@@ -500,9 +498,33 @@ export class Building {
     return p;
   }
 
+  private spills: { x: number; z: number; vol: number; pile: Pile }[] = [];
+  /** Heap debris against the foot of a wall, growing any heap already there. */
+  private spill(p: THREE.Vector3, n: THREE.Vector3, width: number, vol: number, look: TypeLook = this.look) {
+    const nl = Math.hypot(n.x, n.z);
+    if (nl < 0.3) return;
+    const nx = n.x / nl, nz = n.z / nl;
+    // anchor on the outer wall at ground level
+    const m = this.m, nr = nearest(m.ring, m.lx(p.x, p.z), m.lz(p.x, p.z));
+    let x = m.wx(nr.x, nr.z), z = m.wz(nr.x, nr.z);
+    const old = this.spills.find((s) => Math.hypot(s.x - x, s.z - z) < 5 + Math.cbrt(s.vol));
+    let from = 0.2;
+    if (old) {
+      vol += old.vol; x = (x + old.x) / 2; z = (z + old.z) / 2; from = 0.6;
+      if (this.piles.includes(old.pile)) this.H.removePile(old.pile);
+      this.spills.splice(this.spills.indexOf(old), 1);
+    }
+    const k = Math.cbrt(vol);
+    const height = clamp(k * 0.45, 0.6, 5), hx = clamp(Math.max(width, k * 1.2), 1.8, 14), hz = clamp(k * 0.65, 1.2, 7);
+    // local +z points away from the wall
+    const pile = this.pile({ cx: x + nx * hz, cz: z + nz * hz, c: nz, s: -nx, ring: null, hx, hz, height, spill: hz * 0.9 + 1, stumps: false, talus: true,
+      char: look.soot * 0.25, glow: look.glowAmt > 1 && look.index !== 3 ? new THREE.Color(look.glow).multiplyScalar(look.glowAmt * 0.3) : null, frost: look.index === 4 }, from);
+    if (pile) this.spills.push({ x, z, vol, pile });
+  }
+
   private pile(s: Partial<PileSpec> & Pick<PileSpec, 'cx' | 'cz' | 'c' | 's' | 'ring' | 'hx' | 'hz' | 'height' | 'spill' | 'stumps'>, grow = 0) {
     // Merge small spills that land on an existing heap.
-    if (!s.ring && this.piles.some((p) => Math.hypot(p.patch.cx - s.cx, p.patch.cz - s.cz) < Math.max(p.patch.hx, s.hx) * 0.8)) return null;
+    if (!s.ring && !s.talus && this.piles.some((p) => Math.hypot(p.patch.cx - s.cx, p.patch.cz - s.cz) < Math.max(p.patch.hx, s.hx) * 0.8)) return null;
     const hot = this.look.glowAmt > 1;
     const p = this.H.addPile({
       fabric: this.m.fabric, face: this.face, core: this.core, char: this.char, frost: this.look.index === 4,
@@ -671,6 +693,7 @@ export class Building {
     C.hold = mode === 'progressive' ? 0.3 : 0.5;
     // initial blast of dust and glass at the failure line
     this.ringBurst(y0 + 1.5, 1.4, dust);
+    if (mode !== 'topple' && y0 - m.bottom < 25) H.fx.channel(m.world(0, m.bottom, 0), m.radius, clamp(40 + m.height * 0.8, 40, 140), clamp(m.radius * 0.45, 6, 12), dust);
     if (this.burning && h.explosive) H.fx.explosion(m.world(0, y0 + 3, 0), clamp(width * 0.4, 6, 16));
   }
 
@@ -681,17 +704,18 @@ export class Building {
     const edges = edgesOf(t.ring);
     const per = edges.reduce((s, e) => s + e.len, 0);
     const c = m.world(0, y, 0); c.y += offsetY;
-    const n = fx.n(clamp(per / 4, 10, 36) * k, c);
+    const n = fx.n(clamp(per / 5, 8, 28) * k, c);
     const size = clamp(m.radius * 0.4, 3, 14) * (0.7 + 0.3 * k);
     const gy = H.ground(m.ox, m.oz);
+    const cloud = fx.smoke.cloud(m.ox, m.oy + (this.collapse?.y0 ?? 0), m.oz, m.radius + 25, Math.max(20, m.height * 0.5)).id;
     for (let i = 0; i < n; i++) {
       let s = R() * per, e = edges[0];
       for (const q of edges) { if (s <= q.len) { e = q; break; } s -= q.len; }
       s = Math.min(s, e.len);
       const p = m.world(e.ax + e.tx * s, y + rr(-1, 2), e.az + e.tz * s, _v); p.y += offsetY;
       const d = m.dirWorld(e.nx, e.nz, _w);
-      const sp = rr(8, 20) * k;
-      fx.smoke.add({ x: p.x, y: p.y, z: p.z, vx: d.x * sp, vy: rr(-1, 3), vz: d.z * sp, s0: size * 0.35, s1: size * rr(0.9, 1.5), life: rr(4, 8), color: dust, alpha: 0.85, drag: 1.3, rise: rr(0.5, 2), floor: gy, fadeIn: 0.05 });
+      const sp = rr(8, 18) * k;
+      fx.smoke.add({ x: p.x, y: p.y, z: p.z, vx: d.x * sp, vy: rr(-1, 3), vz: d.z * sp, s0: size * 0.4, s1: size * rr(0.9, 1.4), life: rr(4, 8), color: dust, alpha: 1, drag: 1.0, rise: rr(0.5, 2), floor: gy, fadeIn: 0.05, cloud, mass: i % 2 === 0 });
       if (i % 2 === 0) fx.chunks.burst(m.fabric, p, 3, 2, d, rr(6, 14), rr(0.4, 1.3), this.face, this.core, { char: this.char });
       if (i % 4 === 0) fx.chunks.shatter(p, 8, 2, d, 8, 0.2);
     }
@@ -739,7 +763,7 @@ export class Building {
           const a = m.ring[(R() * m.ring.length) | 0];
           _v.set(a[0] * 0.9, C.y0 + R() * C.len, a[1] * 0.9); U.shell.group.localToWorld(_v);
           const s = clamp(m.radius * 0.3, 4, 12);
-          fx.smoke.add({ x: _v.x, y: _v.y, z: _v.z, vx: rr(-2, 2), vy: rr(-2, 1), vz: rr(-2, 2), s0: s * 0.4, s1: s * 1.4, life: rr(4, 7), color: dust, alpha: 0.6, drag: 1, soft: R() < 0.5 });
+          fx.smoke.add({ x: _v.x, y: _v.y, z: _v.z, vx: rr(-2, 2), vy: rr(-2, 1), vz: rr(-2, 2), s0: s * 0.5, s1: s * 1.6, life: rr(4, 7), color: dust, alpha: 0.7, drag: 1, mass: true, cloud: fx.smoke.cloud(m.ox, m.oy + C.y0, m.oz, m.radius + 25, m.height * 0.5).id });
           if (i === 0) fx.chunks.burst(m.fabric, _v, 3, 3, C.dir, 5, 0.8, this.face, this.core, { char: this.char });
         }
       }
@@ -789,22 +813,22 @@ export class Building {
     if (C.mode === 'pancake' && fl > C.steps) {
       C.steps = fl;
       if (fl % (m.floors > 30 ? 3 : m.floors > 14 ? 2 : 1) === 0) this.ringBurst(C.y0 + 1.5, 0.9, dust);
-      if (fl % 4 === 2) this.shed(C);
+      if (fl % 6 === 3) this.shed(C);
     }
     C.emit -= dt;
     if (C.emit <= 0) {
       C.emit = 0.6;
       const g = m.world(0, C.y0, 0);
-      const s = clamp(m.radius * 0.6, 6, 22);
-      if (C.f0 === 0 || C.y0 < 25) fx.surge(g, m.radius * 0.8, 20, 12 + Math.min(24, m.height * 0.22), s, dust, 14);
-      fx.plume(g, m.radius * 0.8, Math.min(C.drop * 0.8, 70), 12, s, dust, 14);
+      const s = clamp(m.radius * 0.55, 6, 18);
+      if (C.f0 === 0 || C.y0 < 25) fx.surge(g, m.radius * 0.8, 16, 10 + Math.min(16, m.height * 0.15), s, dust, 12);
+      if (C.drop > 6) fx.plume(g, m.radius * 0.7, Math.min(C.drop * 0.6, 50), 8, s, dust, 12);
       fx.shake(g, 0.5, 0.8, 150 + m.height * 3);
     }
     if (least > C.len + Math.min(30, this.src.top - m.height) + 2 || C.t > 30) {
       const g = m.world(0, C.y0, 0);
-      const s = clamp(m.radius * 0.75, 7, 26);
-      fx.surge(g, m.radius * 0.7, 60, 16 + Math.min(28, m.height * 0.28), s, dust, 18);
-      fx.plume(g, m.radius * 0.9, clamp(m.height * 0.5, 10, 90), 44, s, dust, 18);
+      const s = clamp(m.radius * 0.65, 7, 22);
+      fx.surge(g, m.radius * 0.7, 44, 14 + Math.min(18, m.height * 0.18), s, dust, 16);
+      fx.plume(g, m.radius * 0.8, clamp(m.height * 0.4, 10, 70), 32, s, dust, 16);
       fx.shake(g, 0.8, 1.5, 200 + m.height * 3);
       if (C.f0 > 0) {
         // debris pours off the stump
@@ -833,7 +857,7 @@ export class Building {
     const p = this.makePiece(u, new THREE.Vector3(x * 0.9, y, z * 0.9), s, s, y - s, y + s);
     p.pivot.position.y -= C.drop;
     const o = m.dirWorld(x, z).normalize();
-    p.vel.copy(o).multiplyScalar(rr(4, 8)); p.vel.y = -C.vel * 0.5;
+    p.vel.copy(o).multiplyScalar(rr(3, 6)); p.vel.y = -C.vel - 2;
     p.spin.crossVectors(UP, o).multiplyScalar(rr(0.6, 1.4));
     p.probes = [new THREE.Vector3(0, -s * 0.5, 0)];
   }
@@ -904,7 +928,7 @@ export class Building {
         let g = H.ground(_v.x, _v.z);
         if (!p.big && this.collapse?.mode !== 'crumble') {
           const lx = m.lx(_v.x, _v.z), lz = m.lz(_v.x, _v.z), ly = _v.y - m.oy;
-          if (p.age > 0.5 && this.solid && m.inside(lx, lz, ly) && ly < Math.min(m.roofAt(lx, lz), this.field.top) && this.field.sdf(lx, ly, lz, false, false) > 0.5) g = _v.y;
+          if (p.age > 0.5 && ly < p.center.y - p.half - 3 && this.solid && m.inside(lx, lz, ly) && ly < Math.min(m.roofAt(lx, lz), this.field.top) && this.field.sdf(lx, ly, lz, false, false) > 0.5) g = _v.y;
         }
         if (_v.y <= g + (p.big ? 2 : 0)) { hit = _v; break; }
       }
@@ -919,13 +943,14 @@ export class Building {
     const onGround = at.y - H.ground(at.x, at.z) < 4;
     const dust = fx.dustColor(this.dust, this.look);
     const s = clamp(p.size, 2, 30);
+    if (!onGround && !p.big && this.solid) this.spill(c, new THREE.Vector3(c.x - m.ox, 0, c.z - m.oz).normalize(), clamp(s * 0.6, 2, 10), s * s * s * 0.5);
     const speed = p.vel.length();
     const foot = new THREE.Vector3(c.x, onGround ? g : at.y, c.z);
     fx.chunks.burst(m.fabric, c, fx.n(clamp(s * 6, 20, 110), c), s * 0.6, _w.set(p.vel.x, 0, p.vel.z).normalize().multiplyScalar(0.5).setY(0.6), clamp(speed * 0.5, 5, 16), clamp(s * 0.09, 0.3, 1.6), this.face, this.core, { char: this.char, jitter: 1.1 });
     fx.chunks.shatter(c, fx.n(40, c), s * 0.5, UP, 10, 0.25);
     if (p.big) {
-      fx.surge(foot, s * 0.6, 36, 22 + s, clamp(s * 0.8, 8, 24), dust, 15);
-      fx.plume(foot, s * 0.7, s * 1.5, 20, clamp(s * 0.8, 8, 22), dust, 15);
+      fx.surge(foot, s * 0.6, 30, 18 + s * 0.6, clamp(s * 0.7, 8, 20), dust, 14);
+      fx.plume(foot, s * 0.7, s * 1.2, 18, clamp(s * 0.7, 8, 18), dust, 14);
       fx.shake(foot, 1, 1.8, 500);
       fx.sound('destruction.collapse', foot, 1, 0.6);
       H.ctx.render?.fx?.shockwave?.(foot, 0.3, 0.7, s * 3);
@@ -933,6 +958,7 @@ export class Building {
       const d = this.collapse?.dir ?? _a.set(1, 0, 0);
       this.piles.push(H.addPile({ cx: c.x, cz: c.z, c: d.x, s: d.z, ring: null, hx: r * 1.3, hz: r, height: clamp(s * 0.3, 3, 9), spill: r * 0.6, stumps: false,
         fabric: m.fabric, face: this.face, core: this.core, char: this.char, glow: this.burning ? new THREE.Color(1.6, 0.5, 0.1) : null, seed: (R() * 1e6) | 0 }, this.id, 0.3));
+      if (!this.channelled) { this.channelled = true; fx.channel(foot, r, clamp(40 + m.height * 0.7, 40, 130), clamp(s * 0.5, 7, 12), dust); }
       H.crush(foot, r * 1.2, 60, this.byPlayer, this.id);
       if (this.burning) fx.ignite(foot.clone().setY(g + clamp(s * 0.3, 3, 9) * 0.7), UP, 4, 50, this.id);
     } else {
@@ -942,7 +968,9 @@ export class Building {
       fx.sound(s > 6 ? 'destruction.collapse.small' : 'destruction.crumble', foot, 1, 0.25);
       if (onGround && this.collapse?.mode !== 'crumble') {
         const r = clamp(s * 0.7, 2, 12);
-        this.pile({ cx: c.x, cz: c.z, c: 1, s: 0, ring: null, hx: r, hz: r, height: clamp(s * 0.3, 0.8, 5), spill: r * 0.6, stumps: false }, 0.2);
+        const out = new THREE.Vector3(c.x - m.ox, 0, c.z - m.oz);
+        if (this.solid && out.length() < m.radius + 15) this.spill(c, out.normalize(), r, s * s * s * 0.8);
+        else this.pile({ cx: c.x, cz: c.z, c: 1, s: 0, ring: null, hx: r, hz: r, height: clamp(s * 0.3, 0.8, 5), spill: r * 0.6, stumps: false }, 0.2);
         H.crush(foot, r, 15 + s * 2, this.byPlayer, this.id);
       }
       if (R() < 0.6) H.spawnProp(foot.clone().setY(foot.y + 2), clamp(s * 0.15, 0.7, 1.6), new THREE.Vector3(rr(-3, 3), 4, rr(-3, 3)));
@@ -984,6 +1012,7 @@ export class Building {
     }
   }
   stump = false;
+  private channelled = false;
 
   private freeGeometry() {
     for (const p of [...this.pieces]) this.removePiece(p);

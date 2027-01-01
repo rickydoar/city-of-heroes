@@ -54,6 +54,8 @@ export interface PileSpec {
   seed: number;
   /** Shift the heap's mass along local x (toppled towers). */
   bias?: number;
+  /** Talus banked against a wall at local z = -hz, sloping out toward +z. */
+  talus?: boolean;
 }
 
 export interface Pile { patch: HeightPatch; group: THREE.Group; mound: THREE.Mesh; bits: THREE.Mesh; owner: number; born: number; target: number; height: number }
@@ -63,114 +65,147 @@ const BEAM = beamShape();
 export function buildPile(sp: PileSpec, ground: (x: number, z: number) => number, mat: THREE.Material, bitMat: THREE.Material, detail: number, shadows: boolean): Pile {
   const r = rng(sp.seed);
   const HX = sp.hx + sp.spill, HZ = sp.hz + sp.spill;
-  const cell = clamp(Math.max(HX, HZ) / (22 * Math.max(0.6, detail)), 0.6, 3);
-  const nx = Math.max(6, Math.ceil((2 * HX) / cell)), nz = Math.max(6, Math.ceil((2 * HZ) / cell));
+  const cell = clamp(Math.max(HX, HZ) / (26 * Math.max(0.6, detail)), 0.35, 2.5);
+  const nx = Math.max(8, Math.ceil((2 * HX) / cell)), nz = Math.max(8, Math.ceil((2 * HZ) / cell));
   const P = new HeightPatch(sp.cx, sp.cz, sp.c, sp.s, HX, HZ, nx, nz);
-  const inner = Math.max(2, Math.min(sp.hx, sp.hz));
+  const inner = Math.max(1.5, Math.min(sp.hx, sp.hz));
+  const fs = clamp(inner / 6, 0.35, 1.5);
+  // a few overlapping mounds
+  const mounds = Array.from({ length: sp.ring ? 5 : 3 }, () => [(r() - 0.5) * sp.hx * 1.1, sp.talus ? -sp.hz + r() * sp.hz * 0.5 : (r() - 0.5) * sp.hz * 1.1, 0.5 + r() * 0.5, 0.6 + r() * 0.5]);
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
     const x = P.lx(i), z = P.lz(j), k = j * (nx + 1) + i;
     P.base[k] = ground(P.wx(x, z), P.wz(x, z));
-    let sd: number; // positive inside
-    if (sp.ring) { const d = nearest(sp.ring, x, z).d; sd = inRing(sp.ring, x, z) ? d : -d; }
-    else sd = (1 - Math.hypot(x / sp.hx, z / sp.hz)) * inner;
-    const n = fbm2(x / 9 + 10, z / 9 + 10, sp.seed % 97);
-    const n2 = fbm2(x / 2.5, z / 2.5, (sp.seed % 89) + 5);
-    const t = clamp((sd + sp.spill * (0.5 + n * 0.6)) / (sp.spill + inner * 0.8), 0, 1);
-    let h = sp.height * Math.pow(t, 1.3) * (0.55 + 0.9 * n) + (n2 - 0.5) * Math.min(1.2, sp.height * 0.3) * t;
+    const n = fbm2(x / (7 * fs) + 10, z / (7 * fs) + 10, sp.seed % 97);
+    const n2 = fbm2(x / (1.8 * fs) + 30, z / (1.8 * fs) + 30, (sp.seed % 89) + 5);
+    let t: number;
+    if (sp.ring) {
+      const d = nearest(sp.ring, x, z).d, sd = inRing(sp.ring, x, z) ? d : -d;
+      t = clamp((sd + sp.spill * (0.4 + n * 0.8)) / (sp.spill + inner * 0.8), 0, 1);
+      t = Math.pow(t, 1.2) * 0.8;
+    } else if (sp.talus) {
+      const out = (z + sp.hz) / (2 * sp.hz + sp.spill * (0.3 + n));
+      const across = Math.abs(x) / (sp.hx + sp.spill * (0.2 + n * 0.8));
+      t = clamp(1 - Math.hypot(across, Math.max(0, out) * (1 + across * 0.3)), 0, 1);
+      t = Math.pow(t, 0.9) * (z < -sp.hz ? clamp(1 + (z + sp.hz) / 1.0, 0, 1) : 1);
+    } else {
+      t = Math.pow(clamp(1 - Math.hypot(x / (sp.hx + sp.spill * (n + 0.2)), z / (sp.hz + sp.spill * (n + 0.2))), 0, 1), 1.1);
+    }
+    let bump = 0;
+    for (const [mx, mz, ms, mh] of mounds) {
+      const d = Math.hypot((x - mx) / (sp.hx * ms + 1), (z - mz) / (sp.hz * ms + 1));
+      bump = Math.max(bump, mh * clamp(1 - d, 0, 1));
+    }
+    let h = sp.height * (t * (0.6 + 0.5 * n) + bump * 0.45 * smooth(0, 0.3, t)) + (n2 - 0.5) * Math.min(1, sp.height * 0.35) * smooth(0, 0.4, t);
     if (sp.bias) h *= clamp(1 - (x / HX) * sp.bias, 0.3, 1.5);
-    const edge = Math.min(i, j, nx - i, nz - j);
-    if (edge === 0) h = 0;
+    if (Math.min(i, j, nx - i, nz - j) === 0) h = 0;
     P.h[k] = Math.max(0, h);
   }
 
-  // mound
   const b = new Builder();
   const y0 = ground(sp.cx, sp.cz);
-  const moundCol = sp.core.clone().lerp(new THREE.Color(0xa39c92), 0.6);
+  const moundCol = sp.core.clone().lerp(new THREE.Color(0x9c968c), sp.fabric === 'brick' ? 0.55 : 0.4);
   if (sp.frost) moundCol.lerp(new THREE.Color(0xc8d8e4), 0.5);
-  b.mat(sp.fabric === 'wood' ? L.debris : L.rubble, moundCol, sp.fabric === 'brick' ? 0.45 : 0.6);
+  b.mat(sp.fabric === 'wood' ? L.debris : L.rubble, moundCol, 0.7);
   if (sp.glow) b.glowCol(sp.glow);
   const W = nx + 1;
-  const Y = (i: number, j: number) => { const k = j * W + i; return P.base[k] - y0 + P.h[k] - (P.h[k] < 0.05 ? 0.25 : 0); };
+  const Y = (i: number, j: number) => { const k = j * W + i; return P.base[k] - y0 + P.h[k] - (P.h[k] < 0.04 ? 0.15 : 0); };
+  const dx = (2 * HX) / nx, dz = (2 * HZ) / nz;
   const vert = (i: number, j: number) => {
     const k = j * W + i, x = P.lx(i), z = P.lz(j);
     const hl = Y(Math.max(0, i - 1), j), hr = Y(Math.min(nx, i + 1), j), hd = Y(i, Math.max(0, j - 1)), hu = Y(i, Math.min(nz, j + 1));
-    const dx = (2 * HX) / nx, dz = (2 * HZ) / nz;
     let ax = (hl - hr) / (2 * dx), az = (hd - hu) / (2 * dz);
     const l = Math.hypot(ax, 1, az); ax /= l; az /= l;
     const cav = (hl + hr + hd + hu) / 4 - Y(i, j);
-    b.char = sp.char * (0.5 + fbm2(x / 6, z / 6, 3));
-    b.glow = sp.glow ? smooth(0.45, 0.7, fbm2(x / 5, z / 5, 9)) * smooth(0.2, 1, P.h[k] / sp.height) : 0;
-    const wx = x * sp.c - z * sp.s, wz = x * sp.s + z * sp.c;
-    b.v(wx, Y(i, j), wz, ax * sp.c - az * sp.s, 1 / l, ax * sp.s + az * sp.c, 0, 0, clamp(1 - cav * 1.2, 0.6, 1));
+    b.char = sp.char * 0.6 * fbm2(x / 6, z / 6, 3);
+    b.glow = sp.glow ? smooth(0.5, 0.75, fbm2(x / 5, z / 5, 9)) * smooth(0.2, 1, P.h[k] / sp.height) : 0;
+    const tone = 0.85 + 0.3 * fbm2(x / 3, z / 3, 21);
+    b.rgb(moundCol.r * tone, moundCol.g * tone, moundCol.b * tone);
+    b.v(x * sp.c - z * sp.s, Y(i, j), x * sp.s + z * sp.c, ax * sp.c - az * sp.s, 1 / l, ax * sp.s + az * sp.c, 0, 0, clamp(1 - (cav / cell) * 2, 0.65, 1));
   };
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const k = j * W + i;
-    if (P.h[k] + P.h[k + 1] + P.h[k + W] + P.h[k + W + 1] < 0.04) continue;
+    if (P.h[k] + P.h[k + 1] + P.h[k + W] + P.h[k + W + 1] < 0.03) continue;
     vert(i, j); vert(i, j + 1); vert(i + 1, j + 1);
     vert(i, j); vert(i + 1, j + 1); vert(i + 1, j);
   }
   const mound = new THREE.Mesh(b.build(), mat);
 
-  // loose debris
+  // loose debris, laid along the slope of the heap
   const d = new Builder();
   const S = shapes();
   if (sp.glow) d.glowCol(sp.glow);
-  const area = 4 * HX * HZ;
-  const count = Math.floor(clamp(area * 0.6, 60, 700) * detail);
-  const scale = clamp(sp.height / 4, 0.5, 2.2);
+  let covered = 0; for (const h of P.h) if (h > 0.05) covered++;
+  const area = covered * dx * dz;
+  const scale = clamp(0.4 + sp.height * 0.22, 0.5, 2.2);
+  const count = Math.floor(clamp((area * 5) / (scale * scale), 150, 1400) * detail);
   const yaw0 = -Math.atan2(sp.s, sp.c);
-  for (let i = 0; i < count; i++) {
+  const face = sp.fabric === 'glass' || sp.fabric === 'metal' ? sp.core : sp.face.clone().lerp(sp.core, 0.35);
+  const grey = new THREE.Color(0xa29c92);
+  const off = (x: number, z: number) => P.offset(sp.cx + x, sp.cz + z);
+  let placed = 0, beams = 0;
+  for (let i = 0; placed < count && i < count * 4; i++) {
     const x = (r() * 2 - 1) * HX, z = (r() * 2 - 1) * HZ;
-    const wx = P.wx(x, z), wz = P.wz(x, z);
+    const wx = P.wx(x, z), wz = P.wz(x, z), lx = wx - sp.cx, lz = wz - sp.cz;
     const o = P.offset(wx, wz);
-    if (o < 0.08 && r() < 0.8) continue;
-    const gy = ground(wx, wz) - y0 + o, lx = wx - sp.cx, lz = wz - sp.cz;
-    const big = r() ** 2.5, roll = r();
-    d.char = sp.char * r() * 1.3; d.glow = sp.glow && r() < 0.15 ? 1 : 0;
-    const tone = 0.75 + r() * 0.4;
-    const setc = (layer: number, c: THREE.Color, tint: number) => { d.mat(layer, c, tint, 0.75 + r() * 0.25); d.rgb(c.r * tone, c.g * tone, c.b * tone); };
-    const tilt = () => (r() - 0.5) * 1.1;
+    if (sp.talus && z < -sp.hz) continue;
+    const loose = o < 0.06;
+    if (loose && r() < 0.9) continue;
+    placed++;
+    const gy = ground(wx, wz) - y0 + o;
+    const e = 0.6, sx = (off(lx + e, lz) - off(lx - e, lz)) / (2 * e), sz = (off(lx, lz + e) - off(lx, lz - e)) / (2 * e);
+    const big = r() ** 3, roll = r();
+    d.char = sp.char * r() * 0.8; d.glow = sp.glow && r() < 0.12 ? 1 : 0;
+    const tone = 0.8 + r() * 0.35;
+    const setc = (layer: number, c: THREE.Color, tint = 0.75) => { d.mat(layer, c, tint, 0.8 + r() * 0.2); d.rgb(c.r * tone, c.g * tone, c.b * tone); };
+    const lay = (shape: (typeof S.rock)[0], ax: number, ay: number, az: number, jit: number, sink = 0.3) => {
+      _up.set(-sx, 1, -sz).normalize();
+      _q1.setFromUnitVectors(_Y, _up);
+      _q2.setFromEuler(_eu.set((r() - 0.5) * jit, r() * 6.3, (r() - 0.5) * jit, 'YXZ'));
+      _mx.compose(_pv.set(lx, gy + ay * (1 - sink * 2) * 0.8, lz), _q1.multiply(_q2), _sv.set(ax, ay, az));
+      d.stamp(shape, _mx);
+    };
+    const lim = loose ? 0.35 : 1;
     if (sp.fabric === 'wood') {
-      if (roll < 0.6) { setc(L.wood, r() < 0.4 ? sp.face : _wood, r() < 0.5 ? 0.8 : 0.4); place(d, S.plank[i % 3], lx, gy + 0.1, lz, (0.8 + r() * 1.6), 1.5 + r(), 1 + r(), tilt() * 0.5, r() * 6.3, tilt() * 0.6); }
-      else { setc(L.plaster, sp.face, 0.85); const s = 0.4 + big * 1.4; place(d, S.slab[i % 5], lx, gy, lz, s, 0.6, s, tilt(), r() * 6.3, tilt()); }
+      if (roll < 0.6) { setc(L.wood, r() < 0.4 ? face : _wood, 0.7); lay(S.plank[i % 3], (0.6 + r() * 1.4) * (loose ? 0.5 : 1), 1.6, 1.2, 0.7); }
+      else { setc(L.plaster, face, 0.85); const s = (0.3 + big * 1.2) * lim; lay(S.slab[i % 5], s, 0.8, s, 0.8); }
       continue;
     }
-    if (sp.fabric === 'brick' && roll < 0.45) {
-      setc(L.brick, sp.core, 0.3);
-      if (big > 0.3) { const s = 0.5 + big * 1.2 * scale; place(d, S.slab[i % 5], lx, gy + 0.1, lz, s, 1.6, s, tilt(), r() * 6.3, tilt()); }
-      else place(d, S.brick[i % 3], lx, gy + 0.05, lz, 0.14 + r() * 0.15, 0.25, 0.25, tilt(), r() * 6.3, tilt());
+    if (sp.fabric === 'brick' && roll < 0.55) {
+      setc(L.brick, r() < 0.7 ? sp.core : _brick2, 0.8);
+      if (big > 0.6 && !loose) { const s = (0.2 + big * 0.4) * Math.min(scale, 1.5); lay(S.block[i % 5], s * 1.3, s * 0.6, s, 0.9); }
+      else { const s = 0.12 + r() * 0.1; lay(S.brick[i % 3], s, s * 1.1, s, 1.2); }
       continue;
     }
-    if (roll < 0.3) {
-      // broken floor plate
-      const s = (0.5 + big * 2.6) * scale * (o < 0.3 ? 0.5 : 1);
-      const outer = r() < 0.35;
-      setc(outer ? L.concrete : r() < 0.5 ? L.concrete : L.cracked, outer && sp.fabric !== 'glass' ? sp.face : sp.core, 0.8);
-      place(d, S.slab[i % 5], lx, gy + s * 0.05, lz, s, Math.min(1.8, 0.8 + s * 0.5), s * (0.7 + r() * 0.6), tilt(), r() < 0.5 ? yaw0 + (r() - 0.5) : r() * 6.3, tilt());
-      if (s > 1.5 && r() < 0.5) {
-        d.char = 0; d.glow = 0; d.mat(L.rust, 0x6a5048, 0.5);
+    if (roll < (sp.fabric === 'brick' ? 0.6 : 0.16) && !loose) {
+      // broken floor or wall plate
+      const s = (0.35 + big * 1.3) * scale;
+      const outer = r() < 0.4;
+      setc(outer ? L.cracked : L.concrete, outer ? face : grey, 0.8);
+      lay(S.slab[i % 5], s * 0.8, clamp(1 + s * 0.6, 1, 2.4), s * (0.5 + r() * 0.4), 0.6 + r() * 0.8, 0.25);
+      if (s > 1.2 && r() < 0.5) {
+        d.char = 0; d.glow = 0; d.mat(L.rust, 0x7a5a4c, 0.6);
         for (let q = 0; q < 4; q++) {
           const a = r() * 6.3, ex = lx + Math.cos(a) * s, ez = lz + Math.sin(a) * s;
-          d.tube([[lx, gy, lz], [ex, gy + 0.3 + r() * 0.5, ez], [ex + Math.cos(a) * 0.6, gy + r() * 1.2, ez + Math.sin(a) * 0.6]], 0.025);
+          d.tube([[lx, gy, lz], [ex, gy + 0.2 + r() * 0.4, ez], [ex + Math.cos(a) * 0.5, gy + r() * 0.9, ez + Math.sin(a) * 0.5]], 0.025);
         }
       }
-    } else if (roll < 0.36 && sp.height > 2) {
-      setc(L.rust, _steel, 0.8); d.char *= 0.5;
-      const s = (2 + r() * 4) * Math.min(1.5, scale);
-      place(d, BEAM, lx, gy + s * 0.2, lz, s, s * 0.8 + 1, s * 0.8 + 1, r() * 3, r() * 6.3, 0.2 + r() * 0.9);
-    } else if (roll < 0.42 && sp.height > 2) {
-      // column stump
-      setc(L.concrete, sp.core, 0.8);
-      const s = 1 + r() * 2.5;
-      place(d, S.brick[0], lx, gy + s * 0.3, lz, s, 1.1, 0.7, r(), r() * 6.3, 0.6 + r());
+    } else if (roll > 0.975 && sp.height > 1.5 && !loose && beams++ < (sp.ring ? 10 : 2)) {
+      setc(L.rust, _steel, 0.8);
+      const s = (1 + r() * 2) * Math.min(1.5, scale);
+      place(d, BEAM, lx, gy + s * 0.15, lz, s, 1.5 + s * 0.4, 1.5 + s * 0.4, r() * 3, r() < 0.5 ? yaw0 + r() : r() * 6.3, 0.15 + r() * 0.6);
+    } else if (roll > 0.965 && roll <= 0.975 && sp.height > 1.2 && !loose && beams < 14) {
+      beams += 0.5;
+      setc(L.concrete, grey, 0.8);
+      const s = (0.8 + r() * 1.6) * Math.min(scale, 1.6);
+      lay(S.block[i % 5], s * 0.7, 0.4 * Math.min(scale, 1.5), 0.4 * Math.min(scale, 1.5), 1.0);
+    } else if (roll > 0.95 && !loose) {
+      setc(L.wood, _wood, 0.6); lay(S.plank[i % 3], 0.6 + r(), 1.5, 1.2, 0.8);
     } else {
-      const s = (0.12 + big * 0.9) * (0.7 + scale * 0.4);
-      setc(L.broken, r() < 0.3 && sp.fabric !== 'glass' ? sp.face : sp.core, 0.6);
-      place(d, S.rock[i % 6], lx, gy + s * 0.2, lz, s * 1.2, s, s, r() * 3, r() * 3, r() * 3);
+      const s = (0.07 + big * 0.4) * (0.6 + scale * 0.6) * (loose ? 0.6 : 1);
+      setc(L.broken, r() < 0.35 ? face : r() < 0.5 ? sp.core : grey, 0.75);
+      lay(r() < 0.5 ? S.block[i % 5] : S.rock[i % 6], s * 1.3, s, s, 1.4);
     }
   }
-
   // wall stumps
   if (sp.stumps && sp.ring && sp.fabric !== 'glass') {
     const ring = sp.ring;
@@ -195,9 +230,9 @@ export function buildPile(sp: PileSpec, ground: (x: number, z: number) => number
         if (h0 < 0.6 && h1 < 0.6) continue;
         const g = ground(P.wx(a[0] + tx * u0, a[1] + tz * u0), P.wz(a[0] + tx * u0, a[1] + tz * u0)) - y0;
         const yb = g - 0.5, ya = g + h0, yc = g + h1, T = 0.35;
-        d.glow = 0; d.char = sp.char;
+        d.glow = 0; d.char = sp.char * 0.6;
         const lay = sp.fabric === 'brick' ? L.brick : sp.fabric === 'wood' ? L.wood : L.cracked;
-        d.mat(lay, sp.face, sp.fabric === 'brick' ? 0.3 : 0.85);
+        d.mat(lay, sp.fabric === 'brick' ? sp.core : face, 0.8);
         d.quad(W3(u0, yb, 0), W3(u1, yb, 0), W3(u1, yc, 0), W3(u0, ya, 0), [0.6, 0.6, 1, 1]);
         d.mat(L.plaster, 0x8a847a, 0.8);
         d.quad(W3(u1, yb, T), W3(u0, yb, T), W3(u0, ya, T), W3(u1, yc, T), [0.5, 0.5, 0.9, 0.9]);
@@ -216,4 +251,5 @@ export function buildPile(sp: PileSpec, ground: (x: number, z: number) => number
   group.name = 'destruction-rubble';
   return { patch: P, group, mound, bits, owner: -1, born: 0, target: 1, height: sp.height };
 }
-const _wood = new THREE.Color(0x8a7058), _steel = new THREE.Color(0x4c4642);
+const _wood = new THREE.Color(0x9a8068), _steel = new THREE.Color(0x6a625c), _brick2 = new THREE.Color(0x8c6450);
+const _up = new THREE.Vector3(), _Y = new THREE.Vector3(0, 1, 0), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _eu = new THREE.Euler(), _mx = new THREE.Matrix4(), _pv = new THREE.Vector3(), _sv = new THREE.Vector3();

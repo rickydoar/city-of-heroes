@@ -95,7 +95,7 @@ export async function loadAssets(size: number): Promise<Assets> {
   });
   const [rooms, noise, masks, glass, smokePos, smokeNeg, fire, explosion] = await Promise.all([
     tex('tex/rooms_c.jpg', true), tex('tex/noise.png', false, true), tex('decal/masks.jpg', false), tex('decal/glass.jpg', false),
-    tex('fx/smoke_pos.webp', false), tex('fx/smoke_neg.webp', false), tex('fx/fire.webp', true), tex('fx/explosion.webp', true),
+    tex('fx/smoke_pos.webp', false), tex('fx/smoke_neg.webp', false), tex('fx/fire.webp', false), tex('fx/explosion.webp', true),
     ...sets,
   ]);
   const albedo = arrayTex(alb, size, n, true), normal = arrayTex(nrm, size, n, false);

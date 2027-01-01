@@ -63,7 +63,7 @@ export class Shell {
     }
     this.innerMat = surfaceMaterial(sh, { field: this.core, toLocal: I, interior: true });
     this.innerDepth = depthMaterial(this.core, I);
-    this.breachMat = surfaceMaterial(sh, { field: this.breachU, toLocal: I, side: THREE.DoubleSide });
+    this.breachMat = surfaceMaterial(sh, { field: this.breachU, toLocal: I, side: THREE.DoubleSide, fill: 0.55 });
     this.breachDepth = depthMaterial(this.breachU, I);
     this.mats.push(this.innerMat, this.innerDepth, this.breachMat, this.breachDepth);
   }
@@ -75,7 +75,7 @@ export class Shell {
   }
   addBreach(g: THREE.BufferGeometry) {
     const m = new THREE.Mesh(g, this.breachMat);
-    m.castShadow = this.shadows; m.receiveShadow = true; m.customDepthMaterial = this.breachDepth;
+    m.castShadow = false; m.receiveShadow = true; m.customDepthMaterial = this.breachDepth;
     this.group.add(m); return m;
   }
   setClip(lo: number, hi: number, breach = true) {
