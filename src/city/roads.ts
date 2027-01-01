@@ -413,17 +413,10 @@ export class RoadNet {
     }
     return best;
   }
-  /** Lift of the drawn surface above the collision floor at (x,z). */
-  lift(x: number, z: number) {
-    const F = this.facts; if (!F.roadLift) return 0;
-    let l = 0;
-    for (const e of this.near(x, z, 20, this.scratch)) {
-      if (e.kind === 'path' || isTrack(e.kind) || e.info?.bridge) continue;
-      const d = project(e, x, z).d, h = e.width / 2;
-      if (d < h) return F.roadLift;
-      if (e.info?.walk && d < h + e.info.walkW) l = F.walkLift;
-    }
-    return l;
+  /** Floor under a wheel near path height y. Keeps y where the floor is something else, such as a roof overhead. */
+  under(x: number, z: number, y: number) {
+    const f = this.world.floorHeight(x, z, y + 1);
+    return Math.abs(f - y) < 1 ? f : y;
   }
   private scratch: Edge[] = [];
   /** True when (x,z) lies on the carriageway of any road other than `skip`. */

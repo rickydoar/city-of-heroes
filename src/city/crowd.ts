@@ -28,7 +28,7 @@ export class Ped implements Entity {
   tx = 0; tz = 0; threat = new THREE.Vector3(); fear = 0; brave = R.next();
   clip: Clip; t = R.range(0, 10); prev: Clip | null = null; pt = 0; blend = 1; clipName = '';
   tint: THREE.Vector4; registered = false; leader: Ped | null = null; seat: Thing | null = null;
-  tilt = 0; fall = 0; gone = false; think = R.range(0, 0.5); stuck = 0; delay = 0; gy = NaN; dest: { e: Edge; side: number; dir: number } | null = null; next: State | null = null; groundT = 0; lift = 0;
+  tilt = 0; fall = 0; gone = false; think = R.range(0, 0.5); stuck = 0; delay = 0; gy = NaN; dest: { e: Edge; side: number; dir: number } | null = null; next: State | null = null; groundT = 0;
 
   constructor(private c: Crowd, av: number) {
     this.av = av; this.scale = R.range(0.94, 1.05);
@@ -173,13 +173,15 @@ export class Crowd {
     this.spot(p, sm);
     const y = this.net.open(sm.x, sm.y, sm.z, 0.3);
     if (Number.isNaN(y)) return null;
-    p.position.set(sm.x, y + this.net.lift(sm.x, sm.z), sm.z); p.yaw = yawOf(sm.dx * p.dir, sm.dz * p.dir);
+    p.position.set(sm.x, y, sm.z); p.yaw = yawOf(sm.dx * p.dir, sm.dz * p.dir);
     const lvl = this.ctx.player?.level ?? 1; p.level = lvl;
     this.peds.push(p);
     return p;
   }
   private snap(p: Ped) { this.spot(p, sm); p.position.set(sm.x, this.floor(sm.x, sm.y, sm.z), sm.z); p.yaw = yawOf(sm.dx * p.dir, sm.dz * p.dir); }
-  private floor(x: number, y: number, z: number) { const f = this.net.floor(x, z, y); return (Math.abs(f - y) < 2.5 ? f : y) + this.net.lift(x, z); }
+  private floor(x: number, y: number, z: number) { const f = this.net.floor(x, z, y); return Math.abs(f - y) < 2.5 ? f : y; }
+  /** Follow slopes exactly; ease only over curbs. */
+  private settle(y: number, f: number, dt: number) { return Math.abs(f - y) < 0.06 ? f : damp(y, f, 18, dt); }
   private idle(p: Ped, t: number) { p.state = 'idle'; p.timer = t; p.speed = 0; p.play(R.pick(['idle', 'look', 'phone', 'phone', 'idle'])); }
   private face(p: Ped, x: number, z: number, k: number) { const dx = x - p.position.x, dz = z - p.position.z; if (dx * dx + dz * dz > 1e-4) p.yaw += wrapAngle(yawOf(dx, dz) - p.yaw) * k; }
 
@@ -330,10 +332,7 @@ export class Crowd {
     const f = this.ctx.world.floorHeight(p.position.x, p.position.z, p.position.y + 0.6);
     if (Number.isFinite(f)) {
       if (f < p.position.y - 3 || (this.ctx.world.isWater(p.position.x, p.position.z) && f <= this.ctx.world.seaLevel + 0.2)) { p.position.x = ox; p.position.z = oz; hit = true; }
-      else {
-        if (this.net.facts.roadLift && (p.groundT -= dt) <= 0) { p.groundT = 0.3; p.lift = this.net.lift(p.position.x, p.position.z); }
-        p.position.y = damp(p.position.y, f + p.lift, 18, dt);
-      }
+      else p.position.y = this.settle(p.position.y, f, dt);
     }
     p.velocity.set((p.position.x - ox) / dt, 0, (p.position.z - oz) / dt);
     if (sp > 0.1) p.yaw += wrapAngle(yawOf(dx, dz) - p.yaw) * Math.min(1, dt * 8);
@@ -371,8 +370,8 @@ export class Crowd {
         }
         const k = Math.min(1, dt * 5), ox = p.position.x, oz = p.position.z;
         p.position.x += (gx - ox) * k; p.position.z += (gz - oz) * k;
-        if ((p.groundT -= dt) <= 0 || Number.isNaN(p.gy)) { p.groundT = dist < 40 ? 0.1 : 0.5; p.gy = this.floor(p.position.x, sm.y, p.position.z); }
-        p.position.y = damp(p.position.y, p.gy, 10, dt);
+        if ((p.groundT -= dt) <= 0 || Number.isNaN(p.gy)) { p.groundT = dist < 40 ? 0 : 0.5; p.gy = this.floor(p.position.x, sm.y, p.position.z); }
+        p.position.y = dist < 40 ? this.settle(p.position.y, p.gy, dt) : damp(p.position.y, p.gy, 10, dt);
         p.speed = sp; p.velocity.set((p.position.x - ox) / dt, 0, (p.position.z - oz) / dt);
         p.yaw += wrapAngle(yawOf(sm.dx * p.dir, sm.dz * p.dir) - p.yaw) * Math.min(1, dt * 6);
         if (!p.leader && R.chance(dt * 0.01)) this.idle(p, R.range(4, 12));

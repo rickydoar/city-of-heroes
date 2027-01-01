@@ -116,7 +116,7 @@ export class Street {
       // follow the slope
       const fx = -Math.sin(it.yaw) * 1.5, fz = -Math.cos(it.yaw) * 1.5;
       const a = this.net.floor(it.x + fx, it.z + fz, it.y), b = this.net.floor(it.x - fx, it.z - fz, it.y);
-      if (Math.abs(a - b) < 1.5) t.place(it.x, (a + b) / 2 + this.net.facts.roadLift, it.z, it.yaw, Math.atan2(a - b, 3));
+      if (Math.abs(a - b) < 1.5) t.place(it.x, (a + b) / 2, it.z, it.yaw, Math.atan2(a - b, 3));
     }
     this.props.settle(t);
     it.thing = t; it.lost = -1;
@@ -162,7 +162,7 @@ export class Street {
       if (Number.isNaN(y) || Math.abs(y - sm.y) > (this.net.facts.known ? 3 : 2)) return false;
       if (!o.stack && this.crowded(x, y, z, o.parked ? 1.2 : Math.min(r, 1) * 0.6, !!o.parked)) return false;
       if (!o.parked && e.kind !== 'path') { const sf = W.surfaceAt(x, z); if (sf === 'water' || (this.net.facts.known && sf === 'grass')) return false; }
-      y += (o.stack ?? 0) + (o.parked ? this.net.facts.roadLift : e.kind === 'path' ? this.net.facts.roadLift * 0.7 : this.net.facts.walkLift);
+      y += o.stack ?? 0;
       placed.push([x, z, r]);
       const cols = this.props.models[model].vehicle?.colors ?? this.colors[model];
       const it: Item = { model, x, y, z, yaw: yawOf(sm.dx, sm.dz) + yaw, tint: o.tint ?? (cols ? rng.pick(cols) : 0xffffff), scale: o.scale ?? 1, thing: null, lost: -1, edge: o.edge, node: o.node, parked: o.parked };

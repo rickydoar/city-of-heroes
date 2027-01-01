@@ -39,7 +39,7 @@ class Destruction implements Host {
   sh: Shared; env: Env; fx: Fx; decals: Decals;
   settings = { rebuildDelay: 75, rebuildDistance: 320, enabled: true, collapse: false };
   private time = 0;
-  private world: GameContext['world'] & { setGroundCuts?: (l: Cut[]) => void };
+  private world: GameContext['world'] & { setGroundCuts?: (l: Cut[]) => void; pavedHeight?: (x: number, z: number) => number };
   private access: BuildingAccess | null;
   /** World queries captured before the engine layers ours over them. */
   private wFloor: (x: number, z: number, y?: number) => number;
@@ -134,7 +134,7 @@ class Destruction implements Host {
     if (b === null) return a;
     if (b >= a) return b;
     const g = this.ground(x, z);
-    return b < g && a <= g + 0.05 ? b : a;
+    return b < g && a <= (this.world.pavedHeight?.(x, z) ?? g) + 0.05 ? b : a;
   }
   emitDestroyed(kind: DestroyKind, p: Vec3, size: number, byPlayer: boolean) {
     this.ctx.events.emit('world:destroyed', { kind, point: p.clone(), size, byPlayer });

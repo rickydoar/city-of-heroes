@@ -5,8 +5,11 @@ import { inPoly, isTower } from './buildings';
 import { STYLES } from './styles';
 import { coverAt } from './terrain';
 import { massingOf, Tier } from './tiers';
+import { Pavement } from './pavement';
 
 const CELL = 32;
+/** Probes from further up than this only map the skyline, so they don't build pavement. */
+const SKY = 400;
 
 export class Collider {
   gn: number; minX: number; minZ: number;
@@ -18,6 +21,7 @@ export class Collider {
   private quayGrid = new Map<number, Deck[]>();
   roadGrid = new Map<number, number[]>();
   stamp: Uint32Array; sid = 1;
+  pave: Pavement;
 
   constructor(public d: WorldData) {
     const b = d.b; [this.minX, this.minZ] = d.m.bounds;
@@ -53,6 +57,7 @@ export class Collider {
       }
     }
     for (const k of d.decks) for (let x = Math.floor(k.minX / 128); x <= Math.floor(k.maxX / 128); x++) for (let z = Math.floor(k.minZ / 128); z <= Math.floor(k.maxZ / 128); z++) push(k.k === 3 ? this.quayGrid : this.deckGrid, x * 4096 + z, k);
+    this.pave = new Pavement(d, this);
   }
   private ci(v: number) { const c = Math.floor(v / CELL); return c < 0 ? 0 : c >= this.gn ? this.gn - 1 : c; }
 
@@ -98,6 +103,8 @@ export class Collider {
   }
   /** Ground or pier surface. */
   surface(x: number, z: number) { const g = this.ground(x, z), k = this.deck(x, z); return k && k.y > g ? k.y : g; }
+  /** Terrain raised to the pavement drawn over it. */
+  paved(x: number, z: number) { const g = this.ground(x, z), k = this.deck(x, z); return k && k.y > g ? g : Math.max(g, this.pave.at(x, z)); }
 
   bridge(x: number, z: number, y: number) {
     const l = this.segGrid.get(Math.floor(x / 64) * 4096 + Math.floor(z / 64));
@@ -117,9 +124,11 @@ export class Collider {
     return best;
   }
 
-  floor(x: number, z: number, y = Infinity) {
+  floor(x: number, z: number, y = Infinity, paved = true) {
     let h = this.ground(x, z);
-    const k = this.deck(x, z); if (k && k.y > h && k.y <= y) h = k.y;
+    const k = this.deck(x, z), under = !!k && k.y > h && k.y > y;
+    if (k && k.y > h && !under) h = k.y;
+    if (paved && !under) { const p = this.pave.at(x, z, y - h < SKY); if (p > h) h = p; }
     const br = this.bridge(x, z, y); if (br > h) h = br;
     const b = this.d.b;
     for (const i of this.near(x, z, 0, this.tmp)) {
@@ -186,7 +195,8 @@ export class Collider {
     // bridge decks from below / side
     const br = this.bridge(p.x, p.z, p.y + height);
     if (br > p.y + step && br - 1.5 < p.y + height) { p.y = br - 1.5 - height; ny -= 1; hit = true; }
-    const fl = this.floor(p.x, p.z, p.y + step);
+    // Bare terrain only: callers probe here for walls, some while standing at groundHeight.
+    const fl = this.floor(p.x, p.z, p.y + step, false);
     if (p.y < fl) { p.y = fl; ny += 1; hit = true; }
     if (hit && outN) outN.set(nx, ny, nz).normalize();
     return hit;
@@ -256,6 +266,7 @@ export class Collider {
     const hs = (x: number, z: number, y: number) => {
       let h = this.ground(x, z);
       const k = this.deck(x, z); if (k && k.y > h) h = k.y;
+      if (y - h < 3) { const p = this.pave.at(x, z, false); if (p > h) h = p; }
       if (this.segGrid.size) { const br = this.bridge(x, z, y + 1.5); if (br > h) h = br; }
       return h;
     };
@@ -292,7 +303,7 @@ export class Collider {
     if (kind === 1) { normal.set(bnx, bny, bnz); surface = bny > 0.5 ? 'concrete' : STYLES[b.style[obj]].surface; return { point, normal, dist: best, surface, object: { type: 'building', id: obj, buildingId: obj } }; }
     if (kind === 2) {
       const g = this.ground(point.x, point.z);
-      if (Math.abs(point.y - g) < 0.3) {
+      if (Math.abs(point.y - g) < 0.3 || Math.abs(point.y - this.pave.at(point.x, point.z, false)) < 0.1) {
         const e = 1;
         normal.set(this.ground(point.x - e, point.z) - this.ground(point.x + e, point.z), 2 * e, this.ground(point.x, point.z - e) - this.ground(point.x, point.z + e)).normalize();
         surface = this.surfaceKind(point.x, point.z);

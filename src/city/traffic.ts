@@ -316,14 +316,17 @@ export class Traffic {
       const tx = 3 * u * u * (T.bx - T.ax) + 6 * u * t * (T.cx - T.bx) + 3 * t * t * (T.dx - T.cx);
       const tz = 3 * u * u * (T.bz - T.az) + 6 * u * t * (T.cz - T.bz) + 3 * t * t * (T.dz - T.cz);
       yaw = yawOf(tx, tz); y = T.y0 + (T.y1 - T.y0) * t;
+      if (!c.e.info?.bridge && !c.next?.e.info?.bridge) y = this.net.under(c.x, c.z, y);
     } else {
       const wb = c.m.len * 0.32;
       laneSample(c.e, c.dir, c.s + wb, c.off, A); laneSample(c.e, c.dir, c.s - wb, c.off, B);
+      // Path heights follow the centreline; rest the wheels on the surface in this lane.
+      if (!c.e.info?.bridge) { A.y = this.net.under(A.x, A.z, A.y); B.y = this.net.under(B.x, B.z, B.y); }
       const l = Math.hypot(A.x - B.x, A.z - B.z);
       if (l > 0.3) { c.x = (A.x + B.x) / 2; c.z = (A.z + B.z) / 2; y = (A.y + B.y) / 2; yaw = yawOf(A.x - B.x, A.z - B.z); slope = Math.atan2(A.y - B.y, l); }
       else { c.x = A.x; c.z = A.z; y = A.y; yaw = yawOf(A.dx, A.dz); }
     }
-    c.y = y + this.net.facts.roadLift;
+    c.y = y;
     c.yaw = dt ? c.yaw + wrapAngle(yaw - c.yaw) * (1 - Math.exp(-10 * dt)) : yaw;
     c.pitch = dt ? damp(c.pitch, slope, 8, dt) : slope;
     const t = c.t;

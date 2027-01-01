@@ -42,7 +42,6 @@ export class Fx {
   recent: { x: number; z: number; t: number; amt: number }[] = [];
   private frameBudget = 0;
   k: number;
-  lift = 0;
 
   constructor(private ctx: GameContext, private root: THREE.Object3D, private B: Budget) {
     this.k = B.fx;
@@ -86,7 +85,7 @@ export class Fx {
     const W = this.ctx.world, d = r * 0.6;
     const gx = clamp((W.floorHeight(x + d, z, y + 2) - W.floorHeight(x - d, z, y + 2)) / (2 * d) || 0, -0.4, 0.4), gz = clamp((W.floorHeight(x, z + d, y + 2) - W.floorHeight(x, z - d, y + 2)) / (2 * d) || 0, -0.4, 0.4);
     _q.setFromUnitVectors(UP, _v.set(-gx, 1, -gz).normalize()).multiply(_q2.setFromAxisAngle(UP, R.range(0, 6.28)));
-    _m.compose(_v.set(x, y + 0.04 + this.lift, z), _q, _s.set(r, 1, r));
+    _m.compose(_v.set(x, y + 0.06, z), _q, _s.set(r, 1, r));
     this.decals.setMatrixAt(i, _m); this.decalA.setXYZ(i, R.next() * 10, U.uTime.value, wet ? 1 : 0);
     this.decals.count = Math.max(this.decals.count, i + 1);
     this.decals.instanceMatrix.needsUpdate = true; this.decalA.needsUpdate = true;
