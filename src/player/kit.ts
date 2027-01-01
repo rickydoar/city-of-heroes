@@ -436,6 +436,12 @@ export class Kit implements BaseKit, MoveHooks {
     const p = this.p, s = this.stats;
     const o = this.holding!;
     const aim = p.aimPoint(120);
+    if (!aim.entity) {
+      // Throws get wider assist, since the default camera pitch often passes over nearby enemies.
+      const flat = p.aimRay().dir.setY(0).normalize();
+      const t = p.findTarget(p.position, flat, 45, 0.3, true);
+      if (t && Math.abs(t.position.y - p.position.y) < 15) { aim.entity = t; aim.point = t.position.clone().setY(t.position.y + t.height * 0.55); }
+    }
     const from = o.position.clone();
     if (isEntity(o)) from.y += o.height / 2;
     const speed = 30 * s.throwSpeed * clamp(1.15 - Math.log10(Math.max(10, o.mass)) * 0.06, 0.8, 1.1);
