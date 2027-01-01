@@ -14,6 +14,7 @@ import { buildVehicles } from './models/vehicles';
 import { PropSys, Thing, propModel, vehicleModel } from './props';
 import { RoadNet, mkSample, sample } from './roads';
 import { Street } from './street';
+import { Survey } from './survey';
 import { Traffic } from './traffic';
 import { BUDGETS, R, U, clamp, smooth, tickSound } from './util';
 
@@ -28,10 +29,10 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
   ctx.scene.add(root);
   setMaterialQuality(q === 'high' || q === 'ultra');
 
-  const [packs, crowdR] = await Promise.all([
+  const [packs, crowdR, survey] = await Promise.all([
     loadPacks(['vehicles', 'props'], q === 'low').catch((e) => { console.warn('[city] assets failed', e); return {} as Awaited<ReturnType<typeof loadPacks>>; }),
     CrowdRenderer.load(root, Math.ceil(B.peds / 4) + 24, B.shadows).catch((e) => { console.warn('[city] crowd unavailable', e); return null; }),
-    loadFxAtlas(), loadReflections(),
+    Survey.load(), loadFxAtlas(), loadReflections(),
   ]);
 
   const fx = new Fx(ctx, root, B);
@@ -41,6 +42,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
   for (const v of [...list, ...Object.values(boats)]) props.addModel(vehicleModel(v));
 
   const net = new RoadNet(ctx.world, B.trafficR + 40);
+  net.survey = survey; fx.lift = net.facts.roadLift * 1.5;
   const street = new Street(ctx, net, props, list, B);
   for (const p of Object.values(buildProps(packs))) { props.addModel(propModel(p)); if (p.colors) street.colors[p.id] = p.colors; }
   const traffic = new Traffic(ctx, net, props, vehicles, list, B);
@@ -93,8 +95,10 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
     return best;
   };
 
+  let quiet: { p: THREE.Vector3; r: number } | null = null, slow = 1, slowT = 0;
   const alarm = (p: Vec3, r: number, level = 1) => {
     if (!p || !(r > 0)) return;
+    r = Math.min(r, 300);
     crowd?.alarm(p, r, level);
     if (r >= 15) traffic.alarm(p, r);
     ambient.startle(p, r);
@@ -214,6 +218,9 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
     for (const [x, z] of b.footprint) { c.x += x / b.footprint.length; c.z += z / b.footprint.length; }
     alarm(c, clamp(60 + (b.topY - b.baseY), 60, 200));
   });
+  any('powers:timeDilation', (e) => { slow = clamp(e.scale ?? 0.2, 0.02, 1); slowT = clamp(e.duration ?? 4, 0, 20); });
+  any('preview:start', (e) => { const p = vec(e.at); if (p) quiet = { p, r: 30 }; });
+  any('preview:end', () => { quiet = null; });
   any('city:cheer', (e) => { cheerT = -10; cheer(vec(e.point) ?? undefined, e.radius ?? 50); });
   any('city:alarm', (e) => { const p = vec(e.point); if (p) alarm(p, e.radius ?? 40); });
   any('city:fx', (e) => {
@@ -236,8 +243,8 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
     const sc = u?.sunColor?.value, fill = (u as any)?.skyFill?.value as THREE.Color | undefined;
     if (sc && fill) {
       // engine units: sun irradiance ~5, hemisphere fill ~1.5
-      U.uSunCol.value.copy(sc).multiplyScalar(0.26);
-      U.uAmb.value.copy(fill).multiplyScalar(0.75);
+      U.uSunCol.value.copy(sc).multiplyScalar(0.22);
+      U.uAmb.value.copy(fill).multiplyScalar(0.6);
       return;
     }
     if (sc) { const mx = Math.max(sc.r, sc.g, sc.b); U.uSunCol.value.copy(sc); if (mx > 1.5) U.uSunCol.value.multiplyScalar(1.5 / mx); }
@@ -313,14 +320,14 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
           ground.pool(_v.x, _v.y, _v.z, 2.6, 1, 0.05, 0.02, (t.look.state > 1.5 ? 0.3 : 0.12) * night);
         }
       } else if (t.mode === 'held' || !t.grounded) {
-        const f = ctx.world.floorHeight(t.position.x, t.position.z, t.position.y), h = t.position.y - f;
+        const f = ctx.world.floorHeight(t.position.x, t.position.z, t.position.y) + net.facts.roadLift, h = t.position.y - f;
         if (h < 15) ground.blob(t.position.x, f, t.position.z, t.radius * 1.1 + h * 0.1, 0.5 * (1 - h / 15));
       }
       return;
     }
     if (m.light && night > 0.15 && t.mode === 'static' && t.look.state > -0.5 && d < 200) {
       _v.set(m.light[0], 0, m.light[2]).applyMatrix4(t.look.m);
-      ground.pool(_v.x, _v.y, _v.z, m.light[1] * 1.5 + 2, 1, 0.72, 0.45, 0.28 * night);
+      ground.pool(_v.x, _v.y, _v.z, m.light[1] * 1.5 + 2, 1, 0.72, 0.45, (net.facts.litGround ? 0.12 : 0.28) * night);
     }
     if (d < 60 && !m.light && m.id !== 'signal') {
       const hw = Math.min(t.half.x, t.half.z);
@@ -331,7 +338,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
         ground.box(_m, m.half.x * 0.9, m.half.z * 0.9, 0.5, clamp(hw * 0.6, 0.12, 0.4));
       } else if (t.radius > 0.3) {
         const h = t.position.y - t.groundY;
-        if (h < 8 && h > -1) ground.blob(t.position.x, t.groundY, t.position.z, t.radius * 1.2, 0.45 * (1 - Math.max(0, h) / 8));
+        if (h < 8 && h > -1) ground.blob(t.position.x, t.groundY + net.facts.roadLift, t.position.z, t.radius * 1.2, 0.45 * (1 - Math.max(0, h) / 8));
       }
     }
   };
@@ -381,7 +388,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
         net.update(focus, true); populate();
       }
       last.copy(focus);
-      if ((netT -= dt) <= 0) { netT = net.edges.length ? 8 : 2; net.update(focus, true); } else net.update(focus);
+      if ((netT -= dt) <= 0 && !net.facts.known) { netT = net.edges.length ? 8 : 2; net.update(focus, true); } else net.update(focus);
       if ((scanT -= dt) <= 0) {
         scanT = 0.5;
         try { monsters = ctx.entities?.hostiles('player', focus, 200) ?? []; } catch { monsters = []; }
@@ -392,11 +399,13 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
       }
       props.checkWatched();
       street.update(dt, focus);
-      traffic.update(dt, focus);
-      crowd?.update(dt, focus);
+      if (quiet && ctx.game?.state?.phase !== 'playing') { traffic.clear(quiet.p, quiet.r); crowd?.clear(quiet.p, quiet.r); }
+      const wdt = slowT > 0 ? dt * slow : dt; slowT -= dt;
+      traffic.update(wdt, focus);
+      crowd?.update(wdt, focus);
       contacts();
       props.update(dt);
-      ambient.update(dt, focus);
+      ambient.update(wdt, focus);
       fx.update(dt);
       props.draw(dress);
       crowd?.draw(pedShadow);

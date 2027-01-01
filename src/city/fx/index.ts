@@ -29,7 +29,7 @@ export interface Emitter {
   sound?: SoundHandle | null; floor: number; height: number; power: number;
 }
 
-const _v = new THREE.Vector3(), _c = new THREE.Color(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+const _v = new THREE.Vector3(), _c = new THREE.Color(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 
 export class Fx {
   smoke: Particles; big: Particles; glow: Particles; debris: Debris;
@@ -41,6 +41,7 @@ export class Fx {
   recent: { x: number; z: number; t: number; amt: number }[] = [];
   private frameBudget = 0;
   k: number;
+  lift = 0;
 
   constructor(private ctx: GameContext, private root: THREE.Object3D, private B: Budget) {
     this.k = B.fx;
@@ -81,7 +82,10 @@ export class Fx {
 
   decal(x: number, y: number, z: number, r: number, wet = false) {
     const i = this.decalI; this.decalI = (i + 1) % this.B.decals;
-    _m.compose(_v.set(x, y + 0.04, z), _q.setFromAxisAngle(UP, R.range(0, 6.28)), _s.set(r, 1, r));
+    const W = this.ctx.world, d = r * 0.6;
+    const gx = clamp((W.floorHeight(x + d, z, y + 2) - W.floorHeight(x - d, z, y + 2)) / (2 * d) || 0, -0.4, 0.4), gz = clamp((W.floorHeight(x, z + d, y + 2) - W.floorHeight(x, z - d, y + 2)) / (2 * d) || 0, -0.4, 0.4);
+    _q.setFromUnitVectors(UP, _v.set(-gx, 1, -gz).normalize()).multiply(_q2.setFromAxisAngle(UP, R.range(0, 6.28)));
+    _m.compose(_v.set(x, y + 0.04 + this.lift, z), _q, _s.set(r, 1, r));
     this.decals.setMatrixAt(i, _m); this.decalA.setXYZ(i, R.next() * 10, U.uTime.value, wet ? 1 : 0);
     this.decals.count = Math.max(this.decals.count, i + 1);
     this.decals.instanceMatrix.needsUpdate = true; this.decalA.needsUpdate = true;
@@ -100,7 +104,7 @@ export class Fx {
   dust(x: number, y: number, z: number, size: number, col: THREE.Color, a = 0.5, vx = 0, vy = 0.5, vz = 0, life = 2.5, sys = this.smoke) {
     const o = sys.at(P.Dust, x, y, z, life * R.range(0.7, 1.3), size * 0.4, size * R.range(1, 1.5));
     const v = R.range(0.85, 1.1);
-    o.r = col.r * v * 0.8; o.g = col.g * v * 0.8; o.b = col.b * v * 0.8; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 1.8; o.grav = -0.3;
+    o.r = col.r * v * 0.7; o.g = col.g * v * 0.7; o.b = col.b * v * 0.7; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 1.8; o.grav = -0.3;
     return o;
   }
   puff(...a: Parameters<Fx['dust']>) { const o = this.dust(...a); (a[10] ?? this.smoke).emit(); return o; }
@@ -226,12 +230,12 @@ export class Fx {
       const k = i / 20;
       const o = this.smoke.at(P.Smoke, x + R.sym(1.2) * size, base + R.range(1, 3) * size, z + R.sym(1.2) * size, R.range(9, 15), 1.6 * size, R.range(5, 8.5) * size);
       o.vx = R.sym(2.5) * size; o.vy = R.range(3, 7) * size * (0.6 + k * 0.6); o.vz = R.sym(2.5) * size; o.drag = 0.9; o.grav = -1.6;
-      const g = R.range(0.025, 0.05); o.r = g; o.g = g * 0.95; o.b = g * 0.9; o.a = 0.95; o.heat = k > 0.6 ? 0.5 : 0; o.delay = 0.7 + (1 - k) * 2.2; o.floor = floor;
+      const g = R.range(0.012, 0.025); o.r = g; o.g = g * 0.95; o.b = g * 0.9; o.a = 0.95; o.heat = 0; o.delay = 0.7 + (1 - k) * 2.2; o.floor = floor;
       this.smoke.emit();
     }
     for (let i = this.n(4); i > 0; i--) {
       const o = this.smoke.at(P.Burst, x + R.sym(1) * size, base + 1.5 * size, z + R.sym(1) * size, R.range(5, 7), 3.5 * size, 6 * size);
-      o.vy = R.range(2, 4) * size; o.vx = R.sym(1.5); o.vz = R.sym(1.5); o.drag = 0.8; o.grav = -1.2; o.r = o.g = o.b = 0.04; o.a = 0.9; o.heat = 0.4; o.delay = R.range(0.9, 1.8); o.floor = floor;
+      o.vy = R.range(2, 4) * size; o.vx = R.sym(1.5); o.vz = R.sym(1.5); o.drag = 0.8; o.grav = -1.2; o.r = o.g = o.b = 0.02; o.a = 0.9; o.heat = 0.2; o.delay = R.range(0.9, 1.8); o.floor = floor;
       this.smoke.emit();
     }
     this.sparks(x, y + 0.5, z, 50, 16 * size);
@@ -241,7 +245,7 @@ export class Fx {
     }
     for (let i = this.n(18); i > 0; i--) this.debris.add(R.chance(0.7) ? D.Scrap : D.Rock, x, y + 0.8, z, R.sym(14) * size, R.range(6, 20) * size, R.sym(14) * size, R.range(0.15, 0.5) * size, _c.setHex(0x1e1c1a), floor, 8);
     if (y - floor < 6) {
-      this.skirt(x, floor, z, 2.5 * size, 12 * size, SURF.asphalt.dust!, 10, 2.2 * size, 0.22);
+      this.skirt(x, floor, z, 2 * size, 10 * size, SURF.metal.dust!, 8, 2 * size, 0.2);
       this.decal(x, floor, z, 4.5 * size);
     }
     this.light(_v.set(x, y + 3, z), 0xff8a3a, Math.min(4, 3 * size), 35 * size, 0.8);
@@ -292,7 +296,7 @@ export class Fx {
 
   trail(x: number, y: number, z: number, size: number, fire: boolean) {
     const o = this.smoke.at(fire ? P.Smoke : P.Dust, x, y, z, fire ? 2.2 : 1.4, size * 0.4, size * 1.6);
-    if (fire) { o.r = o.g = o.b = 0.08; o.a = 0.6; o.heat = 0.6; } else { o.r = 0.5; o.g = 0.46; o.b = 0.4; o.a = 0.3; }
+    if (fire) { o.r = o.g = o.b = 0.03; o.a = 0.6; o.heat = 0.4; } else { o.r = 0.2; o.g = 0.18; o.b = 0.16; o.a = 0.25; }
     o.vy = 1; o.drag = 1; this.smoke.emit();
     if (fire) { const f = this.glow.at(P.Fire, x, y, z, 0.4, size * 0.8, size * 0.5); f.vy = 2; f.heat = 1; f.a = 0.7; this.glow.emit(); }
   }
@@ -332,7 +336,7 @@ export class Fx {
         for (let i = rate(6, true); i > 0; i--) {
           const o = this.smoke.at(P.Smoke, x + R.sym(0.5 * s), y + 1.6 * s, z + R.sym(0.5 * s), R.range(5, 8), 0.9 * s, R.range(4, 6.5) * s);
           o.vy = R.range(3.5, 5.5); o.vx = R.sym(0.6); o.vz = R.sym(0.6); o.drag = 0.35; o.grav = -1.2;
-          const g = R.range(0.04, 0.09); o.r = g; o.g = g; o.b = g; o.a = 0.85 * (0.4 + 0.6 * fade); o.heat = 0.3 * fade; this.smoke.emit();
+          const g = R.range(0.015, 0.035); o.r = g; o.g = g; o.b = g; o.a = 0.85 * (0.4 + 0.6 * fade); o.heat = 0.15 * fade; this.smoke.emit();
           if (R.chance(0.5)) { const m = this.glow.at(P.Spark, x, y + 1, z, R.range(1, 2.5), 0.03, 0.015); m.vx = R.sym(1.5); m.vz = R.sym(1.5); m.vy = R.range(3, 7); m.drag = 0.6; m.grav = -0.5; m.g = 0.45; m.b = 0.1; this.glow.emit(); }
         }
         if (e.light) { e.light.position.set(x, y + 1.8, z); e.light.intensity = Math.min(3, 1.5 * s) * fade * (0.75 + 0.25 * Math.sin(now * 23 + x) * Math.sin(now * 7.3)); }
@@ -344,7 +348,7 @@ export class Fx {
         for (let i = rate(steam ? 8 : 5); i > 0; i--) {
           const o = this.smoke.at(P.Smoke, x, y, z, steam ? 2 : 4.5, 0.3 * s, (steam ? 1.6 : 3) * s);
           o.vy = steam ? 2.5 : 2.8; o.vx = R.sym(0.4); o.vz = R.sym(0.4); o.drag = 0.5; o.grav = -0.6;
-          o.r = o.g = o.b = steam ? 0.85 : 0.12 + (1 - e.power) * 0.4; o.a = (steam ? 0.3 : 0.55) * fade; this.smoke.emit();
+          o.r = o.g = o.b = steam ? 0.7 : 0.03 + (1 - e.power) * 0.1; o.a = (steam ? 0.3 : 0.6) * fade; this.smoke.emit();
         }
         break;
       }

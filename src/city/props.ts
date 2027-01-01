@@ -174,7 +174,7 @@ export class PropSys implements PropSystem {
     this.unindex(t);
     const i = this.active.indexOf(t); if (i >= 0) this.active.splice(i, 1);
     if ((t.mode === 'static' || t.mode === 'driven') && t.onDetach) { t.onDetach(t); t.onDetach = null; this.dropAbove(t); }
-    t.mode = 'gone'; t.held = false; t.health = 0; t.fire = t.smoke = null;
+    t.mode = 'gone'; t.held = false; t.health = 0; t.velocity.set(0, 0, 0); t.fire = t.smoke = null;
     this.burning.delete(t);
     t.dropObject();
     this.onGone(t);
@@ -234,7 +234,7 @@ export class PropSys implements PropSystem {
       const s = t.age + (t.temp ? 5 : 0) - (t.armed > 0 ? 20 : 0) + t.position.distanceTo(this.ctx.camera.position) * 0.05;
       if (s > ws) { ws = s; worst = t; }
     }
-    if (worst) { if (worst.temp && !worst.grounded) this.destroy(worst); else { worst.asleep = true; worst.velocity.set(0, 0, 0); worst.spin.set(0, 0, 0); } }
+    if (worst && worst.age > 0.5) { if (worst.temp && !worst.grounded) this.destroy(worst); else { worst.asleep = true; worst.velocity.set(0, 0, 0); worst.spin.set(0, 0, 0); } }
   }
 
   private breakLoose(t: Thing) {
@@ -279,7 +279,7 @@ export class PropSys implements PropSystem {
       const ctr = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3()).sub(object.position);
       const base = this.models[id];
       const vol = half.x * half.y * half.z * 8;
-      const m: Model = { ...base, id: 'custom', kind, half, center: new THREE.Vector3(), vehicle: undefined, batches: undefined, anchor: 0, mass: clamp(vol * (kind === 'ice' ? 700 : 1200), 5, 200000), hp: 40 + vol * 60, fx: undefined };
+      const m: Model = { ...base, id: 'custom', kind, half, center: new THREE.Vector3(), vehicle: undefined, batches: undefined, anchor: 0, mass: clamp(vol * (kind === 'ice' ? 500 : 800), 5, 200000), hp: 40 + vol * 60, fx: undefined };
       object.removeFromParent(); object.position.copy(ctr).negate();
       t = this.create(m); t.custom = object; void t.object;
     } else {
@@ -391,7 +391,7 @@ export class PropSys implements PropSystem {
       if ((phys && power > 3) || power > 8) this.dent(t, pt, clamp(power / 30, 0.08, 0.6) * (focused ? 1 : 0.7));
       if (power > 3 || dmg > 10) { if (L.glass < 0.5 && power > 6) { this.fx.burst(pt, 'glass', 14, 6, dir); sfx(this.ctx, 'destruction.glass', pt, 0.6); } L.glass = Math.min(1, L.glass + power / 25 + dmg / 150); }
       if (phys) { this.fx.sparks(pt.x, pt.y, pt.z, 6 + power, 7, dir); sfx(this.ctx, 'impact.metal', pt, clamp(0.4 + power / 20, 0.4, 1), R.range(0.85, 1.15)); }
-      if (type === 'fire' && !t.wrecked) this.ignite(t, 12);
+      if (type === 'fire' && !t.wrecked && (power >= 6 || t.health < t.maxHealth * 0.7)) this.ignite(t, 12);
       if (type === 'electric' && R.chance(0.3)) this.ignite(t, 10);
       const push = (knock ?? power * 0.9) * clamp(Math.sqrt(1500 / t.mass), 0.25, 1.3) * (phys ? 1 : 0.5);
       if (t.mode !== 'held' && (push > 3.5 || (t.mode === 'physics' && push > 1))) {
@@ -404,7 +404,7 @@ export class PropSys implements PropSystem {
     }
     // props
     if (type === 'fire' && (m.surface === 'wood' || m.fx === 'leaves' || m.fx === 'paper' || m.fx === 'trash')) this.ignite(t, 10);
-    if (m.fx === 'explode' && (t.health <= 0 || type === 'fire')) { if (t.fuse < 0) { t.fuse = this.blasting ? R.range(0.8, 2) : type === 'fire' ? 0.8 : 0.15; this.burning.add(t); } }
+    if (m.fx === 'explode' && (t.health <= 0 || type === 'fire')) { if (t.fuse < 0) { t.fuse = this.blasting ? R.range(2, 4) : type === 'fire' ? 0.8 : 0.15; this.burning.add(t); } }
     const loose = t.mode !== 'static' || power >= m.anchor || (m.anchor <= 3 && dmg > 3) || t.health <= 0;
     if (m.fx === 'leaves' && power > 1) this.fx.burst(pt, 'foliage', 10, 5, dir);
     if (!loose) { if (power > 2) this.fx.burst(pt, m.surface, 5, 5, dir); return; }
@@ -511,6 +511,7 @@ export class PropSys implements PropSystem {
       o.lastHitByPlayer = byPlayer; if (by) o.by = by;
       const dir = o.position.clone().sub(p).normalize();
       if (o.model.vehicle) { this.applyHit(o, o.position, power * f, 45 * f, 'physical', dir, 8 * f, false); if (f > 0.4 && R.chance(0.4)) this.ignite(o, 10); }
+      else if (o.model.fx === 'explode' && R.chance(0.6)) { this.detach(o); this.shove(o, dir, 8 * f, o.position); }
       else this.applyHit(o, o.position, power * f, 60 * f, 'physical', dir, undefined, false);
     }
     this.blasting = false;
@@ -607,7 +608,7 @@ export class PropSys implements PropSystem {
       t.burn -= dt;
       L.char = Math.min(1, L.char + dt * 0.08);
       L.heat = Math.min(1, t.burn / 5) * (t.wrecked ? 0.8 : 0.3);
-      if (t.model.vehicle) { if (!t.wrecked) { t.health -= dt * t.maxHealth * 0.05; this.checkVehicle(t, 5); } }
+      if (t.model.vehicle) { if (!t.wrecked) { t.health -= dt * t.maxHealth * 0.05; if (t.fuse >= 0) t.health = Math.max(1, t.health); this.checkVehicle(t, 5); } }
       else if (t.burn <= 0 || L.char >= 1) {
         if (t.model.brittle || t.mass < 100) { this.fx.burst(t.position, 'wood', 10, 3); this.destroy(t); return; }
         t.burn = 0;
@@ -803,7 +804,7 @@ export class PropSys implements PropSystem {
       }
     } else if (imp > 8) {
       t.health -= (imp - 6) * (armed ? 4 : 1.5) * Math.max(1, t.maxHealth / 60);
-      if (m.fx === 'explode' && (armed || t.health <= 0) && t.fuse < 0) { t.fuse = 0.02; this.burning.add(t); }
+      if (m.fx === 'explode' && ((armed && t.dmg) || t.health <= 0) && t.fuse < 0) { t.fuse = 0.02; this.burning.add(t); }
       else if (m.brittle && (t.health <= 0 || (armed && imp > 14))) this.shatter(t, true, n);
       else if (t.health < 1) t.health = 1;
     }
@@ -848,7 +849,7 @@ export class PropSys implements PropSystem {
         if (t.model.vehicle) { this.dent(t, _w, 0.3); t.health -= 25 * Math.min(2, 0.5 + ratio); this.checkVehicle(t, 15); }
         if (ratio > 0.3) { t.velocity.multiplyScalar(-0.15 + 0.3 / (1 + ratio)); t.velocity.y += 3; }
         else t.velocity.multiplyScalar(0.85);
-        if (t.model.fx === 'explode') { t.fuse = 0.01; this.burning.add(t); }
+        if (t.model.fx === 'explode' && t.armed > 0) { t.fuse = 0.01; this.burning.add(t); }
         else if (t.model.brittle && t.armed > 0) { this.shatter(t, true); return; }
         break;
       }
@@ -884,7 +885,7 @@ export class PropSys implements PropSystem {
       t.velocity.multiplyScalar(clamp(1 - (1 - share) * 1.1, 0.1, 0.97));
       for (const [a, b] of [[t, o], [o, t]] as const) {
         if (a.model.vehicle && b.mass > 100) { this.dent(a, contact, clamp(rs / 40, 0.1, 0.55)); a.look.glass = Math.min(1, a.look.glass + 0.4); a.health -= rs * 2.5 * clamp(b.mass / a.mass, 0.2, 2); this.checkVehicle(a, rs * 0.7); }
-        if (a.model.fx === 'explode' && a.fuse < 0) { a.fuse = 0.05; this.burning.add(a); }
+        if (a.model.fx === 'explode' && a.fuse < 0 && t.dmg && t.armed > 0) { a.fuse = 0.05; this.burning.add(a); }
       }
       if (o.mass > 50 || t.mass > 50) { this.fx.sparks(contact.x, contact.y, contact.z, o.surface === 'metal' ? 20 : 4, 8); sfx(this.ctx, 'impact.metal', contact, clamp(rs / 20, 0.3, 1)); }
       if (t.model.brittle && t.armed > 0 && o.mass > t.mass * 0.5) { this.shatter(t, true); return; }

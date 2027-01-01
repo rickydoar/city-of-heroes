@@ -145,14 +145,14 @@ void main(){
     float fwd = pow(clamp(-vSun.z, 0.0, 1.0), 3.0) * (1.0-s.b*0.75);
     vec3 amb = uAmb * mix(vec3(0.72,0.66,0.6), vec3(1.0,1.05,1.15), up);
     float sh = mix(1.0, shade, 1.0);
-    col = vCol.rgb * (amb*mix(0.55,1.25,clamp(shade*0.5,0.,1.)) + uSunCol*(diff*(0.25+0.7*sh*sh) + fwd*0.7));
+    col = vCol.rgb * (amb*mix(0.5,1.1,clamp(shade*0.5,0.,1.)) + uSunCol*(diff*(0.2+0.5*sh*sh) + fwd*0.35));
     if (vHeat > 0.0) {
-      float h = vHeat * (1.0 - smoothstep(0.0, once ? 0.4 : 0.25, t)) * smoothstep(0.35, 1.1, s.b*0.5 + (1.1-shade)*0.7 + (1.0-up)*0.5);
-      col += blackbody(h*0.8) * 1.6;
+      float h = vHeat * (1.0 - smoothstep(0.0, once ? 0.25 : 0.1, t)) * smoothstep(0.6, 1.2, s.b*0.4 + (1.1-shade)*0.8 + (1.0-up)*0.6);
+      col += blackbody(h*0.8) * 0.8;
     }
     gl_FragColor = vec4(col*a, a);
   } else if (type == 7.0) {
-    float f = clamp(pow(t, 0.9)*22.5 + 1.5, 0.0, 23.999), i = floor(f), w = f-i;
+    float f = clamp(pow(t, 0.9)*21.0 + 3.0, 0.0, 23.999), i = floor(f), w = f-i;
     vec2 g = vec2(5.);
     // motion-compensated cross-fade: the cloud expands outward and upward between frames
     vec2 flow = (uv-vec2(0.5,0.3))*0.035 + vec2(0.0,0.006);

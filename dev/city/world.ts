@@ -156,7 +156,7 @@ export async function createStubWorld(scene: THREE.Scene, detail: boolean) {
     }
     const t = new THREE.DataTexture(d, S, S); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
   })();
-  const water = new THREE.Mesh(quad(SHORE, -4000, 5000, 4000, 0, 40), new THREE.MeshStandardMaterial({ color: 0x1c3038, roughness: 0.12, metalness: 0.6, normalMap: wn, normalScale: new THREE.Vector2(0.5, 0.5) }));
+  const water = new THREE.Mesh(quad(SHORE, -4000, 5000, 4000, 0, 40), new THREE.MeshStandardMaterial({ color: 0x1c3038, roughness: 0.12, metalness: 0.6, normalMap: wn, normalScale: new THREE.Vector2(0.15, 0.15) }));
   root.add(water);
 
   // modular facades
