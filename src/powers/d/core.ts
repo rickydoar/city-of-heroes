@@ -298,7 +298,7 @@ export class K {
 
   /** Hold an entity and drive its position; always releases. */
   hold(e: Entity, dur: number, fn: (f: number, t: number, dt: number) => void, done?: () => void) {
-    if (this.heavy(e) || !e.alive) { done?.(); return; }
+    if (this.heavy(e) || !e.alive || e.tags.has('braced')) { done?.(); return; }
     e.setHeld(true, this.p); let held = true;
     const rel = this.guard(() => { if (held) { held = false; e.setHeld(false); } });
     this.during(dur, (dt, f, t) => { if (!e.alive) return false; fn(f, t, dt); }, () => { rel(); if (e.alive) done?.(); });

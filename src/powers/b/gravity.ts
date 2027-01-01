@@ -136,7 +136,8 @@ const inversion: Act = {
     fx.sound('gravity.lift', g); fx.screen?.shockwave(g, 0.6, 0.8, R);
     const gs = k.gather(g, R, Math.round(k.lv(8, 26)), { foes: true, maxMass: k.lv(2000, 20000), foeMass: k.lv(1000, 5000), fill: false });
     const caught = new Set(gs.map((x) => x.body));
-    for (const e of k.foes(g, R)) if (!caught.has(e)) k.hit(e, 15, { up: 14, status: ['slow', dur, 0.6] });
+    const heavy = k.foes(g, R).filter((e) => !caught.has(e));
+    for (const e of heavy) k.hit(e, 15, { up: 14, status: ['slow', dur, 0.6] });
     const base = gs.map((x) => x.pos.clone()), hs = gs.map(() => H * rand(0.6, 1.2));
     const spin = k.use('gyre');
     k.during(dur, (_t, dt, t) => {
@@ -149,6 +150,7 @@ const inversion: Act = {
       for (let i = 0, n = fx.n(dt * 120); i < n; i++) fx.puff({ p: g.clone().add(ringDir(rand(0, 6.28)).multiplyScalar(R * Math.sqrt(Math.random()))), v: V(0, rand(6, 14), 0), color: GRIT, size: rand(0.03, 0.08), life: 1.2, grav: -6, shape: 'grit' });
     }, () => {
       if (k.disposed) return;
+      for (const e of heavy) if (e.alive) k.later(0.3, () => { k.hit(e, 35); thud(k, e.position, 4); });
       if (k.use('skyfall')) {
         const tgt = k.aimGround(70, 8);
         fx.decal('grid', tgt, GRAV, 10, 1.5, 1);
@@ -222,7 +224,7 @@ export const gravity = tree({
     inversion: 'gyre skyfall', singularity: 'accretion supermassive',
   },
   free(k) {
-    k.stats((s) => { s.meleeType = 'force'; s.meleeDamage *= 1.25; s.meleeDestruction = Math.max(s.meleeDestruction, 4 + k.m * 14); s.throwDamage *= 1.4; s.maxLiftMass = Math.max(s.maxLiftMass, 300); s.grabRange = Math.max(s.grabRange, 8); });
+    k.stats((s) => { s.meleeType = 'force'; s.meleeDamage *= 1.35 + k.m * 0.5; s.meleeDestruction = Math.max(s.meleeDestruction, 4 + k.m * 14); s.throwDamage *= 1.4; s.maxLiftMass = Math.max(s.maxLiftMass, 300); s.grabRange = Math.max(s.grabRange, 8); });
     k.p.locomotion.gravity *= 0.7; k.p.locomotion.noFallDamage = true;
     k.on('melee', (e) => {
       const at = e.targets[0] ? k.center(e.targets[0]) : k.chest().addScaledVector(e.dir, 1.5);

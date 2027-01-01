@@ -32,6 +32,7 @@ export class Game implements GameSystem, GameModule {
   godMode = false;
   inCombat = 0;
   lastHurtBy = '';
+  /** Multiplier on damage the hero takes, read by combat. */
   difficulty = 1;
   private booted = false;
   private saveT = 30;
@@ -72,7 +73,6 @@ export class Game implements GameSystem, GameModule {
     for (const k of ['origin:complete', 'origin:completed', 'origin:done', 'intro:complete', 'intro:done']) this.off.push(ev.onAny(k, () => this.afterOrigin(this.run)));
     this.off.push(ev.onAny('game:addXp', (e) => this.addXp(Number(e?.amount) || 0, e?.reason ?? 'Bonus')));
     this.off.push(ev.onAny('settings:changed', (s) => { if (s?.difficulty) this.difficulty = s.difficulty; }));
-    this.off.push(ctx.combat.addModifier((t, info) => (t === ctx.player && this.difficulty !== 1 ? { ...info, amount: info.amount * this.difficulty } : info)));
 
     const byTier = new Map<number, number[]>();
     for (const m of ctx.monsters?.catalog ?? []) { if (!byTier.has(m.tier)) byTier.set(m.tier, []); byTier.get(m.tier)!.push(m.xp || 1); }

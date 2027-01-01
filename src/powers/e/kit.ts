@@ -208,7 +208,7 @@ export class K {
   amplify(fn: (t: Entity, i: DamageInfo) => DamageInfo | null) { this.on(this.ctx.combat.addModifier((t, i) => (i.source === this.pl && t !== this.pl ? fn(t, i) : i))); }
 
   // ---- holding & props
-  canHold(e: Entity) { return e.alive && !isBig(e) && e.mass < 5000 && !e.statuses.has('held'); }
+  canHold(e: Entity) { return e.alive && !isBig(e) && !e.tags.has('braced') && e.mass < 5000 && !e.statuses.has('held'); }
   hold(x: Entity | Prop) { x.setHeld(true, this.pl); this.held.add(x); }
   /** Move a held body, keeping its model in step. */
   place(x: Entity | Prop) { if (x.object && x.object.position !== x.position) x.object.position.copy(x.position); }

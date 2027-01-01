@@ -329,7 +329,7 @@ export class K {
   heavy(e: Entity, max = 3000) { return e.tags.has('boss') || (e.tags.has('huge') && max <= 3000) || e.mass > max; }
   /** Take hold of an enemy for scripted motion. Returns release fn or null. */
   hold(e: Entity, max = 3000) {
-    if (this.heavy(e, max) || !e.alive || this.sh.carried.has(e)) return null;
+    if (this.heavy(e, max) || !e.alive || this.sh.carried.has(e) || e.tags.has('braced')) return null;
     this.sh.carried.add(e); e.setHeld(true, this.p);
     let done = false;
     const rel = (v?: Vec3) => { if (done) return; done = true; this.cleanups.delete(rel); this.sh.carried.delete(e); e.setHeld(false); if (v && e.alive) { e.velocity.set(0, 0, 0); e.applyImpulse(v); } };

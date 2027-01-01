@@ -12,7 +12,7 @@ export const SKILL: Skill = { react: 0.3, dodge: 0.5, aimErr: 0.025, mash: 0.16,
 const RANGE: Record<string, number> = {
   'strength.slam': 6, 'strength.clap': 18, 'strength.rampage': 12, 'speed.barrage': 4, 'speed.overclock': 25,
   'telekinesis.storm': 20, 'gravity.inversion': 12, 'energy.nova': 18, 'syn.magmaFists': 20, 'syn.titanForm': 20,
-  'syn.gammaColossus': 25, 'syn.faultRunner': 25, 'syn.orbitBreaker': 14, 'syn.cinderShroud': 16, 'syn.falloutShroud': 20, 'fire.jet': 14, 'ice.gale': 16,
+  'syn.gammaColossus': 25, 'syn.faultRunner': 25, 'syn.orbitBreaker': 14, 'syn.cinderShroud': 9, 'syn.falloutShroud': 10, 'fire.jet': 14, 'ice.gale': 16,
 };
 const HOLD: Record<string, number> = { 'fire.jet': 2.5, 'ice.gale': 2.2, 'energy.torrent': 2.5, 'radiation.gammaBeam': 2.5, 'syn.faultRunner': 1.2 };
 const rangeOf = (a: AbilityDef) => RANGE[a.id] ?? Math.min(a.range ?? 35, 60) * 0.85;
@@ -227,7 +227,9 @@ export class Bot {
     else if (evading) { /* keep escaping */ }
     else if (this.t < this.dodgeUntil) this.move(this.dodgeBack ? -1 : 0, this.dodgeBack ? 0 : this.dodgeSide);
     else if (this.style === 'ranged' || this.style === 'throw') {
-      const keep = this.keep + (tgt.isBoss ? Math.min(tgt.height * 0.3, this.keep * 0.3) : 0);
+      // Step in close when a self-centered synergy is ready.
+      const dive = slots.some((s) => s.ability && s.usable && s.slot.startsWith('synergy') && rangeOf(s.ability) < this.keep * 1.5 && (this.backoff.get(s.ability.id) ?? 0) < this.t);
+      const keep = dive ? 4 : this.keep + (tgt.isBoss ? Math.min(tgt.height * 0.3, this.keep * 0.3) : 0);
       if (gap < keep * 0.5 && this.t > this.kiteCd) { this.kiteT = this.t + 1.1; this.kiteCd = this.t + 3.5; }
       if (gap > keep * 1.5) this.move(1, 0, gap > 30);
       else if (this.t < this.kiteT) this.move(-1, this.strafe);

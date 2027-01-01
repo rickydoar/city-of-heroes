@@ -194,7 +194,7 @@ function spiral(k: K, at: Vec3) {
   const a0 = Math.atan2(k.pos.z - c.z, k.pos.x - c.x);
   zip(k, k.clearTo(around(c, r, a0, 2), above(c, 2)), 110, () => {
     k.keep(k.ph.whirl(c, r, h, dur + 1.5, { a: big ? 0.5 : 0.42 }));
-    k.fx.sfx('whoosh', c, 1, 0.5); k.buff('invulnerable', dur);
+    k.fx.sfx('whoosh', c, 1, 0.5); k.toughen('spiral', dur, 0.5);
     const lifted = new Map<Entity, (v?: Vec3) => void>();
     const reach = () => r * (wide ? 2.6 : 1.7) * (big ? 1.3 : 1);
     const props = k.props(c, reach(), big ? 20000 : 4000).sort((a, b) => b.mass - a.mass).slice(0, big ? 10 : 5);
@@ -454,7 +454,7 @@ export const flight = definePower({
       T('terminal', 'Terminal Velocity', 'Skyfall Strike takes you high above the city before you dive at full speed. The impact craters the street and batters the block.'),
     ] },
     { id: 'guardian', name: 'Air Superiority', desc: 'Outmaneuver anything that shares your sky.', icon: 'shield', nodes: [
-      T('evasion', 'Evasive Maneuvers', 'While flying you jink out of the way of some attacks entirely.', (k) => { const tr = k.trig(2); k.guard((i) => { if (!k.p.flying || i.tags?.includes('dot') || !tr()) return; const d = V(rand(-1, 1), 0.5, rand(-1, 1)).normalize(); k.p.velocity.addScaledVector(d, 22); flightOf(k).roll = 0.3; k.ph.airStreaks(k.chest(), d.negate(), 14, 20); return null; }); }),
+      T('evasion', 'Evasive Maneuvers', 'While flying you jink out of the way of some attacks entirely.', (k) => { const tr = k.trig(5); k.guard((i) => { if (!k.p.flying || i.tags?.includes('dot') || !tr()) return; const d = V(rand(-1, 1), 0.5, rand(-1, 1)).normalize(); k.p.velocity.addScaledVector(d, 22); flightOf(k).roll = 0.3; k.ph.airStreaks(k.chest(), d.negate(), 14, 20); return null; }); }),
       T('interceptor', 'Interceptor', 'Dodging toward a distant enemy flies you straight into them with a stunning blow.', (k) => { const tr = k.trig(3); k.on('dodge', () => { const t = k.target(50, 0.8); if (!t || k.sh.moveLock || !tr()) return; const d = mid(t).sub(k.chest()).normalize(); zip(k, t.position.clone().addScaledVector(d, -1.5), 120, () => { k.play('punch', 0.3); blow(k, t, d, 22, { stun: 1.5, s: 1.5 }); }); }, false); }),
       T('tailwind', 'Keep Moving', 'Each kill keeps your momentum going: you fly faster for a few seconds and get some energy back.', (k) => { const f = flightOf(k); let until = 0; k.onKill(() => { k.energy(10); k.buff('haste', 4, 0.3); f.mult = 1.3; until = k.t + 4; }); k.every(0.5, () => { if (k.t > until) f.mult = 1; }); }),
       T('groundFliers', 'No-Fly Zone', 'Your hits knock flying enemies out of the air and do extra damage to anything off the ground.', (k) => { const tr = k.trig(); k.amp((t) => { if (k.airborne(t)) { if (tr() && k.cd('nfz' + t.id, 2)) k.wait(0, () => { k.push(t, V(0, -30, 0)); k.st(t, 'stun', 1.5); k.ph.strike(mid(t), V(0, -1, 0), 1.2, k.m); }); return 1.35; } }); }),

@@ -11,7 +11,7 @@ node dev/balance/report.mjs before.json after.json
 node dev/balance/live.mjs all                            # scripted checks in the full game
 ```
 
-Suites: `opening`, `pack` (roaming pack, cooldowns ready), `hits` (basic attacks to kill one monster), `talents`, `group` (cooldowns partly spent), `elite`, `boss`, `dummy`, `synergy`, `freeze`, `pace`, `all`.
+Suites: `targets` (late-game fight lengths against the ranges in `report.mjs`), `opening`, `pack` (roaming pack, cooldowns ready), `growth` (the same four monsters at each level), `hits` (basic attacks to kill one monster), `talents`, `group` (cooldowns partly spent), `elite`, `boss`, `dummy`, `synergy`, `freeze`, `pace`, `all`.
 
 Options: `--powers`, `--levels`, `--bosses`, `--seeds`, `--bossSeeds`, `--workers`, `--build solo|campaign`, `--out`, `--root`, `--job '<json>'`, `--timeout`.
 

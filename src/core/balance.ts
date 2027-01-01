@@ -11,52 +11,115 @@ export function curve(pts: readonly (readonly [number, number])[], x: number) {
   return pts[pts.length - 1][1];
 }
 
-// Talents multiply a hero's output several times over on top of powerScale, so monsters grow with it.
-const MONSTER_HP = [[1, 1.6], [3, 2.1], [6, 2.5], [10, 2.9], [20, 3.1], [40, 3.5]] as const;
-const MONSTER_DMG = [[1, 1.15], [5, 1.25], [10, 1.4], [20, 1.5], [40, 1.8]] as const;
-export const monsterHealth = (level: number) => curve(MONSTER_HP, level);
+// Talents multiply a hero's output on top of powerScale. Monsters grow more slowly than that, so each level still feels stronger.
+const MONSTER_HP = [[1, 1.8], [6, 2], [10, 2.1], [20, 2.3], [40, 2.5], [60, 2.3]] as const;
+const MONSTER_DMG = [[1, 1.1], [5, 1.35], [10, 1.5], [20, 1.6], [40, 2.1], [60, 2.3]] as const;
+/** `cost` is the creature's spawn cost: giants already carry large health pools, so they get less of the extra. */
+export const monsterHealth = (level: number, cost = 1) => 1 + (curve(MONSTER_HP, level) - 1) * (cost > 2 ? Math.max(0.55, 1 - (cost - 2) * 0.1) : 1);
 export const monsterDamage = (level: number) => curve(MONSTER_DMG, level);
+/** Size of a roaming pack, in basic monsters. Packs grow as each member gets quicker to kill. */
+export const packBudget = (level: number) => 3 + Math.min(2, (level - 1) * 0.22) + Math.min(2, Math.max(0, level - 10) / 15);
 
 /** Area, proc and lingering damage grows fastest as talents stack, so it is scaled down with investment. */
-const SPLASH = [[0, 1], [5, 0.8], [10, 0.7], [30, 0.65]] as const;
+const SPLASH = [[0, 1], [5, 0.8], [10, 0.7], [30, 0.6]] as const;
 const SPLASH_TAGS = new Set(['aoe', 'proc', 'dot', 'zone', 'thrown']);
 
-/** Per-power output multiplier against monsters at 0, 5, 10 and 25 invested points. Applied when damage lands, so world destruction is unaffected. */
-const POWER_OUTPUT: Partial<Record<PowerId, [number, number, number, number]>> = {
-  strength: [0.85, 0.8, 1.45, 1],
-  earth: [1.05, 0.7, 1, 1],
-  fire: [1.3, 0.8, 0.95, 1.1],
-  speed: [1, 0.75, 1, 0.85],
-  shadow: [1.55, 1.25, 1.2, 1.4],
-  telekinesis: [0.95, 0.65, 0.5, 0.8],
-  lightning: [1.2, 0.55, 0.45, 0.9],
-  gravity: [1.1, 0.85, 0.8, 1.1],
-  energy: [1.35, 1.3, 1.7, 0.9],
-  ice: [1.3, 1.2, 1.05, 1.2],
-  radiation: [1.6, 1.05, 1.2, 1],
-  flight: [0.95, 0.95, 1.2, 1.5],
+type Row = [number, number, number, number, number];
+/** Per-power output multiplier against monsters at 0, 5, 10, 22 and 40 invested points. Applied when damage lands, so world destruction is unaffected. */
+const POWER_OUTPUT: Partial<Record<PowerId, Row>> = {
+  strength: [0.8, 1, 1.2, 1.2, 1.65],
+  earth: [1.15, 0.85, 0.75, 0.85, 0.8],
+  fire: [1.45, 1.1, 1.05, 1.0, 0.9],
+  speed: [0.8, 0.85, 1.05, 0.95, 1.45],
+  shadow: [1.6, 1.5, 1.35, 1.3, 1.1],
+  telekinesis: [0.9, 0.7, 0.65, 0.7, 0.95],
+  lightning: [1.25, 0.95, 0.8, 0.9, 0.8],
+  gravity: [1, 1, 0.9, 1, 1.1],
+  energy: [1.65, 1.85, 1.9, 1.45, 1.1],
+  ice: [1.35, 1.45, 1.2, 1, 0.95],
+  radiation: [1.6, 1.55, 1.65, 1.4, 1.45],
+  flight: [0.75, 1.1, 1.4, 1.7, 2.2],
 };
 
-/** Multiplier for one ability id. */
+/** Per-power output multiplier against bosses at 10, 20 and 30 invested points, evening out crowd kits and single-target kits. */
+const BOSS_OUTPUT: Partial<Record<PowerId, [number, number, number]>> = {
+  lightning: [1.3, 1.35, 1.5],
+  shadow: [2.05, 2.4, 2.4],
+  gravity: [0.7, 0.7, 1.15],
+  ice: [1.25, 1.6, 1.15],
+  earth: [0.75, 1.15, 1.8],
+  strength: [1, 0.75, 1],
+  fire: [0.7, 0.9, 1.25],
+  speed: [1.1, 0.75, 0.7],
+  flight: [1.05, 0.75, 0.7],
+  telekinesis: [0.9, 0.95, 0.65],
+  energy: [1.8, 1.4, 1],
+  radiation: [1.4, 1.2, 1.45],
+};
+
+/** Synergies have fixed numbers while the kits around them keep growing, so their output climbs with level. */
+const SYNERGY_OUTPUT = [[10, 1.2], [30, 1.8], [60, 2.2]] as const;
+
+/** Multiplier for one ability id. For a synergy id this replaces the default at level 30 and follows the same curve. */
 const ABILITY_OUTPUT: Record<string, number> = {
+  'lightning.ball': 0.75,
+  'lightning.bolt': 1.2,
+  'lightning.coil': 0.65,
+  'lightning.proc': 0.65,
   'powersC.propExplode': 0.6,
-  'lightning.proc': 0.7,
-  'lightning.coil': 0.7,
-  'lightning.bolt': 1.15,
-  'lightning.ball': 0.8,
+  'syn.absoluteZeroDash': 2.9,
+  'syn.avalancheFist': 3.2,
+  'syn.blizzardFront': 3.2,
+  'syn.boulderStorm': 3.2,
+  'syn.cherenkovCascade': 2.8,
+  'syn.cosmicCollapse': 0.7,
+  'syn.eclipse': 0.5,
+  'syn.falloutShroud': 3.2,
+  'syn.falloutStorm': 1.2,
+  'syn.faultRunner': 3.2,
+  'syn.fireTornado': 1.2,
+  'syn.fulguriteField': 2.1,
+  'syn.fusionIgnition': 2.9,
+  'syn.gammaColossus': 0.6,
+  'syn.infernoOrbit': 1.1,
+  'syn.lightspeedLance': 2.5,
+  'syn.livingLightning': 0.9,
+  'syn.magmaFists': 1.3,
+  'syn.meteorDive': 2.2,
+  'syn.nightfall': 1.5,
+  'syn.orbitBreaker': 3.2,
+  'syn.orbitalBarrage': 3.2,
+  'syn.phantomRush': 3.2,
+  'syn.phoenixWings': 2.2,
+  'syn.primalCataclysm': 0.7,
+  'syn.pyroclasticStorm': 0.5,
+  'syn.starfall': 0.5,
+  'syn.stormRider': 0.9,
+  'syn.superconductor': 2.3,
+  'syn.teslaPuppets': 2.8,
+  'syn.thermalShock': 1.4,
+  'syn.titanForm': 0.7,
+  'syn.voidMaw': 1.4,
+  'syn.volcano': 1.2,
+  'syn.supernova': 1.3,
 };
 
-export function outputScale(pw: PowerSystem | undefined, info: DamageInfo): number {
+export function outputScale(pw: PowerSystem | undefined, info: DamageInfo, boss = false): number {
   if (!pw?.invested) return 1;
   const id = info.abilityId ?? '';
-  if (id.startsWith('syn.')) return 1;
+  if (id.startsWith('syn.')) return curve(SYNERGY_OUTPUT, info.source?.level ?? 1) * ((ABILITY_OUTPUT[id.split('.').slice(0, 2).join('.')] ?? 1.8) / 1.8);
   // Plain punches and throws follow the hero's first power.
   const owner = info.powerId ?? pw.owned()[0];
   if (!owner) return 1;
-  const pts = pw.invested(owner), v = POWER_OUTPUT[owner];
-  let k = v ? curve([[0, v[0]], [5, v[1]], [10, v[2]], [25, v[3]]], pts) : 1;
+  const pts = pw.invested(owner);
+  if (boss) {
+    const b = BOSS_OUTPUT[owner];
+    return b ? curve([[10, b[0]], [20, b[1]], [30, b[2]]], pts) : 1;
+  }
+  const v = POWER_OUTPUT[owner];
+  let k = v ? curve([[0, v[0]], [5, v[1]], [10, v[2]], [22, v[3]], [40, v[4]]], pts) : 1;
   if (info.powerId && info.tags?.some((t) => SPLASH_TAGS.has(t))) k *= curve(SPLASH, pts);
-  else if (k < 1) k = 1 - (1 - k) * (pts > 2 ? 0.4 : 1); // reductions fall mostly on splash, keeping direct hits solid
+  else if (k < 1) k = 1 - (1 - k) * 0.4; // reductions fall mostly on splash, keeping direct hits solid
   return k * (ABILITY_OUTPUT[id] ?? 1);
 }
 
@@ -68,4 +131,24 @@ export const BURST = { free: 0.6, refill: 0.4, excess: 0.5 };
 export function softenBurst(dealt: number, max: number, used: number) {
   const free = Math.max(0, (BURST.free - used) * max);
   return dealt <= free ? dealt : free + (dealt - free) * BURST.excess;
+}
+
+/**
+ * Defensive talents from several trees stack freely. This budget lets them absorb a burst in full,
+ * then passes on part of whatever they would keep absorbing, so no build becomes untouchable.
+ */
+export class GuardBudget {
+  private left = 1;
+  private t = 0;
+  /** Returns the damage that gets through. `max` is the hero's max health. */
+  settle(raw: number, kept: number, max: number, now: number) {
+    const cap = 0.25;
+    this.left = Math.min(cap, this.left + Math.max(0, now - this.t) * 0.02);
+    this.t = now;
+    if (kept >= raw || max <= 0) return kept;
+    const want = (raw - kept) / max;
+    const free = Math.min(want, this.left);
+    this.left -= free;
+    return raw - (free + (want - free) * 0.5) * max;
+  }
 }

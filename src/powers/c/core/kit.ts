@@ -703,7 +703,7 @@ export class K {
   }
   /** Hold an entity aloft and drive it. */
   hold(e: Entity, dur: number, path: (t: number, out: Vec3) => void, end?: () => void) {
-    if (this.big(e) || !e.alive) { end?.(); return; }
+    if (this.big(e) || !e.alive || e.tags.has('braced')) { end?.(); return; }
     e.setHeld(true, this.pl); let done = false;
     const rel = () => { if (!done) { done = true; e.setHeld(false); } };
     this.onDispose(rel);

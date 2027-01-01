@@ -20,6 +20,8 @@ export interface PhaseDef { at: number; name: string; text: string; resist?: Par
 export interface BossDef {
   kind: string; name: string; title: string; level: number; tier: number; model: string; mutation: string; description: string; habitat: string;
   hp: number; // in level-1 units
+  /** Multiplier on the damage this boss deals. */
+  might?: number;
   radius: number; speed: number; turn: number; mass: number; xp: number;
   el: Element; color: number; resist: Partial<Record<DamageType, number>>;
   /** World destruction multiplier 0..100 for a standard heavy hit. */
@@ -62,7 +64,7 @@ export class Boss implements Entity {
   hold = false;
   private gen: Gen | null = null; private wait = 0; private until: ((dt: number) => boolean) | null = null;
   cleanups: (() => void)[] = [];
-  private ccImmune = 0; private held = false; private flash = 0; private deadT = 0; private dotT = 0; private trampleT = 0; private kiteT = 0; private airT = 0;
+  private ccImmune = 0; private ccFeed = 0; private staggerLock = 0; private held = false; private flash = 0; private deadT = 0; private dotT = 0; private trampleT = 0; private kiteT = 0; private airT = 0;
   private footShadows: THREE.Mesh[] = []; private lastHitBy: Entity | undefined; private shadow: THREE.Mesh; private lastAttack = ''; private shieldT = 0;
   private dmgWindow = 0; private strafe = 1; private strafeT = 0; private farT = 0;
   state2: Record<string, any> = {};
@@ -107,7 +109,7 @@ export class Boss implements Entity {
   get targetAlt() { const t = this.target; return t ? t.position.y - this.floor(t.position.x, t.position.z) : 0; }
   get airborne() { const t = this.target as any; return !!t && (this.targetAlt > Math.max(6, this.height * 0.5) || (t.flying && this.targetAlt > 5)); }
   face(p: THREE.Vector3, dt: number, mul = 1) { const d = angDiff(this.yawTo(p), this.yaw); const m = this.def.turn * mul * dt; this.yaw += THREE.MathUtils.clamp(d, -m, m); return Math.abs(d); }
-  dmg(base: number) { return base * this.scale; }
+  dmg(base: number) { return base * this.scale * (this.def.might ?? 1); }
   sound(n: string, at = this.position, volume = 1, pitch = 1) { try { this.ctx.audio?.play(n, { at, volume, pitch: pitch * THREE.MathUtils.clamp(1.15 - this.height / 150, 0.75, 1.15) }); } catch { /* optional */ } }
   loop(n: string, at: THREE.Vector3, duration: number) { try { const h = this.ctx.audio?.play(n, { at, loop: true, duration }); if (h) this.cleanups.push(() => h.stop(0.3)); } catch { /* optional */ } }
   say(text: string, kind: 'boss' | 'warning' | 'info' | 'reward' = 'boss') { this.ctx.events.emit('notify', { text, kind }); }
@@ -194,7 +196,7 @@ export class Boss implements Entity {
       const g = this.gen; let r: IteratorResult<any, void>;
       const t1 = dt; try { r = this.inside(g, () => g.next(t1)); } catch (e) { console.error('boss attack failed', this.currentAttack, e); r = { done: true, value: undefined }; }
       if (this.gen !== g) return;
-      if (r.done) { this.cancel(); this.gap = this.rand(0.5, 1.2) / this.speedMul; return; }
+      if (r.done) { this.cancel(); this.gap = this.rand(0.8, 1.6) / this.speedMul; return; }
       if (typeof r.value === 'function') this.until = r.value; else { this.wait = r.value ?? 0.0001; if (this.wait <= 0) this.wait = 0.0001; }
     }
   }
@@ -262,12 +264,17 @@ export class Boss implements Entity {
     return dmg;
   }
   addStagger(x: number) {
-    if (this.staggered > 0 || this.state !== 'fight') return;
-    this.stagger += x; if (this.stagger >= 1) this.doStagger(4);
+    if (this.staggered > 0 || this.staggerLock > 0 || this.state !== 'fight') return;
+    this.stagger += x; if (this.stagger >= 1) this.doStagger(3.5);
+  }
+  /** Control and knockback feed the meter at a limited rate, so rapid ticks can't lock a boss down. */
+  private pressure(x: number) {
+    const v = Math.min(x, this.ccFeed); if (v <= 0) return;
+    this.ccFeed -= v; this.addStagger(v);
   }
   doStagger(t: number) {
     if (this.state !== 'fight' || !this.alive) return;
-    this.cancel(); this.stagger = 0; this.staggered = t; this.air = 0; if (this.anim) this.anim.flying = false;
+    this.cancel(); this.stagger = 0; this.staggered = t; this.staggerLock = t + 12; this.air = 0; if (this.anim) this.anim.flying = false;
     this.act('stagger', 0.3, t - 0.8, 0.5); this.sound('boss.hurt');
     this.fx.dust(this.ahead(this.radius), this.radius, 14);
     this.ctx.events.emitAny('boss:staggered', { entity: this, duration: t });
@@ -291,14 +298,14 @@ export class Boss implements Entity {
     let st = { ...s };
     if (HARD_CC.has(s.id)) {
       // bosses shrug off hard control: it feeds the stagger meter, and rarely lands in full
-      this.addStagger(Math.min(0.35, 0.08 + s.duration * 0.06));
+      this.pressure(Math.min(0.2, 0.05 + s.duration * 0.04));
       if (this.ccImmune > 0 || this.state !== 'fight') return;
       this.ccImmune = 12; st = { ...s, duration: Math.min(1.2, s.duration * 0.3) };
       if (s.id !== 'root') { this.cancel(); this.act('stagger', 0.2, st.duration, 0.4); }
     }
     else if (s.id === 'slow' || s.id === 'chill') st.magnitude = Math.min(0.4, s.magnitude > 3 ? s.magnitude / 100 : s.magnitude);
     else if (s.id === 'burn' || s.id === 'irradiated' || s.id === 'poison' || s.id === 'bleed') st.magnitude = Math.min(s.magnitude, this.maxHealth * 0.01);
-    else if (s.id === 'vulnerable' || s.id === 'weaken') st.magnitude = Math.min(0.5, s.magnitude > 3 ? s.magnitude / 100 : s.magnitude);
+    else if (s.id === 'vulnerable' || s.id === 'weaken') st.magnitude = Math.min(s.id === 'weaken' ? 0.3 : 0.4, s.magnitude > 3 ? s.magnitude / 100 : s.magnitude);
     const old = this.statuses.get(s.id);
     if (old) { old.duration = Math.max(old.duration, st.duration); old.magnitude = Math.max(old.magnitude, st.magnitude); } else this.statuses.set(s.id, st);
     if (!this.engineTicks) this.ctx.events.emit('status:applied', { target: this, status: st });
@@ -306,13 +313,13 @@ export class Boss implements Entity {
   removeStatus(id: StatusId) { this.statuses.delete(id); }
   applyImpulse(v: THREE.Vector3) {
     const m = v.length(); if (m < 1) return;
-    this.addStagger(Math.min(0.15, m / 400));
+    this.pressure(Math.min(0.08, m / 600));
     if (this.height < 8) this.velocity.addScaledVector(v, Math.min(0.15, 2000 / this.mass)).clampLength(0, 6);
   }
   setHeld(held: boolean, by?: Entity) {
     // Too massive to carry. A grab attempt strains the boss and is punished.
     if (held && !this.held) {
-      this.held = true; this.addStagger(0.12);
+      this.held = true; this.pressure(0.1);
       if (by && this.state === 'fight' && !this.gen && this.staggered <= 0) { this.target = by; this.gap = 0; }
       this.ctx.events.emitAny('boss:grabResisted', { entity: this, by });
     } else if (!held) this.held = false;
@@ -404,7 +411,7 @@ export class Boss implements Entity {
     if (this.state === 'intro' && !this.gen && !this.state2.introDone && (this.engaged || (this.ctx.player && this.distTo(this.ctx.player.position) < (this.def.aggro ?? 120 + this.height * 6)))) { this.state2.introDone = true; this.deadT = 0; this.exec(this.intro(), 'intro'); }
     this.tickStatus(dt);
     if (!this.alive) return;
-    this.ccImmune -= dt; this.stagger = Math.max(0, this.stagger - dt * 0.03); this.dmgWindow *= Math.exp(-dt / 1.5);
+    this.ccImmune -= dt; this.staggerLock -= dt; this.ccFeed = Math.min(0.25, this.ccFeed + dt * 0.035); this.stagger = Math.max(0, this.stagger - dt * 0.02); this.dmgWindow *= Math.exp(-dt / 1.5);
     for (const [k, v] of this.cds) this.cds.set(k, v - dt * this.speedMul);
 
     const pl = this.ctx.player; const aggro = this.def.aggro ?? 120 + this.height * 6;
@@ -486,7 +493,7 @@ export class Boss implements Entity {
       if (this.weakPoints.some((k) => k.broken && this.mdef.weak[k.i].disables?.includes(a.id))) continue;
       let w = a.weight ?? 1;
       if (air) { if (a.role === 'antiAir') w *= 8; else if (a.role === 'melee' || a.role === 'gap' || !a.role) { if (this.targetAlt > this.height * 0.8) continue; w *= 0.3; } }
-      else if (a.role === 'antiAir') w *= 0.25;
+      else if (a.role === 'antiAir') w *= 0.12;
       if (a.role === 'gap' && this.kiteT > 2) w *= 4;
       if (a.role === 'aoe' && (tspeed > 25 || this.dmgWindow > this.maxHealth * 0.04)) w *= 3; // punish speedsters and burst
       if (a.role === 'summon' && this.adds.filter((e) => e.alive).length > 3) continue;

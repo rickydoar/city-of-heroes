@@ -455,7 +455,7 @@ function install(k: Kit) {
     for (const W of k.s.walls as Wall[]) {
       if (!W.g.alive) continue;
       const a = (k.pos.x - W.c.x) * W.dir.x + (k.pos.z - W.c.z) * W.dir.z, b = (src.position.x - W.c.x) * W.dir.x + (src.position.z - W.c.z) * W.dir.z;
-      if (a * b < 0 && src.position.distanceTo(W.c) < 60) { const t = a / (a - b), x = k.pos.clone().lerp(src.position, t); if (x.distanceTo(W.c) < W.w / 2 + 1) { if (k.cd('wfx', 0.2)) E.impact(k.fx, x.setY(W.c.y + 1.5), 0.8, W.dir, { decal: false }); return null; } }
+      if (a * b < 0 && src.position.distanceTo(W.c) < 60) { const t = a / (a - b), x = k.pos.clone().lerp(src.position, t); if (x.distanceTo(W.c) < W.w / 2 + 1) { if (k.cd('wfx', 0.2)) E.impact(k.fx, x.setY(W.c.y + 1.5), 0.8, W.dir, { decal: false }); return src.tags.has('boss') ? { ...i, amount: i.amount * 0.5 } : null; } }
     }
     return i;
   });

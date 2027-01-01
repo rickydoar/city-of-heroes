@@ -13,7 +13,7 @@ export class Frost {
   patches: Patch[] = [];
   /** chill stacks needed to freeze */
   threshold = 4;
-  freezeTime = 2.2;
+  freezeTime = 1.8;
   private coats = 0;
   private props = new Map<Prop, number>();
   thrown = new Map<Prop, (p: Vec3) => void>();
@@ -61,8 +61,8 @@ export class Frost {
     const c = this.rec(e);
     if (this.frozen(e) && c.shell?.alive) return false;
     const boss = e.tags.has('boss');
-    if (boss) dur *= 0.4; else if (k.heavy(e)) dur *= 0.8;
-    c.stacks = 0; c.until = k.now + dur; c.immune = k.now + dur + (boss ? 8 : 4);
+    if (boss) dur *= 0.4; else dur = Math.min(dur * (k.heavy(e) ? 0.8 : 1), 2.5);
+    c.stacks = 0; c.until = k.now + dur; c.immune = k.now + dur + (boss ? 8 : 6);
     c.coat?.stop(0.2); c.coat = undefined;
     e.removeStatus('chill');
     k.status(e, 'freeze', dur, 1);

@@ -58,7 +58,7 @@ export abstract class Activity {
   /** Spawn budget, in basic monsters, for an encounter authored as `base` early-game creatures. */
   budget(base: number) {
     // Tougher monsters: the opening gets a few more, other early encounters a few fewer.
-    const early = this.spec.gentle ? (this.level <= 1 ? 0.85 : 0.6) : this.level < 10 ? 0.8 : 1;
+    const early = this.spec.gentle ? (this.level <= 1 ? 0.85 : 0.6) : this.level < 30 ? 0.8 : 0.9;
     return base * this.scale * (1 + this.level / 60) * early;
   }
   /** Head count for `base` basic monsters; heavier late-game creatures come in smaller numbers. */
