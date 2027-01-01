@@ -385,7 +385,7 @@ class Destruction implements Host {
     const fab = h.surface === 'brick' ? 'brick' : h.surface === 'wood' ? 'wood' : h.surface === 'glass' ? 'glass' : 'concrete';
     this.fx.chunks.burst(fab, _o.copy(h.point).addScaledVector(h.normal, 0.3), this.fx.n(5 + power * 0.6, h.point), size * 0.4, h.normal, 4 + power * 0.2, 0.06 + power * 0.006, _grey, _grey);
     if (fab === 'glass') this.fx.chunks.shatter(h.point, this.fx.n(30, h.point), size, h.normal, 6);
-    if ((look.ignite >= 1 || explosive) && power >= 12) this.fx.ignite(h.point, h.normal, clamp(size * 0.5, 1, 4), 25);
+    if ((look.ignite >= 1 || explosive) && power >= 12) this.fx.ignite(_o.copy(h.point).setY(h.point.y - (Math.abs(h.normal.y) < 0.5 ? 1 : 0)), h.normal, clamp(size * 0.5, 1, 4), 25);
     return true;
   }
 
@@ -635,7 +635,10 @@ class Destruction implements Host {
       // Some hosts pass sun colour premultiplied by intensity, others a plain tint.
       const mx = Math.max(sc.r, sc.g, sc.b);
       const k = r.lighting || mx > 1.5 ? 1 : 4.5 * (1 - night * 0.9);
-      E.sun.value.copy(sc).multiplyScalar(k * 0.42);
+      E.sun.value.copy(sc).multiplyScalar(k * 0.4);
+      // Multiple scattering in dust mutes the sun's tint.
+      const l = E.sun.value.r * 0.3 + E.sun.value.g * 0.6 + E.sun.value.b * 0.1;
+      E.sun.value.lerp(_n.setRGB(l, l, l), 0.35);
     }
     const fog: THREE.Color = u.fogColor?.value ?? _grey;
     E.fog.value.copy(fog);
@@ -771,4 +774,5 @@ class Destruction implements Host {
 }
 
 const _l = new THREE.Vector3(), _o = new THREE.Vector3(), _d = new THREE.Vector3(), _rd = new THREE.Vector3();
+const _n = new THREE.Color();
 const _grey = new THREE.Color(0x8d877e), _soil = new THREE.Color(0x6e5c48), _asph = new THREE.Color(0x454545);

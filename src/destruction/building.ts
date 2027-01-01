@@ -285,6 +285,22 @@ export class Building {
     if (chance <= 0 || R() > chance * (h.power >= 15 ? 1 : 0.5)) return;
     this.burning = true;
     const r = w ? woundSize(w) : 4;
+    if (w && !h.roof) {
+      const m = this.m, ln = m.dirLocal(h.n.x, h.n.z);
+      let lit = 0; const o0 = m.local(h.p);
+      for (let f = m.floorAt(w.y - w.ey - w.r); f < m.floors && lit < (h.power > 40 ? 3 : 2); f++) {
+        const y = m.levels[f];
+        if (y > w.y + w.ey + w.r * 0.6) break;
+        for (let k = 0; k < 6; k++) {
+          const o = rr(-0.6, 0.6) * r, d = rr(0.6, 2.2);
+          const x = o0.x - ln.z * o - ln.x * d, z = o0.z + ln.x * o - ln.z * d;
+          if (this.field.sdf(x + ln.x * d, y + 1.2, z + ln.z * d, false, false) > 0) continue;
+          this.H.fx.ignite(m.world(x, y + 0.05, z), h.n, clamp(r * 0.55, 1.2, 3.5), rr(25, 45) + h.power * 0.4, this.id);
+          lit++; break;
+        }
+      }
+      if (lit) return;
+    }
     const n = h.power > 45 ? 3 : 1;
     for (let i = 0; i < n; i++) {
       const lp = this.m.local(h.p);
@@ -405,7 +421,7 @@ export class Building {
     const f0 = m.floorAt(Math.max(m.bottom + (nearCorner && !nearTop ? m.fh : 0), lp.y - size * 0.7));
     if (f0 === 0 && m.floors > 3 && !nearTop) return false;
     const y0 = m.levels[Math.max(f0, m.floors > 2 ? 1 : 0)];
-    const y1 = nearTop ? roof + 6 : Math.min(roof + 6, m.levels[Math.min(m.floors, m.floorAt(lp.y + size) + 1)]);
+    const y1 = nearTop ? roof + size : Math.min(roof + 6, m.levels[Math.min(m.floors, m.floorAt(lp.y + size) + 1)]);
     let x = lp.x, z = lp.z;
     if (nearCorner) { x = cx + (lp.x - cx) * 0.3; z = cz + (lp.z - cz) * 0.3; }
     else if (!h.roof) { x -= ln.x * size * 0.2; z -= ln.z * size * 0.2; }
@@ -417,7 +433,9 @@ export class Building {
   /** Detach a box-shaped section and let it fall. */
   breakOff(x: number, y: number, z: number, ex: number, ey: number, ez: number, h: Hit) {
     const m = this.m, H = this.H;
-    const w: Wound = { x, y, z, r: 1.2, ex: Math.max(0.5, ex - 1.2), ey: Math.max(0.5, ey - 1.2), ez: Math.max(0.5, ez - 1.2), amp: clamp(Math.min(ex, ey, ez) * 0.35, 0.8, 2.4),
+    // Generous rounding keeps the break from reading as a sawn box.
+    const rnd = clamp(Math.min(ex, ey, ez) * 0.95, 1.2, 9);
+    const w: Wound = { x, y, z, r: rnd, ex: Math.max(0.3, ex - rnd), ey: Math.max(0.3, ey - rnd), ez: Math.max(0.3, ez - rnd), amp: clamp(Math.min(ex, ey, ez) * 0.55, 1, 3.6),
       type: h.look.index, born: H.now(), halo: 3 + (h.look.soot > 0.5 ? 4 : 0), cut: true, glass: 6 + h.power * 0.2, section: true };
     this.ensureInterior(y - ey - 8, y + ey + 8);
     // centre of the part actually inside the building

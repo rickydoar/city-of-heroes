@@ -179,7 +179,7 @@ const FACADE_SURF = /* glsl */ `
     }
     if (heat > 0.01) {
       float rim = (1. - smoothstep(0., 0.12 + n1 * 0.3, dxEdge)) * step(dxEdge, 2.);
-      float emb = smoothstep(0.62, 0.85, dxNoise(vDxP * 7. + dxMisc.y * 0.2)) * smoothstep(.5, 1., src);
+      float emb = smoothstep(0.78, 0.95, dxNoise(vDxP * 11. + dxMisc.y * 0.2)) * smoothstep(.75, 1., src) * smoothstep(.5,.7,n1);
       float flick = dxType == 5 ? step(0.4, fract(sin(floor(dxMisc.y * 18.)) * 437.5)) : 0.8 + 0.2 * sin(dxMisc.y * 7. + n1 * 20.);
       totalEmissiveRadiance += glow.rgb * heat * flick * (cr * 0.8 + rim * (n2 * n2 * 1.2) + emb * 0.35) * dxEmit;
     }

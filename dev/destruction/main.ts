@@ -93,6 +93,8 @@ if (params.has('range') && world.gfx?.q) { const k = +params.get('range')!; worl
 const access = world.buildings;
 if (params.has('noaccess')) { world.buildings = undefined; world.setGroundCuts = undefined; }
 
+// ?fxq= sets the destruction budget independently of the render quality.
+if (params.has('fxq')) (ctx as any).quality = params.get('fxq');
 const D: any = await createDestruction(ctx);
 // Same layering the engine applies.
 const ray0 = world.raycast.bind(world), col0 = world.collide.bind(world), fl0 = world.floorHeight.bind(world);

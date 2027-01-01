@@ -112,7 +112,7 @@ export class Chunks {
       const sp = speed * rr(0.35, 1.2) * (1.15 - big * 0.5);
       _v.set(dir.x + rr(-jit, jit), dir.y + rr(-jit, jit) * 0.7 + 0.25, dir.z + rr(-jit, jit)).multiplyScalar(sp);
       const outer = R() < 0.4;
-      const opt = { char: o.char, glow: o.glow && R() < 0.3 ? o.glow : undefined, trail: s > 0.5 && R() < 0.5, tint: 0.7 };
+      const opt = { char: o.char, glow: o.glow && R() < 0.3 ? o.glow : undefined, trail: s > 0.5 && R() < Math.min(0.4, 4 / n), tint: 0.7 };
       switch (fabric) {
         case 'wood':
           if (R() < 0.65) this.spawn('plank', _p, _v, s * 2.2, L.wood, outer ? face : _c.set(0x8a7058), { ...opt, tint: outer ? 0.8 : 0.5 });
@@ -177,7 +177,7 @@ export class Chunks {
           const w = b.w.length();
           if (w > 1e-3) b.q.premultiply(_q.setFromAxisAngle(_s.copy(b.w).divideScalar(w), w * dt));
           if ((b.check -= dt) <= 0) { b.check = 0.25; b.floor = this.floorAt(b.p.x, b.p.z, b.p.y + 0.3); }
-          if (b.trail > 0) { b.trail -= dt; if (R() < dt * 14) this.onTrail?.(b.p, b.v, b.s.x); }
+          if (b.trail > 0) { b.trail -= dt; if (R() < dt * 7) this.onTrail?.(b.p, b.v, b.s.x); }
           if (b.p.y - b.r < b.floor) {
             const sp = -b.v.y;
             b.p.y = b.floor + b.r;

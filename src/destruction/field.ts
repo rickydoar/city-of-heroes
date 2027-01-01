@@ -168,7 +168,7 @@ float dxGlassD; // 0..1 glass breakage
 float dxAge;
 int dxType;
 vec3 dxRel;
-float dxSootUp;
+float dxSootUp; float dxPri;
 float dxSkin = 0.;
 
 float dxField(vec3 p, bool full){
@@ -176,14 +176,14 @@ float dxField(vec3 p, bool full){
   float d=dxRough(dxClip.y-p.y,p,dxClip.z)-core*.4;
   d=min(d,dxRough(p.y-dxClip.x,p,dxClip.z));
   if(dxKeepB.w>=0.) d=min(d,-dxRough(dxBox(p,dxKeepA,dxKeepB.xyz),p,dxKeepB.w));
-  dxHalo=0.; dxGlassD=0.; dxAge=100.; dxType=0; dxRel=vec3(0.,1.,0.); dxSootUp=0.;
+  dxHalo=0.; dxGlassD=0.; dxAge=100.; dxType=0; dxRel=vec3(0.,1.,0.); dxSootUp=0.; dxPri=0.;
   if(length(p-dxBound.xyz)>dxBound.w){ dxEdge=d; return d; }
   for(int i=0;i<DX_MAX;i++){
     if(i>=dxN) break;
     vec4 A=dxA[i], B=dxB[i], C=dxC[i], D=dxD[i];
     float b=dxBox(p,A,B.xyz);
-    float reach=max(C.z*2.6,D.y)+B.w*1.6+A.w*1.4;
-    if(b>reach) continue;
+    float reach=max(C.z*1.3,D.y)+B.w*1.6+max(B.x,max(B.y,B.z))*.5;
+    if(b>reach&&(!full||b>reach*2.3+(A.w+B.y)*1.3)) continue;
     bool cut=C.w<.5;
     float k=b;
     if(cut){
@@ -193,14 +193,23 @@ float dxField(vec3 p, bool full){
     }
     if(full){
       vec3 rel=p-A.xyz;
-      float e=cut?k:b+A.w;
       float span=cut?C.z:C.z+A.w;
+      // Surface damage spreads as a soft ellipsoid around the wound.
+      vec3 ext=max(B.xyz+A.w,vec3(.3));
+      float avg=(ext.x+ext.y+ext.z)/3.;
+      float e=cut?mix(k,(length(rel/ext)-1.)*avg,.65):length(rel);
       float h=1.-clamp(e/span,0.,1.);
-      // soot climbs above the source
-      vec3 up=rel; up.y=rel.y>0.?rel.y*.42:rel.y*1.3;
-      float su=1.-clamp((dxBox(A.xyz+up,A,B.xyz)+(cut?0.:A.w))/(span*1.15),0.,1.);
-      if(max(h,su*.8)>max(dxHalo,dxSootUp*.8)){ dxType=int(C.x+.5); dxAge=dxMisc.y-C.y; dxRel=rel; }
-      dxHalo=max(dxHalo,h); dxSootUp=max(dxSootUp,su);
+      // soot climbs above the source and widens as it rises
+      vec3 up=rel; float rise=max(rel.y,0.);
+      up.y=rel.y>0.?rel.y*.45:rel.y*1.5;
+      up.xz/=1.+rise/(avg*3.+4.);
+      float eu=cut?(length(up/ext)-.9)*avg:length(up);
+      float su=1.-clamp(eu/(span*1.2),0.,1.);
+      int ty=int(C.x+.5);
+      // Staining damage outranks plain fractures where wounds overlap.
+      float pri=max(h,su*.8)*(ty>2?1.6:1.)+(ty>2&&max(h,su)>0.?.25:0.);
+      if(pri>dxPri){ dxPri=pri; dxType=ty; dxAge=dxMisc.y-C.y; dxRel=rel; dxHalo=h; dxSootUp=su; }
+      else if(ty==dxType){ dxHalo=max(dxHalo,h); dxSootUp=max(dxSootUp,su); }
       if(D.y>0.) dxGlassD=max(dxGlassD,1.-clamp(max(b,0.)/D.y,0.,1.));
     }
   }
@@ -253,7 +262,7 @@ export class FieldUniforms {
       u.dxB.value[n].set(w.ex, w.ey, w.ez, w.amp);
       u.dxC.value[n].set(w.type, w.born, w.halo, w.cut ? 0 : 1);
       u.dxD.value[n].set(coreInset(w), w.glass, 0, 0);
-      const m = w.r + Math.max(w.halo * 2.6, w.glass) + w.amp * 1.6 + w.r * 1.4;
+      const m = w.r + (Math.max(w.halo * 1.3, w.glass) + w.amp * 1.6) * 2.3 + (w.r + w.ey) * 1.3;
       box.expandByPoint(new THREE.Vector3(w.x - w.ex - m, w.y - w.ey - m, w.z - w.ez - m));
       box.expandByPoint(new THREE.Vector3(w.x + w.ex + m, w.y + w.ey + m, w.z + w.ez + m));
       n++;

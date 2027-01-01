@@ -13,7 +13,7 @@ export interface Fire {
 }
 
 const _c = new THREE.Color(), _c2 = new THREE.Color(), _v = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Vector3();
-const FIRE = new THREE.Color(2.6, 1.7, 1.0), EMBER = new THREE.Color(6, 2.2, 0.5), SMOKE = new THREE.Color(0.045, 0.043, 0.042);
+const FIRE = new THREE.Color(1.9, 1.15, 0.6), EMBER = new THREE.Color(6, 2.2, 0.5), SMOKE = new THREE.Color(0.03, 0.031, 0.034);
 
 export class Fx {
   group = new THREE.Group();
@@ -30,11 +30,11 @@ export class Fx {
     this.sparks = new Sparks(B.sparks, sh);
     this.chunks = new Chunks(sh, B.chunks, B.shards, B.shadows, floorAt);
     this.chunks.onTrail = (p, v, s) => {
-      if (this.smoke.load > 0.8) return;
+      if (this.smoke.load > 0.6) return;
       this.smoke.add({ x: p.x, y: p.y, z: p.z, vx: v.x * 0.1, vy: v.y * 0.1, vz: v.z * 0.1, s0: s * 0.8, s1: s * 2.6, life: rr(1.2, 2.2), color: this.trailColor, alpha: 0.35, soft: true, drag: 2 });
     };
     this.chunks.onLand = (p, s, sp) => {
-      if (this.smoke.load > 0.85) return;
+      if (this.smoke.load > 0.6 || R() < 0.5) return;
       this.smoke.add({ x: p.x, y: p.y + s * 0.3, z: p.z, vx: rr(-1, 1), vy: 0.6, vz: rr(-1, 1), s0: s, s1: s * 2 + Math.min(3, sp * 0.15), life: rr(1.5, 3), color: this.trailColor, alpha: 0.45, floor: p.y - s * 0.5 });
     };
     this.group.add(this.chunks.group, this.smoke.mesh, this.flames.mesh, this.sparks.mesh);
@@ -236,16 +236,16 @@ export class Fx {
       if (dist > this.B.fxRange) continue;
       const wall = Math.abs(f.normal.y) < 0.5;
       const s = f.size * (0.4 + 0.6 * k);
-      f.acc += dt * (3 + f.size * 1.5) * Math.max(0.5, this.B.density) * (this.flames.load > 0.8 ? 0.4 : 1);
+      f.acc += dt * (4 + f.size * 2.5) * Math.max(0.5, this.B.density) * (this.flames.load > 0.8 ? 0.4 : 1);
       while (f.acc >= 1) {
         f.acc -= 1;
         const a = rr(-1, 1) * f.size * 0.8, b = rr(-1, 1) * f.size * 0.8;
-        const x = wall ? f.pos.x - f.normal.z * a + f.normal.x * 0.3 : f.pos.x + a;
-        const z = wall ? f.pos.z + f.normal.x * a + f.normal.z * 0.3 : f.pos.z + b;
-        const y = wall ? f.pos.y - f.size * 0.5 + b * 0.4 : f.pos.y - 0.15;
-        const h = s * rr(1.3, 2.4) + 0.6;
+        const x = wall ? f.pos.x - f.normal.z * a + f.normal.x * rr(-0.6, 0.8) : f.pos.x + a;
+        const z = wall ? f.pos.z + f.normal.x * a + f.normal.z * rr(-0.6, 0.8) : f.pos.z + b;
+        const y = wall ? f.pos.y - 0.2 + Math.abs(b) * 0.3 : f.pos.y - 0.15;
+        const h = Math.min(s * rr(1.4, 2.6) + 0.8, wall ? 5.5 : 12);
         if (R() < 0.25 && f.size > 1.5) this.flames.add(BLAZE, x, y, z, h * 0.6, h * 1.2, rr(0.9, 1.4), FIRE, { a: 0.8 * k + 0.2 });
-        else this.flames.add(FLAME, x, y, z, h * 0.42, h * 1.5, rr(0.8, 1.5), FIRE, { vy: 0.6, vx: wall ? f.normal.x * 0.8 : 0, vz: wall ? f.normal.z * 0.8 : 0, a: 0.9 });
+        else this.flames.add(FLAME, x, y, z, h * 0.5, h * 1.7, rr(0.8, 1.5), FIRE, { vy: 0.6, vx: wall ? f.normal.x * 0.8 : 0, vz: wall ? f.normal.z * 0.8 : 0, a: 0.9 });
         if (R() < 0.5) this.sparks.add(x, y + h * 0.5, z, rr(-1, 1), rr(2, 5), rr(-1, 1), EMBER, rr(0.015, 0.035), rr(1.5, 3.5), -0.8);
       }
       f.smokeAcc += dt * (1.2 + f.size * 0.5) * Math.max(0.45, this.B.density);
@@ -253,10 +253,10 @@ export class Fx {
         f.smokeAcc -= 1;
         const big = f.size;
         this.smoke.add({
-          x: f.pos.x + f.normal.x * (wall ? 1 : 0) + rr(-0.4, 0.4) * big, y: f.pos.y + s * 1.6 + 0.5, z: f.pos.z + f.normal.z * (wall ? 1 : 0) + rr(-0.4, 0.4) * big,
-          vx: f.normal.x * 1.5 + rr(-0.5, 0.5), vy: rr(3, 5) + big * 0.5, vz: f.normal.z * 1.5 + rr(-0.5, 0.5),
-          s0: big * 0.6 + 0.4, s1: big * rr(2.5, 4) + 3, life: rr(6, 10) + big, color: _c.copy(SMOKE).multiplyScalar(rr(0.7, 1.6)), alpha: 0.7 * (0.4 + 0.6 * k),
-          drag: 0.5, rise: 2.5 + big * 0.4, soft: R() < 0.5, wind: 1.5, fadeIn: 0.12, heat: 0.15,
+          x: f.pos.x + f.normal.x * (wall ? 1.2 : 0) + rr(-0.4, 0.4) * big, y: f.pos.y + s * 2.2 + 1, z: f.pos.z + f.normal.z * (wall ? 1.2 : 0) + rr(-0.4, 0.4) * big,
+          vx: f.normal.x * 1.2 + rr(-0.5, 0.5), vy: rr(3, 5) + big * 0.6, vz: f.normal.z * 1.2 + rr(-0.5, 0.5),
+          s0: big * 0.5 + 0.4, s1: big * rr(2, 3.2) + 2.5, life: rr(6, 10) + big, color: _c.copy(SMOKE).multiplyScalar(rr(0.7, 1.8)), alpha: 0.75 * (0.4 + 0.6 * k),
+          drag: 0.5, rise: 3 + big * 0.5, soft: R() < 0.4, wind: 1.2, fadeIn: 0.15, heat: 0.1, shade: 0.8,
         });
       }
     }
