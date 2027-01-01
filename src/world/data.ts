@@ -113,7 +113,7 @@ export interface Roads {
 }
 
 /** Draped sidewalk (k&3 = 1) and carriageway (k&3 = 0) meshes plus curb lines for one tile. */
-export interface CurbTile { v: Float32Array; k: Uint8Array; i: Uint32Array; lines: Float32Array[] }
+export interface CurbTile { v: Float32Array; k: Uint8Array; i: Uint32Array; lines: Float32Array[]; walls: Uint8Array }
 
 
 export interface WorldData {
@@ -186,13 +186,13 @@ export async function loadWorld(progress: (f: number, l: string) => void): Promi
     const t = cb.tile[q], ox = minX + (t % NT) * T, oz = minZ + ((t / NT) | 0) * T, nv = cb.nv[q], ni = cb.ni[q];
     const v = new Float32Array(nv * 2);
     for (let k = 0; k < nv; k++) { ax += cb.x[vi + k]; az += cb.z[vi + k]; v[k * 2] = ox + ax / 50; v[k * 2 + 1] = oz + az / 50; }
-    const lines: Float32Array[] = [];
+    const lines: Float32Array[] = [], walls = cb.ck.subarray(li, li + cb.nc[q]);
     for (let l = 0; l < cb.nc[q]; l++, li++) {
       const n = cb.cn[li], p = new Float32Array(n * 2);
       for (let k = 0; k < n; k++, ci++) { cx += cb.cx[ci]; cz += cb.cz[ci]; p[k * 2] = ox + cx / 50; p[k * 2 + 1] = oz + cz / 50; }
       lines.push(p);
     }
-    curbs.set(t, { v, k: cb.k.subarray(vi, vi + nv), i: cb.i.subarray(ii, ii + ni), lines });
+    curbs.set(t, { v, k: cb.k.subarray(vi, vi + nv), i: cb.i.subarray(ii, ii + ni), lines, walls });
     vi += nv; ii += ni;
   }
   return { m, terrain, b, r, decks, curbs, cover: cv.s.c, coverN: cv.meta.n, coverStep: cv.meta.step };

@@ -32,6 +32,7 @@ export class TerrainView {
       let y = T.far[j * n + i];
       if (x > x0 + 1 && x < x1 - 1 && z > z0 + 1 && z < z1 - 1) y = -80;
       else if (x >= x0 - st && x <= x1 + st && z >= z0 - st && z <= z1 + st) y = Math.min(y, T.height(Math.min(x1 - 1, Math.max(x0, x)), Math.min(z1 - 1, Math.max(z0, z)))) - 2;
+      if (y < 4 && y > -30) y -= 6 * (1 - Math.max(0, y) / 4); // keep tidal flats under the sea
       pos[o] = x; pos[o + 1] = Math.max(y, -30); pos[o + 2] = z;
       if (i < n - 1 && j < n - 1) {
         const a = j * n + i;
@@ -47,8 +48,8 @@ export class TerrainView {
       fHead: 'uniform sampler2D tFar; uniform vec3 uFar;',
       surf: `vec3 c=texture(tFar,(vW.xz-uFar.xy)*uFar.z).rgb;
         float nz=texture(tNoise,vW.xz*.002).g;
-        sAlb=c*(.8+.4*nz)*1.15; sRough=.95;
-        sEmis=sAlb*uAmb*.25;
+        sAlb=min(mix(vec3(lum(c)),c,.75)*(.8+.4*nz),vec3(.3)); sRough=.95; sSpec=.3;
+        sEmis=sAlb*uAmb*.2;
         float urban=smoothstep(.02,.0,abs(c.g-c.r)-.03)*smoothstep(.08,.16,lum(c))*step(vW.y,120.);
         vec2 cell=floor(vW.xz/40.);
         float l=step(.72,h21(cell))*urban;
@@ -126,24 +127,86 @@ float craters(vec2 p, bool cut, inout vec3 alb, inout float rough){
   return s;
 }`;
 
+export const PAVING_GLSL = /* glsl */ `
+// Weathered poured concrete: scored slabs with per-slab tone, replaced panels, stains, cracks and gum.
+// uv is in slab space (metres), p in world space. Returns albedo; nm is a tangent-space normal sample.
+vec3 paving(vec2 uv, vec2 dx, vec2 dy, vec2 p, vec2 pdx, vec2 pdy, float camD, float slabM, out vec4 nm, out float rough){
+  float fw=max(max(length(dx),length(dy)),.002);
+  float fine=1.-smoothstep(.012,.06,fw), mid=1.-smoothstep(.05,.3,fw);
+  vec2 cell=floor(uv/slabM), q=(uv/slabM-cell)*slabM;
+  float slab=h21(cell), slab2=h21(cell+17.3);
+  vec2 off=h22(cell+3.1)*7.;
+  float s0=uMat[2].w;
+  vec3 c0=textureGrad(tAlb,vec3((uv+off)*s0,2.),dx*s0,dy*s0).rgb;
+  nm=textureGrad(tNrm,vec3((uv+off)*s0,2.),dx*s0,dy*s0);
+  float det=clamp(lum(c0)/uMat[2].g,.7,1.3);
+  // scanned stains and wear at two scales
+  vec4 m1=uMat[39]; float s1=m1.w*1.1;
+  vec2 r1=mat2(.8,.6,-.6,.8)*p;
+  float w1=clamp(lum(textureGrad(tAlb,vec3(r1*s1,39.),pdx*s1,pdy*s1).rgb)/lum(m1.rgb),.6,1.35);
+  float s2=m1.w*.27;
+  float w2=clamp(lum(textureGrad(tAlb,vec3(p*s2+.31,39.),pdx*s2,pdy*s2).rgb)/lum(m1.rgb),.65,1.3);
+  vec4 n1=textureGrad(tNoise,p*.013,pdx*.013,pdy*.013), n2=textureGrad(tNoise,p*.11+.5,pdx*.11,pdy*.11);
+  // each pour of a few slabs has its own age and warmth
+  float pour=h21(floor(uv/(slabM*vec2(5.,3.))));
+  vec3 base=mix(vec3(.118,.117,.115),vec3(.128,.124,.118),smoothstep(.3,.7,n1.g*.8+pour*.2));
+  float tone=mix(1.,.93+.13*slab,mid);
+  float fresh=step(.95,slab2)*mid, old=step(slab2,.12)*mid;
+  tone*=1.+.12*fresh-.1*old;
+  tone*=.97+.06*pour;
+  vec3 a=base*tone*det;
+  float age=smoothstep(.3,.7,n1.r*.6+n2.r*.4)*(1.-fresh*.8);
+  a*=mix(1.,w1,.2+.35*age)*mix(1.,w2,.35);
+  // broad grime
+  float dirt=smoothstep(.45,.8,n2.r*.5+n1.r*.5+(1.-w2)*.6);
+  a=mix(a,a*vec3(.74,.71,.67),dirt*.8);
+  // joints with dirt collecting beside them
+  vec2 e2=min(q,slabM-q); float e=min(e2.x,e2.y);
+  float jw=max(.008,fw*.6);
+  float joint=(1.-smoothstep(jw,jw+fw*.6,e))*(.008/jw);
+  a*=1.-.6*joint;
+  a*=mix(1.,mix(.8,1.,smoothstep(0.,.12+.1*n2.g,e)),mid);
+  // hairline cracks across some slabs
+  if(slab>.9&&fine>0.){
+    float ang=slab2*6.283; vec2 dir=vec2(cos(ang),sin(ang));
+    float d=abs(dot(q-slabM*.5-(h22(cell+8.)-.5)*.5,dir)+(n2.g-.5)*.4+(w1-1.)*.12);
+    a*=1.-.4*(1.-smoothstep(.003,.003+fw,d))*fine*smoothstep(.35,.55,n2.r);
+  }
+  // gum and drips
+  if(fine>0.){
+    vec2 g=p/.35, gc=floor(g); float gr=h21(gc+1.7);
+    float dens=.12+.3*dirt;
+    if(gr<dens){ vec2 o=(fract(g)-.2-.6*h22(gc))*.35; float rad=.008+.014*h21(gc+4.);
+      a*=1.-.55*(1.-smoothstep(rad,rad+fw,length(o)))*fine; }
+    vec2 g2=p/4., gc2=floor(g2);
+    if(h21(gc2+9.1)<.3){ vec2 o=(fract(g2)-.3-.4*h22(gc2+2.))*4.; float d=length(o)/(.25+.4*h21(gc2))+(1.-w1)*1.2;
+      a*=1.-.2*(1.-smoothstep(.4,1.1,d))*fine; }
+  }
+  nm.xy=mix(vec2(.5),nm.xy,.6);
+  rough=.88+.1*dirt;
+  return a;
+}
+`;
+
 const TERRAIN_HEAD = /* glsl */ `
 uniform sampler2DArray tAlb, tNrm; uniform vec4 uMat[44]; uniform sampler2D tCover, tGround; uniform float uCoverN;
 ${CRATER_GLSL}
+${PAVING_GLSL}
 // cover class -> material layer, tint
 void coverMat(int c, float nz, out float L, out vec3 t){
   if(c==0) {L=7.; t=vec3(.12,.11,.09);}
-  else if(c==1) {L=2.; t=vec3(.22,.215,.205);}
+  else if(c==1) {L=2.; t=vec3(.12,.117,.112);}
   else if(c==2) {if(nz>.6){L=5.;t=vec3(.16,.15,.07);}else{L=4.; t=vec3(.075,.11,.035);}}
   else if(c==3) {L=9.; t=vec3(.08,.07,.045);}
   else if(c==4) {L=5.; t=vec3(.24,.19,.10);}
   else if(c==5) {L=7.; t=vec3(.36,.31,.24);}
   else if(c==6) {L=6.; t=vec3(.17,.15,.13);}
   else if(c==7||c==12) {L=1.; t=vec3(.07);}
-  else if(c==8) {L=41.; t=vec3(.25,.24,.225);}
+  else if(c==8) {L=41.; t=vec3(.125,.121,.115);}
   else if(c==9) {L=8.; t=vec3(.16,.12,.08);}
   else if(c==10) {L=4.; t=vec3(.07,.13,.04);}
   else if(c==11) {if(nz>.5){L=4.;t=vec3(.08,.1,.04);}else{L=8.;t=vec3(.14,.11,.08);}}
-  else if(c==13) {L=2.; t=vec3(.2,.195,.185);}
+  else if(c==13) {L=2.; t=vec3(.115,.112,.108);}
   else if(c==14) {L=9.; t=vec3(.08,.09,.05);}
   else {L=4.; t=vec3(.06,.1,.035);}
 }
@@ -153,6 +216,7 @@ int coverAt(vec2 p){ ivec2 q=clamp(ivec2(wuv(p)*uCoverN),ivec2(0),ivec2(int(uCov
 const TERRAIN_SURF = /* glsl */ `
 vec2 p=vW.xz; vec2 w=wuv(p);
 vec3 macroC=texture(tGround,w).rgb;
+{ int c0=coverAt(p); if(c0==1||c0==8||c0==13) macroC=mix(macroC,vec3(.115,.113,.11)*clamp(lum(macroC)*5.,.7,1.3),.7); }
 vec4 nz=texture(tNoise,p*.004); vec4 nz2=texture(tNoise,p*.05);
 vec4 vis=texture(tVis,w);
 float near=1.-smoothstep(150.,600.,camD);
@@ -175,8 +239,8 @@ if(near>0.){
   if(L==41.) det=mix(1.,det,.45);
   a=t*mix(vec3(det),clamp(a/max(mm.rgb,vec3(.01)),.3,2.5),L==41.?0.:.4);
   if(L==4.||L==5.||L==9.||L==8.||L==6.){ a=mix(a, macroC*det, .4); }
-  if(c==1||c==13){ vec2 g=abs(fract(p/2.)-.5); a*=(.85+.15*smoothstep(.5,.48,max(g.x,g.y)))*(.92+.12*h21(floor(p/2.))); }
   a*=.8+.4*nz.g;
+  if(L==2.||L==41.){ vec4 pn4; float pr; a=paving(p,dx,dy,p,dx,dy,camD,L==41.?1.5:2.4,pn4,pr)*(L==41.?1.:.95); n=vec4(pn4.xy,pr,1.); sSpec=.4; }
   sAlb=mix(macroC*(.85+.3*nz2.r),a,near);
   vec3 pn=unpackN(n,L==41.?near*.4:near);
   sN=normalize(gN+vec3(pn.x,0.,-pn.y));
@@ -195,7 +259,7 @@ sAO=mix(mix(.6,1.,vis.r),1.,uExt);
 craters(p,true,sAlb,sRough);
 // distant street lighting
 float cityGlow=smoothstep(.95,.6,vis.r);
-sEmis=sAlb*vec3(1.,.65,.35)*uNight*cityGlow*.5*smoothstep(300.,1500.,camD);
+sEmis=sAlb*vec3(1.,.65,.35)*uNight*cityGlow*.25*smoothstep(300.,1500.,camD);
 `;
 
 export function coverAt(d: WorldData, x: number, z: number) {

@@ -12,6 +12,7 @@ import { Streamer } from './stream';
 import { Geo } from './mesh';
 import { GLASS_TINTS, setShops } from './buildings';
 
+const SPANS = new Set(['bay-bridge', 'golden-gate-bridge']);
 const WHITE = new THREE.Color(1, 1, 1);
 const KINDS: RoadPath['kind'][] = ['highway', 'major', 'street', 'path', 'cablecar', 'rail', 'street', 'path', 'path'];
 
@@ -24,9 +25,11 @@ export class World implements WorldSystem, GameModule {
   buildings!: BuildingAccess;
   /** Extra: opening view direction (yaw 0 faces north). */
   startYaw: number;
+  /** Extra: opening sun bearing. Runs along the SoMa grid and side-lights the skyline seen from the start. */
+  sunBearing = 216;
   /** Extra: landmark footprints kept clear; the engine appends more. */
   exclusions: { id: string; x: number; z: number; radius: number }[];
-  /** Extra: suggested site of the origin accident, on the waterfront north of the Ferry Building. */
+  /** Extra: suggested site of the origin accident, in open water off the promenade. */
   originSite: Vec3;
   /** Extra: attribution for every data source. */
   credits: { name: string; license: string; url: string }[];
@@ -47,7 +50,7 @@ export class World implements WorldSystem, GameModule {
     this.districts = m.districts.map((d) => ({ id: d.id, name: d.name, center: at(d.x, d.z), radius: d.r, minLevel: d.min, maxLevel: d.max }));
     this.landmarks = m.places.map((p) => ({ id: p.id, name: p.name, position: at(p.x, p.z), radius: p.r }));
     this.startPoint = at(m.start[0], m.start[2]);
-    this.startYaw = Math.atan2(-(700 - m.start[0]), -(-450 - m.start[2]));
+    this.startYaw = Math.atan2(-(1000 - m.start[0]), -(-560 - m.start[2]));
     this.exclusions = m.exclusions.map((e) => ({ id: e.id, x: e.x, z: e.z, radius: e.r }));
     this.originSite = at(m.origin_site[0], m.origin_site[2]);
     this.credits = Object.values(m.sources).filter((s) => s.license).map((s) => ({ name: s.name, license: s.license, url: s.url }));
@@ -134,7 +137,13 @@ export class World implements WorldSystem, GameModule {
     const b = this.bounds;
     if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return null;
     let best: District | null = null, bd = Infinity;
-    for (const d of this.districts) { const q = Math.hypot(d.center.x - x, d.center.z - z) / d.radius; if (q < bd) { bd = q; best = d; } }
+    for (const d of this.districts) {
+      let q = Math.hypot(d.center.x - x, d.center.z - z) / d.radius;
+      if (q >= bd) continue;
+      // bridge spans claim only the water beneath them
+      if (SPANS.has(d.id) && !this.isWater(x, z)) q += 2;
+      if (q < bd) { bd = q; best = d; }
+    }
     return bd > 3 && this.isWater(x, z) ? null : best;
   }
 

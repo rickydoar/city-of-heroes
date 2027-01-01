@@ -194,7 +194,7 @@ export function emitBuilding(g: Geo, b: Buildings, T: Terrain, i: number, o: Mes
   g.seed = L.seed; g.ao = 255;
 
   const wallMat = (aux = 0) => g.set(L.raw ? MODE.RAW : MODE.MAT, L.mat, L.col, aux);
-  const trimMat = () => g.set(MODE.MAT, L.si === ST.GLASS || L.si === ST.MODERN ? M.metal : M.plaster, L.trim);
+  const trimMat = () => setTrim(g, L, L.si === ST.GLASS || L.si === ST.MODERN ? M.metal : M.plaster);
   const facade = (w: Wall, blank: boolean, shop: boolean, hTop = h) => {
     g.w = w.len; g.top = hTop;
     if (L.tower && !blank) {
@@ -257,7 +257,7 @@ export function emitBuilding(g: Geo, b: Buildings, T: Terrain, i: number, o: Mes
     const v0 = bot - base;
     const blank = (party && h < 12 && !L.core) || ((ef & EF.HIDDEN) !== 0 && h < 20) || w.len < 2.2;
 
-    const geometric = detail && !blank && !tall && L.si !== ST.GARAGE && minh === 0 && (street || (L.core && w.len > 3) || w.len > 8) && h <= maxDetail;
+    const geometric = detail && !blank && !tall && L.si !== ST.GARAGE && minh === 0 && (street || (L.core && w.len > 3)) && h <= maxDetail;
     if (!geometric) {
       if (detail && tall && shop && w.len > 6) {
         storefront(g, w, L, v0, r, true, T);
@@ -282,7 +282,7 @@ export function emitBuilding(g: Geo, b: Buildings, T: Terrain, i: number, o: Mes
     const nb = Math.max(1, Math.floor(w.len / L.bay + 0.5)), bw = w.len / nb;
     const ww = L.ww * bw, wh = L.wh * L.fh, sill = (1 - L.wh) * 0.55 * L.fh;
     const dep = L.orn >= 2 ? 0.22 : 0.16;
-    const fine = L.core || isFront;
+    const fine = (L.core && street) || isFront;
     const house = (L.si === ST.VIC || L.si === ST.STUCCO || L.si === ST.MEDIT || L.si === ST.HOUSE) && !shop;
     if (shop) storefront(g, w, L, v0, r, false, T);
     else if (gh > 0) { // ground storey of a shop building's other walls
@@ -291,7 +291,7 @@ export function emitBuilding(g: Geo, b: Buildings, T: Terrain, i: number, o: Mes
         const c = (k + 0.5) * bw;
         g.set(MODE.GLASS, st.room, L.col, L.frame).grid((r() * 255) | 0, k & 255, 0, 80); g.w = ww; g.top = 2.2;
         w.rect(g, c - ww / 2, 1.2, c + ww / 2, 3.4, 0.02, 255, 255, true);
-        g.set(MODE.MAT, M.plaster, L.trim); w.ledge(g, c - ww / 2 - 0.08, c + ww / 2 + 0.08, 1.08, 1.2, 0.1, false);
+        setTrim(g, L, M.plaster); w.ledge(g, c - ww / 2 - 0.06, c + ww / 2 + 0.06, 1.12, 1.2, 0.08, false);
       }
     }
     else { wallMat(); g.w = w.len; g.top = h; w.rect(g, 0, v0, w.len, 0, 0, 140, 190); }
@@ -344,25 +344,28 @@ export function emitBuilding(g: Geo, b: Buildings, T: Terrain, i: number, o: Mes
         g.set(MODE.GLASS, st.room, L.col, L.frame).grid((r() * 255) | 0, (f * 7 + k) & 255, 0, floorLit);
         g.w = ww; g.top = wy1 - wy0;
         w.rect(g, a0, wy0, a1, wy1, -dep, 255, 255, true);
-        if (f < 8 && fine) { // sash rail in front of the glass
+        if (f < 5 && fine) { // sash rail in front of the glass
           g.set(MODE.MAT, M.plaster, L.frame === 1 ? 0xc8c4ba : 0x2c2e30);
           const ry = wy0 + (wy1 - wy0) * (L.frame === 1 ? 0.5 : 0.72);
           w.rect(g, a0, ry - 0.04, a1, ry + 0.04, -dep + 0.05);
           g.face([...w.P(a0, ry - 0.04, -dep), ...w.P(a1, ry - 0.04, -dep), ...w.P(a1, ry - 0.04, -dep + 0.05), ...w.P(a0, ry - 0.04, -dep + 0.05)], 120);
         }
-        surround(g, w, L, a0, wy0, a1, wy1, fine && f < 10, f);
+        if (fine || f < 4) surround(g, w, L, a0, wy0, a1, wy1, fine && f < 8, f);
       }
       wallMat();
       if (u < w.len) w.rect(g, u, wy0, w.len, wy1);
       if (f > 0 && ((st.bands && (f === 1 || f === nf - 1 || L.si === ST.STONE || L.si === ST.CIVIC)) || (L.relief === 2 && L.core))) {
-        trimMat(); w.ledge(g, 0, w.len, fy - 0.1, fy + 0.14, L.relief === 2 ? 0.22 : 0.14, false);
+        trimMat();
+        if (L.si === ST.CHINA) w.ledge(g, 0, w.len, fy - 0.05, fy + 0.07, 0.08, false);
+        else w.ledge(g, 0, w.len, fy - 0.1, fy + 0.14, L.relief === 2 ? 0.22 : 0.14, false);
       }
     }
     if (yEnd < h) { wallMat(); w.rect(g, 0, yEnd, w.len, h); }
 
     // pilasters between bays
     if (street && nb >= 2 && h > 9 && !house && (L.relief === 1 || (L.relief === 3 && L.core) || L.si === ST.CIVIC)) {
-      const pw = Math.min(0.35, ((bw - ww) / 2) * 0.6), every = L.relief === 3 ? 2 : 1, d = L.si === ST.CIVIC ? 0.35 : 0.14;
+      const slim = L.si === ST.CHINA && L.relief === 3;
+      const pw = Math.min(slim ? 0.11 : 0.35, ((bw - ww) / 2) * 0.6), every = L.relief === 3 ? 2 : 1, d = L.si === ST.CIVIC ? 0.35 : slim ? 0.07 : 0.14;
       if (L.relief === 3) trimMat(); else wallMat();
       for (let k = 0; k <= nb; k += every) w.ledge(g, Math.max(0, k * bw - pw), Math.min(w.len, k * bw + pw), Math.max(gh, L.fh), yEnd, d);
     }
@@ -379,9 +382,13 @@ export function emitBuilding(g: Geo, b: Buildings, T: Terrain, i: number, o: Mes
   }
 }
 
+/** Painted trim. Chinatown's coloured trim gets the weathered-paint treatment (aux 4). */
+const setTrim = (g: Geo, L: Look, mat: number) => g.set(MODE.MAT, mat, L.trim, L.si === ST.CHINA ? 4 : 0);
+
 function surround(g: Geo, w: Wall, L: Look, a0: number, y0: number, a1: number, y1: number, fine: boolean, f: number) {
   if (L.orn === 0) return;
-  g.set(MODE.MAT, L.orn === 3 ? M.stone : M.plaster, L.trim);
+  setTrim(g, L, L.orn === 3 ? M.stone : M.plaster);
+  if (L.si === ST.CHINA) { w.ledge(g, a0 - 0.06, a1 + 0.06, y0 - 0.08, y0, 0.08, fine); return; }
   w.ledge(g, a0 - 0.1, a1 + 0.1, y0 - 0.12, y0, 0.12, fine);
   if (!fine || L.orn < 2) return;
   const m = (a0 + a1) / 2;
@@ -479,7 +486,8 @@ function storefront(g: Geo, W0: Wall, L: Look, V0: number, r: () => number, towe
     } else { riser(a0, a1); glass(a0, a1, s0, head, -dep, 0); }
 
     if (!tower) { // pilasters
-      g.set(MODE.MAT, M.limestone, L.trim); w.slab(g, u0, u0 + 0.3, 0, gh, 0, 0.14, false); w.slab(g, u1 - 0.3, u1, 0, gh, 0, 0.14, false);
+      const china = L.si === ST.CHINA, pw = china ? 0.14 : 0.3, pd = china ? 0.08 : 0.14;
+      setTrim(g, L, M.limestone); w.slab(g, u0, u0 + pw, 0, gh, 0, pd, false); w.slab(g, u1 - pw, u1, 0, gh, 0, pd, false);
       g.set(MODE.MAT, M.plaster, frameCol); w.slab(g, a0 - 0.1, a1 + 0.1, 3.36, 4.24, 0, 0.16);
       w.slab(g, a0 - 0.16, a1 + 0.16, 4.24, 4.3, 0, 0.22);
       const swd = Math.min(a1 - a0, 7.6), sm = (a0 + a1) / 2, sh = Math.min(0.76, swd / 8.5);
@@ -495,13 +503,14 @@ function storefront(g: Geo, W0: Wall, L: Look, V0: number, r: () => number, towe
       g.set(MODE.SIGN, id, 0xffffff, 0); w.rect(g, sm - swd / 2, head - 0.56, sm + swd / 2, head - 0.06, -dep + 0.15, 255, 255, true);
     }
     if (tower) { base(); w.slab(g, u0, u0 + 0.5, v0, gh, 0, 0.35, false); w.slab(g, u1 - 0.5, u1, v0, gh, 0, 0.35, false); }
-    g.set(MODE.MAT, tower ? baseMat : M.plaster, tower ? baseCol : L.trim);
-    w.slab(g, u0, u1, gh - 0.12, gh + (tower ? 0.6 : 0.14), 0, tower ? 0.5 : 0.25);
+    if (tower) { g.set(MODE.MAT, baseMat, baseCol); w.slab(g, u0, u1, gh - 0.12, gh + 0.6, 0, 0.5); }
+    else if (L.si === ST.CHINA) { setTrim(g, L, M.plaster); w.slab(g, u0, u1, gh - 0.04, gh + 0.1, 0, 0.16); }
+    else { setTrim(g, L, M.plaster); w.slab(g, u0, u1, gh - 0.12, gh + 0.14, 0, 0.25); }
   }
 }
 
 function towerDetail(g: Geo, w: Wall, L: Look, h: number, y0: number) {
-  const t = L.tower!, cap = Math.min(h - 1.2, L.core ? 260 : 100);
+  const t = L.tower!, cap = Math.min(h - 1.2, L.core ? 200 : 80);
   const nb = Math.max(1, Math.floor(w.len / L.bay + 0.5)), bw = w.len / nb, fh = L.fh;
   const pw = ((1 - L.ww) * bw) / 2, s = ((1 - L.wh) * fh) / 2, f0 = Math.ceil((y0 - L.gh) / fh - 0.01);
   g.set(MODE.MAT, t.mat, t.pattern === 0 ? 0x4c5054 : t.wall);

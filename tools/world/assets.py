@@ -58,17 +58,17 @@ def acg(name, m, res='1K'):
     return None
 
 
-# (key, source, metres per tile). Order defines the layer index.
+# (key, source, metres per tile). Order defines the layer index. Brick scales give a course of 7 to 8 cm.
 MATERIALS = [
     ('asphalt', 'Asphalt031', 3.0), ('asphaltWorn', 'Asphalt021', 5.0), ('sidewalk', 'Concrete034', 3.0), ('concrete', 'Concrete030', 3.0),
     ('grass', 'Grass004', 2.5), ('dryGrass', 'Ground037', 4.0), ('rock', 'cliff_side', 8.0), ('sand', 'coast_sand_01', 6.0),
     ('dirt', 'park_dirt', 3.0), ('forest', 'forest_ground_04', 3.0), ('stucco', 'white_stucco', 2.5), ('plaster', 'painted_plaster_wall', 3.0),
-    ('brick', 'red_brick_03', 1.6), ('brick2', 'Bricks097', 1.5), ('brick3', 'factory_brick', 2.0), ('siding', 'WoodSiding005', 2.2),
+    ('brick', 'red_brick_03', 1.1), ('brick2', 'Bricks097', 1.25), ('brick3', 'factory_brick', 1.55), ('siding', 'WoodSiding005', 2.2),
     ('stone', 'sandstone_blocks_08', 4.0), ('panel', 'concrete_wall_008', 4.0), ('cladding', 'concrete_tile_facade', 4.0), ('granite', 'granite_tile', 3.0),
     ('roof', 'bitumen', 8.0), ('gravel', 'gravel_concrete', 3.0), ('clay', 'clay_roof_tiles_02', 3.0), ('shingle', 'RoofingTiles013A', 3.0),
     ('rubble', 'rubble', 3.0), ('broken', 'damaged_concrete_floor', 3.0), ('pavers', 'brick_pavement_02', 2.5), ('corrugated', 'corrugated_iron', 2.5),
     ('metal', 'Metal032', 2.0), ('fabric', 'Fabric030', 1.5), ('planks', 'weathered_planks', 2.5), ('glazed', 'long_white_tiles', 2.0),
-    ('brick4', 'Bricks085', 1.8), ('brick5', 'brick_wall_02', 2.2), ('brickPaint', 'whitewashed_brick', 2.0), ('limestone', 'marble_01', 3.0), ('precast', 'ribbed_concrete_wall', 3.0), ('slab', 'Concrete008', 4.0), ('tiles', 'rectangular_facade_tiles', 3.0), ('plasterWorn', 'white_plaster_rough_01', 3.0), ('granite2', 'large_grey_tiles', 4.0), ('plaza', 'concrete_tiles_02', 4.0), ('shutter', 'painted_metal_shutter', 2.5), ('siding2', 'WoodSiding008', 2.0),
+    ('brick4', 'Bricks085', 1.15), ('brick5', 'brick_wall_02', 1.55), ('brickPaint', 'whitewashed_brick', 2.0), ('limestone', 'marble_01', 3.0), ('precast', 'ribbed_concrete_wall', 3.0), ('slab', 'Concrete008', 4.0), ('tiles', 'rectangular_facade_tiles', 3.0), ('wornFloor', 'concrete_floor_damaged_01', 5.0), ('granite2', 'large_grey_tiles', 4.0), ('plaza', 'concrete_tiles_02', 4.0), ('shutter', 'painted_metal_shutter', 2.5), ('siding2', 'WoodSiding008', 2.0),
 ]
 ROOMS = ['hotel_room', 'lythwood_room', 'lythwood_lounge', 'reading_room', 'relax_inn_seaview_suite', 'combination_room', 'aft_lounge', 'small_empty_room_3',
          'poly_haven_studio', 'blender_institute', 'art_studio', 'newman_lobby',

@@ -48,11 +48,11 @@ export class Streamer {
     const dist = (x: number, z: number, s: number) => Math.hypot(Math.max(x - cam.x, 0, cam.x - x - s), Math.max(z - cam.z, 0, cam.z - z - s), alt);
     for (let gz = z0; gz < x1 - x0 + z0; gz += 2048) for (let gx = x0; gx < x1; gx += 2048) {
       const dg = dist(gx, gz, 2048);
-      want.set(`b${gx},${gz}`, { lod: 3, x: gx, z: gz, s: 2048, dist: dg });
+      if (dg < q.far * 0.6 && this.bridges.has(this.gk(gx + 1, gz + 1, 2048))) want.set(`b${gx},${gz}`, { lod: 3, x: gx, z: gz, s: 2048, dist: dg });
       if (dg > q.mid) { if (dg < q.far) want.set(`2:${gx},${gz}`, { lod: 2, x: gx, z: gz, s: 2048, dist: dg }); else want.set(`4:${gx},${gz}`, { lod: 4, x: gx, z: gz, s: 2048, dist: dg + 5000 }); continue; }
       for (let tz = gz; tz < gz + 2048; tz += 512) for (let tx = gx; tx < gx + 2048; tx += 512) {
         const dt = dist(tx, tz, 512);
-        if (dt < q.mid) want.set(`r${tx},${tz}`, { lod: dt < 450 ? 5 : 6, x: tx, z: tz, s: 512, dist: dt - 200 });
+        if (dt < q.mid * 0.8) want.set(`r${tx},${tz}`, { lod: dt < 450 ? 5 : 6, x: tx, z: tz, s: 512, dist: dt - 200 });
         if (dt > q.mid) { want.set(`2:${tx},${tz}`, { lod: 2, x: tx, z: tz, s: 512, dist: dt }); continue; }
         if (dt > q.near) { want.set(`1:${tx},${tz}`, { lod: 1, x: tx, z: tz, s: 512, dist: dt }); continue; }
         for (let cz = tz; cz < tz + 512; cz += 128) for (let cx = tx; cx < tx + 512; cx += 128) {
@@ -148,7 +148,7 @@ export class Streamer {
       };
       let n = 0;
       const merged = lod === 2 && (c.lod === 4 || c.key > this.g.q.mid + 600);
-      if (merged) this.masses(g, c.ids, c.lod === 4 ? 64 : c.key > this.g.q.mid + 2500 ? 40 : 24);
+      if (merged) this.masses(g, c.ids, c.lod === 4 ? 96 : c.key > this.g.q.mid + 2000 ? 48 : 28);
       for (const i of c.ids) {
         const h = b.h[i];
         if (merged && h < 16) continue;
@@ -157,7 +157,7 @@ export class Streamer {
           const area = (b.box[i * 4 + 2] - b.box[i * 4]) * (b.box[i * 4 + 3] - b.box[i * 4 + 1]);
           if (area < 40) continue;
           emitBox(g, b, i);
-        } else emitBuilding(g, b, T, i, { lod });
+        } else emitBuilding(g, b, T, i, { lod, maxDetailH: this.g.q.near < 200 ? 45 : undefined });
         pend.push([i, s, g.ni]);
         if (g.n > 200000) flush();
         if (++n % (lod === 0 ? 2 : 40) === 0) yield;
