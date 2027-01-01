@@ -179,11 +179,13 @@ export class Fx {
     if (S.dust) {
       // Dust stays near its source and clears quickly, sooner when released in midair.
       const air = clamp((p.y - floor - 2) / 10, 0, 1);
-      const nd = Math.min(this.n((3 + amount * 0.2) * S.dustAmt), 60);
+      // Small hits (a broken crate) get a brief wisp; from amount 40 up the full scale applies.
+      const full = clamp((amount - 8) / 32, 0, 1), ease = full * full * (3 - 2 * full);
+      const nd = Math.min(this.n((2 + ease + amount * 0.2) * S.dustAmt), 60);
       const sys = amount > 120 ? this.big : this.smoke;
-      const size = clamp(0.8 + mag * 1.4, 0.8, 18);
-      const ds = Math.min(speed, 6 + mag * 5), life = Math.min(1.8 + mag * 0.9, 7) * (1 - 0.3 * air);
-      const sink = 0.3 + air * 2.2, alpha = 0.7 * (1 - 0.2 * air);
+      const size = clamp(0.8 + mag * 1.4, 0.8, 18) * (0.4 + 0.6 * ease);
+      const ds = Math.min(speed, 6 + mag * 5) * (0.6 + 0.4 * ease), life = Math.min(1.8 + mag * 0.9, 7) * (0.45 + 0.55 * ease) * (1 - 0.3 * air);
+      const sink = 0.3 + air * 2.2, alpha = 0.7 * (0.75 + 0.25 * ease) * (1 - 0.2 * air);
       for (let i = 0; i < nd; i++) {
         const sp = ds * R.range(0.1, 0.55);
         const o = this.dust(p.x + R.sym(spread), p.y + R.sym(spread * 0.5), p.z + R.sym(spread), size, S.dust, alpha,
@@ -191,7 +193,7 @@ export class Fx {
         o.floor = floor; o.grav = sink * R.range(0.6, 1.4); o.delay = amount > 100 ? R.range(0, 0.5) : 0;
         sys.emit();
       }
-      for (let i = Math.min(this.n((1 + amount * 0.04) * S.dustAmt * (1 - air * 0.6)), 10); i > 0; i--) {
+      for (let i = Math.min(this.n((ease + amount * 0.04) * S.dustAmt * (1 - air * 0.6)), 10); i > 0; i--) {
         const sp = ds * R.range(0.1, 0.35);
         this.billow(sys, p.x + R.sym(spread), p.y + R.sym(spread * 0.4) - size * 0.3, p.z + R.sym(spread), size * 1.4, S.dust, (R.sym() + dx) * sp, (R.range(0, 0.4) + Math.min(dy, 0.5) * 0.6) * sp, (R.sym() + dz) * sp, life * 1.1, floor, Math.min(1, alpha * 1.3), sink);
       }
