@@ -249,7 +249,7 @@ export function pediment(b: Builder, x0: number, x1: number, y: number, h: numbe
   });
   if (o.relief && !b.lo) {
     const uv = decalUV('pediment');
-    b.with({ kind: 'decal', aux: 1, color: mixc(s.color ?? 0xffffff, 0xffffff, 0.3), glow: s.glow ?? b.glow }, () =>
+    b.with({ kind: 'decal', aux: 1, color: s.color ?? 0xffffff, glow: s.glow ?? b.glow }, () =>
       b.face([x0 + t * 2, y + t * 0.3, z - 0.28], [x1 - t * 2, y + t * 0.3, z - 0.28], [cx, y + h - t * 0.5, z - 0.28], [uv[0], uv[1], [(uv[0][0] + uv[1][0]) / 2, uv[2][1]]]));
   }
 }
@@ -377,16 +377,28 @@ export function urn(b: Builder, x: number, y: number, z: number, s = 1) {
   b.lathe(x, y, z, p.map(([r, h]) => [r * s, h * s] as P2), b.q(12, 6, 4), { smooth: true });
 }
 
-/** Simple draped standing figure for roofline sculpture. */
-export function statue(b: Builder, x: number, y: number, z: number, h: number, rot = 0) {
+/** Draped standing figure for roofline sculpture. `bow` tilts the head forward (the Palace's weeping women). */
+export function statue(b: Builder, x: number, y: number, z: number, h: number, rot = 0, bow = 0.15) {
   if (b.lo) return;
-  const s = h / 1.8, seg = b.q(10, 6, 4);
+  const s = h / 1.8, nu = b.q(20, 8, 4), nv = b.q(12, 5, 3);
+  // radius profile of a robed body: [height, half width, half depth]
+  const prof: V3[] = [[0, 0.3, 0.24], [0.15, 0.27, 0.21], [0.5, 0.22, 0.17], [0.9, 0.2, 0.15], [1.1, 0.16, 0.12], [1.3, 0.2, 0.14], [1.42, 0.23, 0.12], [1.5, 0.1, 0.08], [1.56, 0.06, 0.06]];
+  const at = (t: number): V3 => { const f = t * (prof.length - 1), i = Math.min(prof.length - 2, Math.floor(f)), k = f - i, A = prof[i], B = prof[i + 1]; return [A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k, A[2] + (B[2] - A[2]) * k]; };
   b.at(x, y, z, rot, () => {
     b.scale(s);
-    b.lathe(0, 0, 0, [[0.3, 0], [0.27, 0.4], [0.22, 0.9], [0.2, 1.1], [0.25, 1.38], [0.2, 1.48], [0.07, 1.55]], seg, { smooth: true, sz: 0.7, flutes: b.hi ? 7 : 0, depth: 0.12 });
-    b.sphere(0, 1.66, 0.02, 0.12, seg, 1.2);
-    b.tube([0.24, 1.4, 0], [0.3, 1.05, 0.12], 0.07, 6, 0.05); b.tube([0.3, 1.05, 0.12], [0.12, 1.15, 0.25], 0.05, 6, 0.04);
-    b.tube([-0.24, 1.4, 0], [-0.3, 0.95, 0.05], 0.07, 6, 0.05);
+    b.grid(nu, nv, (u, v) => {
+      const [py, w, d] = at(v), a = u * Math.PI * 2;
+      const fold = b.hi ? 1 + (0.16 * (1 - v) + 0.03) * Math.sin(a * 7 + py * 2.5) + 0.05 * Math.sin(a * 3 - py * 5) : 1;
+      const lean = Math.max(0, py - 1.0) * bow;
+      return [Math.cos(a) * w * fold + 0.03 * Math.sin(py * 3), py, -Math.sin(a) * d * fold + lean];
+    }, { su: 1.5, sv: 1.6, ao: (_u, v) => 0.7 + 0.3 * v });
+    const hz = 0.56 * bow;
+    b.sphere(0, 1.66 - bow * 0.08, hz + 0.03 + bow * 0.1, 0.115, b.q(10, 6, 4), 1.2);
+    if (b.hi) b.lathe(0, 1.5, hz, [[0.2, -0.1], [0.15, 0.12], [0.13, 0.22], [0.02, 0.3 - bow * 0.08]], 10, { smooth: true, arc: [0.1, Math.PI - 0.1] });
+    for (const sg of [-1, 1]) {
+      const sh: V3 = [sg * 0.21, 1.4, hz * 0.7], el: V3 = [sg * 0.27, 1.12, hz * 0.7 + 0.08], hd: V3 = bow > 0.3 ? [sg * 0.08, 1.5, hz + 0.2] : [sg * 0.1, 1.05 + (sg > 0 ? 0.15 : 0), 0.24];
+      b.tube(sh, el, 0.065, 6, 0.055); b.tube(el, hd, 0.055, 6, 0.04);
+    }
   });
 }
 

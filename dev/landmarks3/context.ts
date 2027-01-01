@@ -10,7 +10,7 @@ export async function addContext(scene: THREE.Scene, id: string, O: THREE.Vector
     let y = 0;
     for (let i = 0; i < r.length; i += 2) { pts.push(new THREE.Vector2(r[i], -r[i + 1])); y += ground(O.x + r[i], O.z + r[i + 1]); }
     y /= pts.length;
-    const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts)).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1a2622, roughness: 0.06, metalness: 0.3 }));
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts)).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x101815, roughness: 0.12, metalness: 0 }));
     m.position.set(O.x, Math.max(y, 2.1) + 0.05, O.z); m.receiveShadow = true; scene.add(m);
   }
   const trees = c.t.filter(([x, z]) => !clear(O.x + x, O.z + z) && !avoid.some((a) => Math.hypot(a.x - x, a.z - z) < 30));
@@ -19,13 +19,14 @@ export async function addContext(scene: THREE.Scene, id: string, O: THREE.Vector
   tex.colorSpace = THREE.SRGBColorSpace;
   let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
-  for (let i = 0; i < 110; i++) {
+  const forest = id === 'sutro', cards = forest ? 28 : 110;
+  for (let i = 0; i < cards; i++) {
     const e = Math.asin(-0.6 + 1.6 * rnd()), a = rnd() * 6.283, k = 0.55 + rnd() * 0.45;
     const n = new THREE.Vector3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e));
     const ctr = n.clone().multiplyScalar(k);
     const f = n.clone().add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(1.6)).normalize();
     const t = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0.3, 1, 0.1)).normalize(), u = new THREE.Vector3().crossVectors(f, t);
-    const i0 = pos.length / 3, sz = 0.2 + rnd() * 0.12;
+    const i0 = pos.length / 3, sz = (0.2 + rnd() * 0.12) * (forest ? 1.9 : 1);
     for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const v = ctr.clone().addScaledVector(t, p * sz).addScaledVector(u, q * sz);
       pos.push(v.x, v.y, v.z); const nn = v.clone().normalize(); nn.y += 0.3; nn.normalize(); nor.push(nn.x, nn.y, nn.z);
@@ -43,13 +44,13 @@ export async function addContext(scene: THREE.Scene, id: string, O: THREE.Vector
   const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.6, 1, 1, 6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 1 }), trees.length);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), C = new THREE.Color();
   trees.forEach(([x, z, h, r], i) => {
-    h = Math.min(h, 30); r = Math.max(1.5, Math.min(r || h * 0.3, 9));
-    const y = ground(O.x + x, O.z + z), ry = Math.min(h * 0.4, r * 1.3);
+    h = Math.min(h, forest ? 45 : 30); r = Math.max(1.5, Math.min(r || h * 0.3, forest ? 11 : 9));
+    const y = ground(O.x + x, O.z + z), ry = forest ? h * 0.36 : Math.min(h * 0.4, r * 1.3);
     Q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
     crown.setMatrixAt(i, M.compose(new THREE.Vector3(O.x + x, y + h - ry, O.z + z), Q, new THREE.Vector3(r, ry, r)));
     crown.setColorAt(i, C.setHSL(0.15 + rnd() * 0.15, 0.2, 0.5 + rnd() * 0.25));
     const tr = 0.12 + h * 0.015;
     trunk.setMatrixAt(i, M.compose(new THREE.Vector3(O.x + x, y - 0.5, O.z + z), Q, new THREE.Vector3(tr, h - ry + 0.5, tr)));
   });
-  for (const m of [crown, trunk]) { m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); }
+  for (const m of [crown, trunk]) { m.castShadow = !forest; m.receiveShadow = !forest; m.computeBoundingSphere(); scene.add(m); }
 }

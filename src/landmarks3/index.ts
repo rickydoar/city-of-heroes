@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext, GameModule, ImpactInfo, Landmark, LandmarkSystem, RayHit, Vec3 } from '@/contracts';
-import { Builder, rng, type ChunkDef, type LightDef, type P2 } from './builder';
+import { Builder, rng, inPoly, type ChunkDef, type LightDef, type P2 } from './builder';
 import { ColliderSet, type Col } from './collision';
 import { DamageState, MAX_HITS, loadShared, makeDepthMaterial, makeMaterial, type Shared } from './materials';
 import { mixc } from './kit';
@@ -20,7 +20,7 @@ const SITES: Record<LandmarkId, [string, number, number, number]> = {
 const KX = 111320 * Math.cos(37.788 * Math.PI / 180);
 const project = (lat: number, lon: number) => new THREE.Vector3((lon + 122.4075) * KX, 0, -(lat - 37.788) * 110574);
 
-interface Chunk { def: ChunkDef; hp: number; fall: number; state: 'up' | 'falling' | 'down'; tilt: P2; base: number; h: number; cx: number; cz: number; rubble?: THREE.Mesh }
+interface Chunk { def: ChunkDef; hp: number; fall: number; state: 'up' | 'falling' | 'down'; tilt: P2; base: number; h: number; cx: number; cz: number; rubble?: THREE.Mesh; pivot?: THREE.Vector3 }
 interface Hit { p: THREE.Vector3; r: number; hole: number; scorch: number; frost: number }
 
 interface Site {
@@ -53,6 +53,7 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
   const only = ctx.params?.get?.('landmarks3');
   const glareMat = makeGlareMaterial(sh);
   const sites: Site[] = [];
+  const hidden: number[] = [];
   let forced: number | null = null, clock = 0, registered: (() => void) | null = null, lightTick = 0;
 
   const groundFn = (o: THREE.Vector3) => (x: number, z: number) => {
@@ -110,8 +111,31 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
       glare: null, glareBase: null, live: new Map(),
     };
     makeGlare(s);
+    hideOverlaps(s);
     sites.push(s);
     await new Promise((r) => setTimeout(r, 0));
+  }
+
+  /** The world bakes its exclusions, so hide any generic building that still overlaps a modelled footprint. */
+  function hideOverlaps(s: Site) {
+    const acc = (ctx.world as { buildings?: { near(p: Vec3, r: number): { id: number; footprint: P2[] }[]; setHidden(id: number, h: boolean): void } }).buildings;
+    if (!acc?.near) return;
+    const solidAt = (x: number, z: number) => { let hit = false; s.cols.near(x, s.ground(x, z) + 2, z, 0.01, (c) => { if (c.solid) hit = true; }); return hit; };
+    for (const bi of acc.near(s.center, s.radius)) {
+      const f: P2[] = bi.footprint.map(([x, z]) => [x - s.origin.x, z - s.origin.z]);
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [x, z] of f) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      if (x1 < s.cols.minX || x0 > s.cols.maxX || z1 < s.cols.minZ || z0 > s.cols.maxZ) continue;
+      let n = 0, hit = 0;
+      const k = 7;
+      for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) {
+        const x = x0 + (i + 0.5) / k * (x1 - x0), z = z0 + (j + 0.5) / k * (z1 - z0);
+        if (!inPoly(f, x, z)) continue;
+        n++; if (solidAt(x, z)) hit++;
+      }
+      const forced = (s.def.exclude ?? []).some(([x, z, r]) => Math.hypot((x0 + x1) / 2 - x, (z0 + z1) / 2 - z) < r);
+      if (forced || (n > 0 && hit / n > 0.3)) { acc.setHidden(bi.id, true); hidden.push(bi.id); }
+    }
   }
 
   function makeGlare(s: Site) {
@@ -144,6 +168,7 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
   }
   function writeChunk(s: Site, c: Chunk) {
     s.dmg?.set(c.def.id, c.fall, c.def.indestructible ? 0 : 1 - Math.max(0, c.hp) / c.def.hp, c.cx, c.cz, c.base, c.h, c.tilt[0], c.tilt[1]);
+    if (c.pivot) s.dmg?.topple(c.def.id, c.pivot.x, c.pivot.y, c.pivot.z, c.fall * c.fall * 1.5);
   }
   function writeHits(s: Site) {
     const u = s.dmg!.u; u.uHitN.value = s.hits.length;
@@ -161,11 +186,15 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
     writeHits(s);
   }
 
-  function collapse(s: Site, c: Chunk, dir: THREE.Vector3 | undefined, byPlayer: boolean) {
+  function collapse(s: Site, c: Chunk, dir: THREE.Vector3 | undefined, byPlayer: boolean, from?: Chunk) {
     if (c.state !== 'up' || c.def.indestructible) return;
     c.state = 'falling'; c.hp = 0; c.fall = 0.001;
     const a = Math.random() * Math.PI * 2;
     c.tilt = dir && Math.hypot(dir.x, dir.z) > 0.1 ? [dir.x, dir.z] : [Math.cos(a) * 0.5, Math.sin(a) * 0.5];
+    c.pivot = undefined;
+    if (s.def.topple && c.def.surface === 'metal' && c.h > 20) {
+      if (from?.pivot) { c.pivot = from.pivot; c.tilt = from.tilt; } else c.pivot = new THREE.Vector3(c.cx, c.base, c.cz);
+    }
     for (const k of s.cols.cols) if (k.chunk === c.def.id && !k.rubble) k.on = false;
     makeRubble(s, c);
     const size = Math.max(c.h, c.def.max[0] - c.def.min[0], c.def.max[2] - c.def.min[2]);
@@ -176,7 +205,7 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
     ctx.events?.emit?.('world:destroyed', { kind: 'buildingPart', point: mid, size, byPlayer });
     ctx.events?.emitAny?.('landmark:damaged', { id: s.def.id, part: c.def.name, destroyed: true, point: mid });
     if (ctx.camera && ctx.camera.position.distanceTo(mid) < 150 + size * 2) ctx.cam?.shake?.(Math.min(0.8, 0.15 + size / 150), 1.2);
-    for (const n of c.def.supports) { const d = s.chunks.find((k) => k.def.name === n); if (d) collapse(s, d, dir, byPlayer); }
+    for (const n of c.def.supports) { const d = s.chunks.find((k) => k.def.name === n); if (d) collapse(s, d, dir, byPlayer, c); }
     refreshGlare(s);
     if (s.chunks.every((k) => k.def.indestructible || k.state !== 'up')) {
       ctx.events?.emit?.('world:destroyed', { kind: 'building', point: s.center.clone(), size: s.radius, byPlayer });
@@ -265,7 +294,7 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
 
   function repair(s: Site) {
     for (const c of s.chunks) {
-      c.hp = c.def.hp; c.fall = 0; c.state = 'up';
+      c.hp = c.def.hp; c.fall = 0; c.state = 'up'; c.pivot = undefined;
       if (c.rubble) { s.group.remove(c.rubble); c.rubble.geometry.dispose(); c.rubble = undefined; }
     }
     s.cols.clearRubble(); for (const k of s.cols.cols) k.on = true;
@@ -339,7 +368,7 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
         if (s.glare) s.glare.visible = sh.uNight.value > 0.02 || s.lights.some((l) => l.blink > 0);
         if (s.dmg) {
           for (const c of s.chunks) if (c.state === 'falling') {
-            c.fall = Math.min(1, c.fall + dt / Math.min(4, 1.2 + c.h / 40));
+            c.fall = Math.min(1, c.fall + dt / (c.pivot ? 6 : Math.min(4, 1.2 + c.h / 40)));
             if (c.fall >= 1) c.state = 'down';
             writeChunk(s, c);
           }
@@ -364,6 +393,7 @@ export async function createLandmarks(ctx: GameContext): Promise<Landmarks3> {
     },
     dispose() {
       registered?.(); offRepair?.();
+      for (const id of hidden) (ctx.world as { buildings?: { setHidden(id: number, h: boolean): void } }).buildings?.setHidden(id, false);
       for (const s of sites) { repair(s); for (const h of s.live.values()) h.release(); for (const m of s.meshes) m?.geometry.dispose(); s.glare?.geometry.dispose(); }
       ctx.scene.remove(root); baseMat.dispose(); baseDepth.dispose(); glareMat.dispose(); sh.dispose();
     },
@@ -386,7 +416,7 @@ function makeGlareMaterial(sh: Shared) {
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float on = uNight;
-        if (aP.y > 0.0) on = max(uNight, 0.35) * smoothstep(0.35, 0.65, sin(uTime * aP.y) * 0.5 + 0.5);
+        if (aP.y > 0.0) on = max(uNight, 0.03) * smoothstep(0.35, 0.65, sin(uTime * aP.y) * 0.5 + 0.5);
         float d = max(-mv.z, 1.0);
         mv.xyz += normalize(-mv.xyz) * min(d * 0.5, aP.x * 0.6 + 0.5);
         float px = aP.x * uScale / d * 2.5;

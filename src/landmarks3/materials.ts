@@ -112,7 +112,7 @@ export async function loadShared(ctx: GameContext): Promise<Shared> {
 
 /** Per-landmark damage state shared by its materials. */
 export class DamageState {
-  data = new Float32Array(256 * 2 * 4);
+  data = new Float32Array(256 * 3 * 4);
   tex: THREE.DataTexture;
   u = {
     uChunks: { value: null as unknown as THREE.DataTexture },
@@ -121,12 +121,14 @@ export class DamageState {
     uHitN: { value: 0 },
   };
   constructor() {
-    this.tex = new THREE.DataTexture(this.data, 256, 2, THREE.RGBAFormat, THREE.FloatType);
+    this.tex = new THREE.DataTexture(this.data, 256, 3, THREE.RGBAFormat, THREE.FloatType);
     this.tex.needsUpdate = true; this.u.uChunks.value = this.tex;
   }
   set(i: number, collapse: number, dmg: number, px: number, pz: number, base: number, h: number, tx: number, tz: number) {
     this.data.set([collapse, dmg, px, pz], i * 4); this.data.set([base, h, tx, tz], (256 + i) * 4); this.tex.needsUpdate = true;
   }
+  /** Rigid topple about (px, py, pz) toward (dx, dz) by angle a. */
+  topple(i: number, px: number, py: number, pz: number, a: number) { this.data.set([px, py, pz, Math.max(a, 1e-4)], (512 + i) * 4); this.tex.needsUpdate = true; }
 }
 
 const VERT_PARS = /* glsl */`
@@ -151,7 +153,17 @@ if (aSrf.y > 10.5) {
   vec4 c0 = texelFetch(uChunks, ivec2(ci, 0), 0);
   vec4 c1 = texelFetch(uChunks, ivec2(ci, 1), 0);
   vLmDmg = c0.y;
-  if (c0.x > 0.0) {
+  vec4 c2 = texelFetch(uChunks, ivec2(ci, 2), 0);
+  if (c0.x > 0.0 && c2.w > 0.0) {
+    vec2 d = normalize(c1.zw + vec2(1e-5, 0.0));
+    vec3 r = transformed - c2.xyz;
+    float along = dot(r.xz, d), ca = cos(c2.w), sa = sin(c2.w);
+    float na = along * ca + r.y * sa;
+    r.y = r.y * ca - along * sa;
+    r.xz += d * (na - along);
+    transformed = c2.xyz + r;
+    if (c0.x >= 1.0) transformed = vec3(c0.z, c1.x - 50.0, c0.w);
+  } else if (c0.x > 0.0) {
     float t = c0.x;
     float h = max(c1.y, 1.0);
     float rel = clamp((transformed.y - c1.x) / h, 0.0, 1.5);
@@ -468,8 +480,8 @@ else if (lmK == 7 || lmK == 11) {
     vec2 px = vec2(1.5 / 2048.0, 0.0);
     float l0 = dot(c, vec3(0.33));
     float lx = dot(texture(uAtlas, vLmUv + px.xy).rgb, vec3(0.33)), ly = dot(texture(uAtlas, vLmUv + px.yx).rgb, vec3(0.33));
-    lmTN = normalize(vec3((l0 - lx) * 6.0, (l0 - ly) * 6.0, 1.0)); lmR = 0.85;
-    lmAlb *= 0.85 + 0.3 * lmNz.r;
+    lmTN = normalize(vec3((l0 - lx) * 5.0, (l0 - ly) * 5.0, 1.0)); lmR = 0.85;
+    lmAlb *= 2.6 * (0.85 + 0.3 * lmNz.r);
   }
   if (lmK == 7 && lmA == 2) { lmE = c * (0.6 + 1.6 * uNight) * max(lmGlow, 0.3); lmAlb *= 0.2; lmGlow = 0.0; lmR = 0.4; }
   if (lmK == 7 && lmA == 3) { lmE = c * uNight * lmGlow * 1.5; lmGlow = 0.0; }

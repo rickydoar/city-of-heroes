@@ -19,6 +19,8 @@ export interface LandmarkDef {
   exclude?: [number, number, number][];
   /** Multiplier on incoming destruction power (lower = tougher). */
   fragility?: number;
+  /** Collapsing sections topple rigidly about their base, carrying the sections they support. */
+  topple?: boolean;
   /** Camera poses for the dev harness: [eye, target] in local coords. */
   views?: { name: string; eye: [number, number, number]; at: [number, number, number]; fov?: number }[];
 }
