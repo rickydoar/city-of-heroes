@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Powers A harness</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font:12px/1.35 system-ui,sans-serif;color:#eee}
+#hud{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:6px}
+.slot{width:92px;padding:5px;background:rgba(10,12,16,.7);border:1px solid #ffffff30;border-radius:6px;text-align:center}
+.slot svg{width:24px;height:24px;color:#ffb060}.slot b{display:block;color:#aaa;font-weight:500}
+#panel{position:fixed;top:10px;left:10px;width:250px;max-height:calc(100% - 20px);overflow:auto;background:rgba(10,12,16,.78);padding:10px;border-radius:8px}
+#panel select,#panel button,#panel input{width:100%;margin:2px 0;background:#222a;color:#eee;border:1px solid #fff3;padding:3px;box-sizing:border-box}
+#panel button{cursor:pointer;text-align:left}#panel button:hover{background:#fff2}
+#help{position:fixed;right:10px;top:10px;background:rgba(10,12,16,.6);padding:8px;border-radius:6px;max-width:260px}
+#cap{position:fixed;left:28px;bottom:22px;font:600 22px system-ui;letter-spacing:.04em;text-shadow:0 2px 8px #000;color:#fff}
+#cap small{display:block;font:500 13px system-ui;opacity:.8;letter-spacing:.12em;text-transform:uppercase}
+.clean #panel,.clean #help,.clean #hud{display:none}
+</style></head>
+<body><div id="panel"></div><div id="help"></div><div id="hud"></div><div id="cap"></div>
+<script type="module" src="./main.ts"></script></body></html>
