@@ -52,6 +52,10 @@ The world builds walls, windows, sills, lintels, floor bands, pilasters, tower f
 - Sidewalks, medians and paved ground share `paving()` in `src/world/terrain.ts`. Its base albedo is about 0.12 linear.
 - Window and shop interiors are furnished rooms traced per pixel in `src/world/interior.ts`. Furniture is traced within about 45 m and the rooms fade out by 80 m.
 
+## Lakes and Alcatraz
+- `src/world/lakes.ts` lines every inland lake with a sloped mud and turf bank, or stone coping beside paving. Shallows are shaded in the lake water shader. Reeds and stones are built only for lakes within about 250 m. Banks, reeds and stones are visual only.
+- Alcatraz has its own 2 m heightfield (`public/world/island.bin`, made by `tools/world/island.py`) with sea cliffs and ledges. `groundHeight` and collision follow it. Ground under buildings, the recreation yard, the guard tower at the road and paths keeps its original height. The yard and tower positions are copied from the landmark model in `src/landmarks3`, so update `island.py` if they move.
+
 ## Rebuilding the data
 Python 3 with numpy, scipy, shapely, pillow, requests, rasterio, mapbox_earcut, orjson, imagecodecs, pyproj, pyarrow, duckdb and osmium. Go is needed only for the OSM planet fallback. From `tools/world/`:
 
@@ -62,6 +66,7 @@ python shops.py      # storefront signs
 python bake.py       # terrain, buildings, roads, cover
 python curbs.py      # downtown curbs, pavement wear, waterfront quay
 python ground.py     # ground colour and sky visibility
+python island.py     # Alcatraz cliffs
 ```
 
 `curbs.py` reads `streets.json`, `ground-mask.json`, `ground-mask.png` and `street-attributes.json.gz` from `cache/shared/` (or `$WORLD_SHARED_GEO`). They come from the shared geodata set, originally github.com/unable12/slop-sanfrancisco and github.com/duolahypercho/earthonline.

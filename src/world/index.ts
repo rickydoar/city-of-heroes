@@ -61,7 +61,7 @@ export class World implements WorldSystem, GameModule {
 
   async init(progress: (f: number, l: string) => void) {
     progress(0.65, 'Loading materials');
-    await Promise.all([this.gfx.load(), this.terrain.init(), createWater(this.data, this.gfx).then((w) => (this.water = w))]);
+    await Promise.all([this.gfx.load(), this.terrain.init(), createWater(this.data, this.gfx, this.terrain.craters, this.terrain.craterN).then((w) => (this.water = w))]);
     setShops(await (await fetch(assetUrl('tex/shops.json'))).json());
     this.cityMat = cityMaterial(this.gfx, GLASS_TINTS);
     this.roadMat = roadMaterial(this.gfx, this.terrain.craters, this.terrain.craterN);

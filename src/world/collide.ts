@@ -137,6 +137,7 @@ export class Collider {
     return this.ground(x, z) < 0 || !!this.deck(x, z, true);
   }
 
+  private inDetail(x: number, z: number) { const D = this.d.terrain.detail; return !!D && x > D.x0 && x < D.x1 && z > D.z0 && z < D.z1; }
   surfaceKind(x: number, z: number): SurfaceKind {
     if (this.deck(x, z)) return this.deck(x, z)!.k === 1 ? 'wood' : 'concrete';
     if (this.isWater(x, z)) return 'water';
@@ -145,7 +146,7 @@ export class Collider {
       case CV.ROAD: case CV.ASPHALT: return 'asphalt';
       case CV.GRASS: case CV.PITCH: case CV.DRY: case CV.FLOWER: case CV.WET: case CV.FOREST: return 'grass';
       case CV.SAND: case CV.DIRT: case CV.YARD: return 'dirt';
-      case CV.WATER: return 'water';
+      case CV.WATER: return this.inDetail(x, z) ? 'dirt' : 'water';
       default: return 'concrete';
     }
   }

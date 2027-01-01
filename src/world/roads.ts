@@ -58,7 +58,7 @@ export function roadMaterial(g: Gfx, craters: U, craterN: U) {
       else if(r<.07||(kind==4&&abs(x)<.025)) sAlb=vec3(.03);
       sRough=max(gNm.b,sMetal>0.?.4:.85);
     } else if(kind==3||kind==7){
-      if((fl&16)!=0){ samp(8.,uv,1.); sAlb=gAlb*1.25; if(abs(x)>hw-.4*nz2.g-.1) discard; }
+      if((fl&16)!=0){ samp(8.,uv,1.); sAlb=vec3(.15,.125,.095)*clamp(lum(gAlb)/lum(uMat[8].rgb),.6,1.5); if(abs(x)>hw-.4*nz2.g-.1) discard; }
       else if((fl&4)!=0){ samp(26.,uv,1.); sAlb=gAlb*1.5*(.8+.35*nz.r); }
       else { sAlb=paving(uv,gdx,gdy,vW.xz,wdx,wdy,camD,1.5,gNm,sRough); sSpec=.4; }
       if(kind==7) sAlb*=.6+.4*smoothstep(0.,.3,fract(y/.35));
@@ -312,13 +312,18 @@ export function emitRoads(g: Geo, d: WorldData, tile: number, H: GroundFn, detai
   const ct = d.curbs.get(tile);
   if (ct) emitCurbs(g, ct, H, detail);
   for (let i = r.tstart[tile]; i < r.tstart[tile + 1]; i++) {
-    const f = r.f[i], kind = r.kind[i], curbed = r.curb[i], wear = r.wear[i], seed = (i * 37) & 255;
+    const f = r.f[i], curbed = r.curb[i], wear = r.wear[i], seed = (i * 37) & 255;
+    let kind = r.kind[i];
     if (f & RF.BRIDGE) continue;
     if (ct && kind === RK.PATH && !(f & (RF.DIRT | RF.BRICK)) && (r.w[i] < 3 || curbed)) continue;
     if (!detail && (kind === RK.CROSSING || kind === RK.STEPS || kind === RK.PATH || kind === RK.CABLE)) continue;
-    const hw = r.w[i] / 2, lanes = r.lanes[i] & 15, jn = r.lanes[i] >> 4;
+    let hw = r.w[i] / 2;
+    const lanes = r.lanes[i] & 15, jn = r.lanes[i] >> 4;
     const P = roadPoints(d, i, detail ? 4 : 12);
     if (P.length < 2) continue;
+    // Alcatraz's service roads are narrow concrete lanes
+    const D = d.terrain.detail;
+    if (D && kind === RK.SERVICE && P[0].x > D.x0 && P[0].x < D.x1 && P[0].z > D.z0 && P[0].z < D.z1) { kind = RK.PATH; hw = Math.min(hw, 1.8); }
     const len = P[P.length - 1].s;
     const lift = LIFT + (curbed && (kind === RK.CABLE || kind === RK.RAIL) ? WALK_H + 0.03 : kind === RK.CROSSING ? 0.1 : kind === RK.CABLE || kind === RK.RAIL ? 0.09 : kind <= 1 ? 0.07 : kind === 2 ? 0.06 : ct && kind === 3 ? WALK_H + 0.03 : 0.05);
     setRoad(g, kind, f, lanes, jn, hw, len, wear, seed, curbed);

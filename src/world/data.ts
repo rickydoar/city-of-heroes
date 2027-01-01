@@ -49,7 +49,11 @@ export interface Manifest {
 
 export interface Deck { k: number; y: number; v: number[]; r: number[]; t: number[]; minX: number; minZ: number; maxX: number; maxZ: number }
 
+/** Finer heightfield laid over one rectangle of the terrain. */
+export interface Detail { x0: number; z0: number; x1: number; z1: number; nx: number; nz: number; step: number; h: Float32Array; rock: Uint8Array }
+
 export class Terrain {
+  detail: Detail | null = null;
   n: number; step: number; h: Float32Array; maxH: Float32Array; cn: number;
   farN: number; farStep: number; farMinX: number; farMinZ: number; far: Float32Array;
   constructor(m: any, s: any, public minX: number, public minZ: number) {
@@ -76,8 +80,27 @@ export class Terrain {
           if (v > this.maxH[b * this.cn + a]) this.maxH[b * this.cn + a] = v;
     }
   }
+  setDetail(m: any, s: Record<string, any>) {
+    const { x0, z0, nx, nz, step } = m, h = new Float32Array(nx * nz);
+    for (let j = 0; j < nz; j++) {
+      let a = 0;
+      for (let i = 0; i < nx; i++) {
+        a = (a + s.h[j * nx + i]) << 16 >> 16;
+        const v = (h[j * nx + i] = a * m.scale);
+        const c = Math.floor((z0 + j * step - this.minZ) / 64) * this.cn + Math.floor((x0 + i * step - this.minX) / 64);
+        if (v > this.maxH[c]) this.maxH[c] = v;
+      }
+    }
+    this.detail = { x0, z0, x1: x0 + (nx - 1) * step, z1: z0 + (nz - 1) * step, nx, nz, step, h, rock: s.rock };
+  }
   /** Height matching the triangulation of the finest terrain mesh. */
   height(x: number, z: number): number {
+    const D = this.detail;
+    if (D && x >= D.x0 && z >= D.z0 && x < D.x1 && z < D.z1) {
+      const fx = (x - D.x0) / D.step, fz = (z - D.z0) / D.step, i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, o = j * D.nx + i, h = D.h;
+      const a = h[o], b = h[o + 1], c = h[o + D.nx], d = h[o + D.nx + 1];
+      return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+    }
     const fx = (x - this.minX) / this.step, fz = (z - this.minZ) / this.step;
     if (fx < 0 || fz < 0 || fx >= this.n - 1 || fz >= this.n - 1) return this.farHeight(x, z);
     const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, o = j * this.n + i, h = this.h;
@@ -125,10 +148,11 @@ export async function loadWorld(progress: (f: number, l: string) => void): Promi
   const m: Manifest = await (await fetch(assetUrl('manifest.json'))).json();
   const [minX, minZ] = m.bounds, T = m.tile, NT = m.nt;
   let done = 0;
-  const files = ['terrain.bin', 'cover.bin', 'buildings.bin', 'roads.bin', 'decks.json.gz', 'curbs.bin'];
+  const files = ['terrain.bin', 'cover.bin', 'buildings.bin', 'roads.bin', 'decks.json.gz', 'curbs.bin', 'island.bin'];
   const bufs = await Promise.all(files.map((f) => fetchGz(f).then((b) => { progress(0.1 + 0.5 * (++done / files.length), 'Loading San Francisco'); return b; })));
   const [tr, cv, bd, rd] = bufs.slice(0, 4).map(unpack);
   const terrain = new Terrain(tr.meta, tr.s, minX, minZ);
+  const isl = unpack(bufs[6]); terrain.setDetail(isl.meta, isl.s);
 
   const s = bd.s, n = s.nv.length;
   const b: Buildings = {

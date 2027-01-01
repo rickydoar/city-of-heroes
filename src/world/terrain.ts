@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WorldData, CV } from './data';
+import { WorldData, CV, Detail } from './data';
 import { Gfx, patch, loadTex } from './gfx';
 
 export const MAX_CRATERS = 24;
@@ -15,12 +15,16 @@ export class TerrainView {
   constructor(private d: WorldData, private g: Gfx) {
     const cov = new THREE.DataTexture(d.cover, d.coverN, d.coverN, THREE.RedFormat, THREE.UnsignedByteType);
     cov.magFilter = cov.minFilter = THREE.NearestFilter; cov.needsUpdate = true;
-    this.mat = patch(g, {
-      key: 'terrain',
-      uniforms: { tCover: { value: cov }, uCoverN: { value: d.coverN }, uCraters: this.craters, uCraterN: this.craterN },
-      fHead: TERRAIN_HEAD, surf: TERRAIN_SURF,
-    });
+    const uniforms = { tCover: { value: cov }, uCoverN: { value: d.coverN }, uCraters: this.craters, uCraterN: this.craterN };
+    this.mat = patch(g, { key: 'terrain', uniforms, fHead: TERRAIN_HEAD, surf: TERRAIN_SURF });
+    if (d.terrain.detail) {
+      const mat = patch(g, { key: 'island', uniforms, vHead: 'attribute float aRock; varying float vRock;', vMain: 'vRock=aRock;',
+        fHead: TERRAIN_HEAD + ISLAND_HEAD, surf: TERRAIN_SURF + ISLAND_SURF });
+      this.island = [1, 2, 4].map((s) => { const m = new THREE.Mesh(islandGeo(d.terrain.detail!, s), mat); m.receiveShadow = true; m.castShadow = g.q.shadows && s < 4; m.matrixAutoUpdate = false; m.visible = false; m.name = 'island'; return m; });
+      this.group.add(...this.island);
+    }
   }
+  private island: THREE.Mesh[] = [];
 
   async init() {
     const far = await loadTex('far.webp', true);
@@ -73,8 +77,12 @@ export class TerrainView {
       const dx = T.at(gi + stride, gj) - T.at(gi - stride, gj), dz = T.at(gi, gj + stride) - T.at(gi, gj - stride), s = 2 * T.step * stride;
       const l = Math.hypot(dx, s, dz); nor[o] = -dx / l; nor[o + 1] = s / l; nor[o + 2] = -dz / l;
     }
-    const idx: number[] = [];
-    for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i; idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
+    const idx: number[] = [], D = T.detail;
+    for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+      const a = j * n + i;
+      if (D) { const x = pos[a * 3], z = pos[a * 3 + 2], s = T.step * stride; if (x >= D.x0 && z >= D.z0 && x + s <= D.x1 && z + s <= D.z1) continue; }
+      idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
+    }
     // skirts hide LOD cracks
     let k = n * n;
     const edge = (f: (t: number) => number, flip: boolean) => {
@@ -96,6 +104,12 @@ export class TerrainView {
     const T = this.d.terrain, N = (T.n - 1) * T.step / this.C;
     const alt = Math.max(0, cam.y - T.height(cam.x, cam.z));
     const sc = this.g.q.mid / 1600;
+    const D = T.detail;
+    if (D) {
+      const dist = Math.hypot(Math.max(D.x0 - cam.x, 0, cam.x - D.x1), Math.max(D.z0 - cam.z, 0, cam.z - D.z1), alt * 0.5) / Math.max(0.6, sc);
+      const l = dist < 900 ? 0 : dist < 2500 ? 1 : 2;
+      this.island.forEach((m, i) => (m.visible = i === l));
+    }
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const cx = T.minX + (i + 0.5) * this.C, cz = T.minZ + (j + 0.5) * this.C;
       const dist = Math.hypot(Math.max(0, Math.abs(cam.x - cx) - 256), Math.max(0, Math.abs(cam.z - cz) - 256), alt * 0.7) / Math.max(0.6, sc);
@@ -109,6 +123,25 @@ export class TerrainView {
       this.group.add(mesh); this.chunks.set(key, { mesh, lod });
     }
   }
+}
+
+function islandGeo(D: Detail, s: number) {
+  const nx = Math.ceil((D.nx - 1) / s) + 1, nz = Math.ceil((D.nz - 1) / s) + 1;
+  const pos = new Float32Array(nx * nz * 3), nor = new Float32Array(nx * nz * 3), rock = new Float32Array(nx * nz), idx: number[] = [];
+  const at = (i: number, j: number) => D.h[Math.min(D.nz - 1, Math.max(0, j)) * D.nx + Math.min(D.nx - 1, Math.max(0, i))];
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const gi = Math.min(D.nx - 1, i * s), gj = Math.min(D.nz - 1, j * s), o = j * nx + i;
+    pos.set([D.x0 + gi * D.step, at(gi, gj), D.z0 + gj * D.step], o * 3);
+    const dx = at(gi + s, gj) - at(gi - s, gj), dz = at(gi, gj + s) - at(gi, gj - s), w = 2 * D.step * s, l = Math.hypot(dx, w, dz);
+    nor.set([-dx / l, w / l, -dz / l], o * 3);
+    rock[o] = D.rock[gj * D.nx + gi] / 255;
+    if (i < nx - 1 && j < nz - 1 && Math.max(at(gi, gj), at(gi + s, gj), at(gi, gj + s), at(gi + s, gj + s)) > -6) idx.push(o, o + nx, o + 1, o + 1, o + nx, o + nx + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('aRock', new THREE.BufferAttribute(rock, 1));
+  g.setIndex(idx); g.computeBoundingSphere();
+  return g;
 }
 
 export const CRATER_GLSL = /* glsl */ `
@@ -260,6 +293,47 @@ craters(p,true,sAlb,sRough);
 // distant street lighting
 float cityGlow=smoothstep(.95,.6,vis.r);
 sEmis=sAlb*vec3(1.,.65,.35)*uNight*cityGlow*.25*smoothstep(300.,1500.,camD);
+`;
+
+const ISLAND_HEAD = /* glsl */ `
+varying float vRock;
+vec3 cliffTex(vec3 p, vec3 w, float sc){
+  return texture(tAlb,vec3(p.zy*sc,6.)).rgb*w.x+texture(tAlb,vec3(p.xz*sc,6.)).rgb*w.y+texture(tAlb,vec3(p.xy*sc,6.)).rgb*w.z;
+}
+`;
+// Greywacke cliffs: triplanar rock, tilted strata, vertical joints, scrub on the ledges and a wet tide line.
+const ISLAND_SURF = /* glsl */ `
+{
+  vec3 fn=normalize(cross(dFdx(vW),dFdy(vW))); if(dot(fn,gN)<0.) fn=-fn;
+  vec3 bw=pow(abs(gN),vec3(4.)); bw/=bw.x+bw.y+bw.z;
+  float ml=lum(uMat[6].rgb);
+  float r1=clamp(lum(cliffTex(vW,bw,.11))/ml,.4,2.), r2=clamp(lum(cliffTex(vW+7.3,bw,.027))/ml,.5,1.8);
+  vec4 m1=texture(tNoise,vW.xz*.02), m2=texture(tNoise,vW.xz*.09+vW.y*.03);
+  float steep=1.-mix(gN.y,fn.y,.5);
+  float rk=smoothstep(.3,.55,vRock*.8+(steep-.1)*1.8+(m2.r-.5)*.9+(r2-1.)*.3);
+  rk*=smoothstep(.02,.2,vRock);
+  // strata dip across the island
+  float sy=vW.y*.55+vW.x*.12+vW.z*.07+(m1.r-.5)*5.+(r1-1.)*.5;
+  float band=h11(floor(sy)), ledge=smoothstep(0.,.25,fract(sy));
+  float joint=texture(tNoise,vec2((vW.x*.8+vW.z*.6+vW.y*.5)*.06,vW.y*.03)).g;
+  vec3 stone=mix(vec3(.11,.105,.098),vec3(.17,.155,.135),band*.5+m1.g*.5);
+  stone*=mix(1.,r1,.8)*mix(1.,r2,.7)*(.72+.28*ledge)*(.8+.3*smoothstep(.3,.6,joint));
+  // scrub clinging to flatter ground
+  float scrub=smoothstep(.45,.6,m2.g*.6+m1.g*.4)*smoothstep(.5,.15,steep);
+  vec3 green=mix(vec3(.05,.065,.03),vec3(.13,.115,.07),smoothstep(.4,.6,m1.r))*(.7+.6*m2.b);
+  int c0=coverAt(p);
+  bool built=c0==8||c0==13;
+  if(!built){ sAlb=mix(sAlb,green,.7); }
+  rk*=1.-scrub*.8;
+  sAlb=mix(sAlb,stone,rk);
+  vec2 bump=vec2(texture(tNoise,vW.zy*.21).g-.5,texture(tNoise,vW.xy*.23+.4).r-.5);
+  vec3 rn=normalize(mix(gN,fn,.45)+vec3(bump.x,(ledge-.5)*.5,bump.y)*1.1);
+  sN=normalize(mix(sN,rn,rk));
+  sRough=mix(sRough,.9,rk); sSpec=mix(sSpec,.5,rk);
+  sAO*=mix(1.,.7+.3*ledge,rk);
+  float tide=1.-smoothstep(.6,2.6,vW.y+(m2.r-.5)*1.5);
+  sAlb=mix(sAlb,sAlb*vec3(.35,.37,.33),tide); sRough=mix(sRough,.55,tide);
+}
 `;
 
 export function coverAt(d: WorldData, x: number, z: number) {

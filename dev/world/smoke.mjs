@@ -59,6 +59,10 @@ const res = await page.evaluate(() => {
     const f = t.tiers.at(-1).footprint, cx = f.reduce((a, v) => a + v[0], 0) / f.length, cz = f.reduce((a, v) => a + v[1], 0) / f.length;
     ok('tiered tower top', Math.abs(w.floorHeight(cx, cz) - t.topY) < 0.01);
   }
+  const D = w.data.terrain.detail, ax = -1363.6, az = -4279.2, ay = w.groundHeight(ax, az);
+  ok('Alcatraz detail terrain', D && ay > 20 && !w.isWater(ax, az) && w.isWater(D.x0 + 4, D.z0 + 4), ay.toFixed(1));
+  const down = w.raycast(V(ax - 60, 200, az - 60), V(0, -1, 0), 400);
+  ok('raycast hits Alcatraz', down && Math.abs(down.point.y - w.floorHeight(ax - 60, az - 60)) < 1.5, down?.point.y.toFixed(1));
   let t0 = performance.now();
   for (let i = 0; i < 20000; i++) w.floorHeight(300 + (i % 200) * 3, -700 + Math.floor(i / 200) * 4);
   ok('floorHeight cost (us)', true, ((performance.now() - t0) / 20).toFixed(2));
@@ -66,6 +70,7 @@ const res = await page.evaluate(() => {
   for (let i = 0; i < 2000; i++) w.raycast(V(500, 60, -500), V(Math.cos(i), -0.1, Math.sin(i)), 500);
   ok('raycast cost (us)', true, ((performance.now() - t0) / 2).toFixed(1));
   g.go([400, -3, -600, 600, 30, -640]); g.frame(0.016); g.setNight(1); g.frame(0.016);
+  g.setNight(0); g.go([-3400, 30, -1600, -3550, 5, -1640]); g.frame(0.016); g.go([-1213, 20, -3860, ax, 30, az]); g.frame(0.016);
   return out;
 });
 for (const r of res) console.log(r.pass ? 'ok  ' : 'FAIL', r.name, r.info);
