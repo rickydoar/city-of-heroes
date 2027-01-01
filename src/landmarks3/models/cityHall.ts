@@ -1,21 +1,21 @@
 import { type Builder, type Surf, type P2, type V3, CUT, toPts, obb, rect, ngon } from '../builder';
 import { S, metal, shade, lamp, facade, holedWall, decal, stairs, flag, type Hole } from '../kit';
 import type { LandmarkDef, Geo } from '../types';
-import { GRANITE, PI, stone, trim, gilt, BRONZE, slab, boss, mould, cornProf, disc, ring, blob, limb, doric, FRONT_ARC, win, archOpen, rusticate, entablature, balus, giltRail, swag, pediment, finial, roundel, scrollBand } from './cityHallKit';
+import { GRANITE, PI, stone, trim, gilt, slab, boss, mould, cornProf, disc, ring, blob, limb, doric, FRONT_ARC, win, archOpen, rusticate, entablature, balus, giltRail, pediment, finial, roundel, scrollBand, carve } from './cityHallKit';
 
 // Vertical rhythm (m above the entrance grade).
 const BASE = 10, COLTOP = 22, ENT = 26, ROOF = 30;
 const PCOL = 26.5, PENT = 31.5, PAPEX = 38.3;
 const HX = 43, HZ = 61, WX = 20, WZ0 = 20, WZ1 = 37.5, HZ_HALL = 15.5, CZ = 47.5;
 
-const ROOFS = S('tar', 0x77756f, { wear: 0.7, glow: 0 });
-const LEAD = S('metal', 0x6c747c, { wear: 0.5, rough: 0.55, glow: 0 });
-const DOME_C = 0x6a737e;
+const ROOFS = S('tar', 0x77756f, { wear: 0.8, glow: 0 });
+const LEAD = S('metal', 0x6c747c, { wear: 0.7, rough: 0.55, glow: 0 });
+const DOME_C = 0x66707c;
 
 interface Ctx { b: Builder; bot: number; lit: number }
-const baseS = (c: Ctx) => stone(0.12 * c.lit, { color: shade(GRANITE, 0.95), wear: 0.45 });
-const wallS = (c: Ctx) => stone(0.85 * c.lit, { ao: 0.92 });
-const colS = (c: Ctx) => trim(0.5 * c.lit);
+const baseS = (c: Ctx) => stone(0.12 * c.lit, { color: shade(GRANITE, 0.95), wear: 0.75 });
+const wallS = (c: Ctx) => stone(1 * c.lit, { ao: 0.92 });
+const colS = (c: Ctx) => trim(0.4 * c.lit);
 const entS = (c: Ctx) => trim(0.4 * c.lit);
 const attS = (c: Ctx) => stone(0.15 * c.lit);
 
@@ -25,7 +25,7 @@ function side(b: Builder, a: P2, c: P2, fn: (len: number) => void) { b.edge(a, c
 function plinth(c: Ctx, x0: number, x1: number, z = 0.35) {
   const { b } = c;
   b.set(S('concrete', shade(GRANITE, 0.85), { glow: 0.06, wear: 0.6 }));
-  b.aabb(x0, c.bot, z - 3, x1, 1.6, z, 'k');
+  b.aabb(x0, c.bot, z - 3, x1, 1.6, z, 'bk');
   if (b.hi) b.sweep([[x0, z], [x1, z]], 1.6, [[0, 0], [-0.2, 0.25]], false);
 }
 
@@ -40,14 +40,14 @@ function groundStorey(c: Ctx, len: number, bays: number[], ww = 2.1) {
     if (b.hi) b.with(trim(0.15 * c.lit), () => b.extrude([[(h[0] + h[2]) / 2 - 0.25, h[3]], [(h[0] + h[2]) / 2 + 0.25, h[3]], [(h[0] + h[2]) / 2 + 0.35, h[3] + 0.8], [(h[0] + h[2]) / 2 - 0.35, h[3] + 0.8]], 0, 0.22));
   }
   b.set(trim(0.15 * c.lit));
-  b.aabb(0, BASE - 0.7, -3, len, BASE - 0.3, 0.15, 'kt');
+  b.aabb(0, BASE - 0.7, -3, len, BASE - 0.3, 0.15, 'ktb');
   mould(b, 0, len, BASE - 0.3, 0.15, [[0, 0], [0.3, 0.1], [0.3, 0.3], [-0.2, 0.3]], false);
   b.floor(0, -3, len, 0, BASE);
 }
 
 /** Two storeys of windows between columns. */
 function orderWall(c: Ctx, len: number, bays: number[], z: number, top = COLTOP, ww = 2.1) {
-  const { b } = c, w = wallS(c), t = trim(0.8 * c.lit);
+  const { b } = c, w = wallS(c), t = trim(0.95 * c.lit);
   b.at(0, 0, z, 0, () => {
     const h1 = 4.6, y2 = BASE + 7.2;
     const holes: Hole[] = [];
@@ -57,7 +57,7 @@ function orderWall(c: Ctx, len: number, bays: number[], z: number, top = COLTOP,
     if (b.hi) b.with(t, () => {
       for (const x of bays) {
         boss(b, x - ww / 2 - 0.2, BASE + 6.3, x + ww / 2 + 0.2, y2 - 0.3, 0, 0.08);
-        roundel(b, x, top - 0.75, 0, 0.45, true);
+        carve(b, 'swag', x - ww / 2 - 0.3, y2 + 3.45, x + ww / 2 + 0.3, top - 0.1, 0.02, t, [0, 0.45, 1, 1]);
       }
     });
   });
@@ -186,7 +186,7 @@ function portico(c: Ctx, depth: number, arched: boolean, seed: number) {
         decal(b, 'bronzeDoor', x - r, FL, x + r, top, b.lo ? 0.04 : -1.2, { glow: 0.5 });
         if (!b.lo) b.with(t, () => { slab(b, x - r - 0.4, FL, x - r, top, 0, 0.25); slab(b, x + r, FL, x + r + 0.4, top, 0, 0.25); slab(b, x - r - 0.5, top, x + r + 0.5, top + 0.6, 0, 0.3); });
       }
-      b.light(x, 5.5, 1.5, 0xffc080, { intensity: x === 0 ? 60 : 0, range: 25, glare: 1.2 });
+      b.light(x, 5.5, 1.5, 0xffc080, { intensity: x === 0 ? 40 : 0, range: 25, glare: 0.6 });
     }
     // balcony with consoles
     b.set(t);
@@ -197,11 +197,11 @@ function portico(c: Ctx, depth: number, arched: boolean, seed: number) {
       b.extrude([[0, 0], [0, -2.2], [0.3, -2.2], [0.45, -1.2], [0.9, -0.5], [1.2, -0.3], [1.2, 0]], -0.4, 0.4, { back: true });
       b.pop();
     }
-    if (b.hi) for (const x of bays) for (const sd of [-1, 1]) swag(b, x + sd * 1.5, BASE - 0.8, 1.6, 0.5, 0.1, 0.18);
+    if (!arched) for (const x of bays) carve(b, 'frieze', x - 2, 7.9, x + 2, BASE - 0.7, 0.12, t, [0, 0.5, 1, 0.85]);
     giltRail(b, -8.8, 8.8, BASE, 1.15, 1.2);
     // steps
     const g = Math.min(b.groundAt(0, 3), FL - 0.3);
-    b.set(S('concrete', 0xa29f98, { glow: 0.1, wear: 0.4 }));
+    b.set(S('concrete', 0xa29f98, { glow: 0.1, wear: 0.6 }));
     b.aabb(-9, c.bot, 0, 9, FL, 1.2, 'bk');
     b.solid(0, 0.6, 18, 1.2, c.bot, FL);
     const ze = stairs(b, -9, 9, FL, Math.max(g, FL - 3), 1.2, 0.36, 0.16, c.bot);
@@ -218,7 +218,7 @@ function portico(c: Ctx, depth: number, arched: boolean, seed: number) {
   b.at(hw, 0, 0.3, PI / 2, () => rusticate(b, 0, depth + 0.3, FL, BASE - 0.6, [], s, 0.7));
 
   // colonnade
-  const wz = back + 0.6;
+  const wz = back + 0.3;
   for (const x of xs) {
     b.set(trim(0.4)); b.box(x, BASE, -1.1, 2.1, 0.8, 2.1);
     doric(b, x, BASE + 0.8, -1.1, 0.85, PCOL - BASE - 0.8, { s: trim(0.75), flutes: 20 });
@@ -257,7 +257,7 @@ function portico(c: Ctx, depth: number, arched: boolean, seed: number) {
 
 function cartouche(b: Builder, x: number, y: number, z: number, s: Surf) {
   if (b.lo) return;
-  b.with({ ...s, ao: 0.75 }, () => b.panel(x - 1.9, y - 2.3, x + 1.9, y + 2.3, z + 0.02));
+  carve(b, 'swag', x - 1.95, y - 2.4, x + 1.95, y + 2.4, z + 0.02, s, [0.05, 0, 0.95, 1]);
   b.with(s, () => {
     const seg = b.q(16, 10, 6);
     disc(b, x, y, z + 0.03, 1.05, 1.5, seg, 0.15);
@@ -289,7 +289,7 @@ function hall(c: Ctx, sd: number) {
   const { b } = c;
   const rot = sd > 0 ? PI / 2 : -PI / 2;
   const len = HX - WX;
-  mass(c, sd * WX, sd * HX, -HZ_HALL, HZ_HALL, {}, 34);
+  mass(c, sd * WX, sd * HX, -HZ_HALL, HZ_HALL, sd > 0 ? { e: 0.8 } : { w: 0.8 }, 34);
   b.at(sd * HX, 0, 0, rot, () => {
     // front shoulders
     for (const [a, e] of [[-HZ_HALL, -12.4], [12.4, HZ_HALL]]) {
@@ -300,7 +300,11 @@ function hall(c: Ctx, sd: number) {
         b.set(stone(0.35 * c.lit)); b.aabb(0, BASE, -1.6, l, PCOL, 0, 'bkt');
         b.set(baseS(c)); b.aabb(0, c.bot, -1.6, l, BASE, 0, 'bkt');
         entablature(b, 0, l, PCOL, 0, PENT - PCOL, entS(c), { depth: 1.6, ends: true });
-        if (b.hi) { b.set(trim(0.4)); ring(b, l / 2, PCOL - 2, 0, 0.7, 0.7, 0.25, 0.2, 12); }
+        if (!b.lo) {
+          b.set(trim(0.4)); ring(b, l / 2, PCOL - 2, 0, 0.7, 0.7, 0.25, 0.2, 12);
+          for (const x of [0.45, l - 0.45]) slab(b, x - 0.4, BASE, x + 0.4, PCOL, 0, 0.2, 'kbt');
+          carve(b, 'swag', 0.95, PCOL - 5, l - 0.95, PCOL - 3.3, 0.02, trim(0.35), [0.1, 0.45, 0.5, 1]);
+        }
       });
     }
     b.solid(0, 0.7, HZ_HALL * 2, 1.4, c.bot, PENT);
@@ -310,7 +314,7 @@ function hall(c: Ctx, sd: number) {
   // exposed upper walls of the hall
   const p = rect(sd * (WX + len / 2), 0, len, HZ_HALL * 2);
   b.set(trim(0.25)); b.sweep(p, 33.2, cornProf(b, 0.6, 0.8));
-  b.walls(p, 34, (l) => balus(b, 0.3, l - 0.3, 0, -0.3, 1.1, trim(0.25)));
+  if (!b.lo) b.walls(p, 34, (l) => balus(b, 0.3, l - 0.3, 0, -0.3, 1.1, trim(0.25)));
   b.set(LEAD); b.taper(sd * (WX + len / 2), 34, 0, len - 3, 20, len - 5, 6, 3.5);
   b.solid(sd * (WX + len / 2), 0, 20, len - 3, 33, 37.5, { gable: 0.35, rot: PI / 2 });
   // side faces above the wings
@@ -339,14 +343,14 @@ function podium(b: Builder) {
   b.set(s); b.prism(oct, 32.5, 40.5, { roof: ROOFS });
   b.set(t); b.sweep(oct, 39.4, cornProf(b, 0.8, 1.1));
   b.sweep(oct, 35, [[0, 0], [0.3, 0.1], [0.3, 0.5], [0, 0.6]]);
-  b.walls(oct, 40.5, (l) => balus(b, 0.4, l - 0.4, 0, -0.4, 1.2, t));
+  if (!b.lo) b.walls(oct, 40.5, (l) => balus(b, 0.4, l - 0.4, 0, -0.4, 1.2, t));
   if (!b.lo) b.walls(oct, 0, (l) => {
     b.set(t);
     const n = Math.max(2, Math.round(l / 4.5));
     for (let i = 0; i < n; i++) {
       const x = (i + 0.5) * l / n;
       boss(b, x - 1.5, 36.3, x + 1.5, 38.7, 0, 0.15);
-      roundel(b, x, 37.5, 0.15, 0.8, true);
+      carve(b, 'swag', x - 1.4, 36.4, x + 1.4, 38.6, 0.17, t, [0, 0.3, 1, 1]);
     }
   });
   // corner blocks
@@ -386,7 +390,7 @@ function drum(b: Builder) {
       b.quad([-bw / 2, y1, 0], [bw / 2, y1, 0], [bw / 2, y1, 0.3], [-bw / 2, y1, 0.3]);
       if (!b.lo) {
         b.aabb(-bw / 2, y1 + 0.5, 0.3, bw / 2, y1 + 0.7, 0.42, 'klr');
-        for (const x of [-1.1, 0, 1.1]) roundel(b, x, y1 + 1.3, 0.3, 0.38, true);
+        for (const x of [-1.1, 0, 1.1]) roundel(b, x, y1 + 1.3, 0.3, 0.42, true, trim(0.6));
       }
       b.sweep([[-bw / 2 - 0.1, 0.3], [bw / 2 + 0.1, 0.3]], y2 - 0.7, cornProf(b, 0.7, 0.7, 1), false);
       balus(b, -bw / 2 + 1.2, bw / 2 - 1.2, y0, 1.6, 1.1, trim(0.4), []);
@@ -396,12 +400,12 @@ function drum(b: Builder) {
     const diag = i % 2 === 1;
     around(b, pa, R, () => {
       const pw = diag ? 2.5 : 1.5, out = diag ? 2.0 : 1.5;
-      b.set(trim(0.45)); b.aabb(-pw / 2 - 0.1, y0, -0.3, pw / 2 + 0.1, y0 + 1.2, out + 0.2, 'bk');
+      b.set(trim(0.45)); b.aabb(-pw / 2 - 0.1, y0, -0.3, pw / 2 + 0.1, y0 + 1.2, out + 0.2, b.lo ? 'bklr' : 'bk');
       b.set(w); if (!b.lo) b.aabb(-pw / 2 + 0.1, y0 + 1.2, -0.3, pw / 2 - 0.1, y1, 0.7, 'bkt');
       const cols = diag && !b.lo ? [-0.62, 0.62] : [0];
       for (const x of cols) doric(b, x, y0 + 1.2, out - 0.55, diag ? 0.5 : 0.58, y1 - y0 - 1.2, { s: cs, corinthian: true, flutes: 0, arc: [-PI / 2 - 2.3, -PI / 2 + 2.3] });
-      b.set(trim(0.6)); b.aabb(-pw / 2, y1, -0.3, pw / 2, y2 - 0.7, out, 'kt');
-      b.sweep([[-pw / 2, 0.3], [-pw / 2, out], [pw / 2, out], [pw / 2, 0.3]], y2 - 0.7, cornProf(b, 0.5, 0.7), false);
+      b.set(trim(0.6)); b.aabb(-pw / 2, y1, -0.3, pw / 2, y2 - 0.7, out, b.lo ? 'ktb' : 'kt');
+      if (b.lo) b.aabb(-pw / 2 - 0.3, y2 - 0.7, 0.3, pw / 2 + 0.3, y2, out + 0.3, 'k'); else b.sweep([[-pw / 2, 0.3], [-pw / 2, out], [pw / 2, out], [pw / 2, 0.3]], y2 - 0.7, cornProf(b, 0.5, 0.7), false);
       b.floor(-pw / 2, -0.5, pw / 2, out, y2);
       b.set(trim(0.5)); if (!b.lo) b.box(0, y2, out - 0.6, 1.1, 0.9, 1.1);
       if (!b.lo || diag) finial(b, 0, y2 + (b.lo ? 0 : 0.9), out - 0.6, diag ? 1.35 : 1.05);
@@ -418,7 +422,7 @@ function drum(b: Builder) {
       b.set(trim(0.6));
       if (!b.lo) {
         boss(b, -aw / 2 + 0.8, y2 + 0.7, aw / 2 - 0.8, ya - 0.9, 0, 0.1);
-        swag(b, 0, ya - 1.5, aw - 2.6, 0.9, 0.1, 0.22);
+        carve(b, 'swag', -aw / 2 + 0.9, y2 + 0.8, aw / 2 - 0.9, ya - 1.0, 0.12, trim(0.6), [0, 0.4, 1, 1]);
         b.aabb(aw / 2 - 0.5, y2, -0.2, aw / 2 + 0.5, ya - 0.5, 0.45, 'bkt');
       }
     });
@@ -429,7 +433,7 @@ function drum(b: Builder) {
   b.solidCyl(0, 0, 14.3, y2 - 0.5, 60.6);
 }
 
-const DY = 60.6, DR = 13.6, DH = 15.2, DTOP = 1.18; // radians of the ellipse
+const DY = 60.6, DR = 13.6, DH = 15.8, DTOP = 1.16; // radians of the ellipse
 function domePt(a: number, t: number, off = 0): V3 {
   const e = t * DTOP, ce = Math.cos(e), se = Math.sin(e);
   // slightly stilted Baroque profile
@@ -438,7 +442,7 @@ function domePt(a: number, t: number, off = 0): V3 {
 }
 
 function dome(b: Builder) {
-  const shell = metal(DOME_C, 0.2, 0.55, { glow: 0.45, wear: 0.4 });
+  const shell = metal(DOME_C, 0.2, 0.55, { glow: 0.45, wear: 0.6 });
   const rib = metal(shade(DOME_C, 1.1), 0.2, 0.55, { glow: 0.5, wear: 0.3 });
   const g = gilt(1);
   const nv = b.q(14, 8, 5), nu = b.q(4, 2, 1);
@@ -447,7 +451,7 @@ function dome(b: Builder) {
   b.grid(NB * nu, nv, (u, v) => domePt(u * PI * 2, v), { su: 85, sv: 18 });
   if (b.hi) {
     b.set(metal(shade(DOME_C, 0.9), 0.2, 0.55, { glow: 0.4, wear: 0.4 }));
-    for (let i = 0; i < NB * 6; i++) { const a = (i + 0.5) / (NB * 6) * PI * 2; b.grid(1, nv, (u, v) => domePt(a + (u - 0.5) * 0.006, v, 0.03)); }
+    for (let i = 0; i < NB * 4; i++) { const a = (i + 0.5) / (NB * 4) * PI * 2; b.grid(1, nv, (u, v) => domePt(a + (u - 0.5) * 0.006, v, 0.03)); }
   }
   const strip = (a0: number, a1: number, t0: number, t1: number, off: number, n = nv) =>
     b.grid(1, n, (u, v) => domePt(a0 + (a1 - a0) * u, t0 + (t1 - t0) * v, off), { su: 1, sv: 10 });
@@ -456,10 +460,10 @@ function dome(b: Builder) {
     // raised rib
     const rw = 0.045;
     b.set(rib);
-    strip(ra - rw, ra + rw, 0, 1, 0.3);
+    if (!b.lo) strip(ra - rw, ra + rw, 0, 1, 0.3);
     if (!b.lo) for (const s of [-1, 1]) b.grid(1, nv, (u, v) => domePt(ra + s * rw, v, s > 0 ? 0.3 * (1 - u) : 0.3 * u));
     b.set(g);
-    if (b.lo) strip(ra - 0.02, ra + 0.02, 0, 1, 0.36, 5);
+    if (b.lo) strip(ra - 0.02, ra + 0.02, 0, 1, 0.36, 3);
     else {
       strip(ra - 0.012, ra + 0.012, 0.02, 0.98, 0.34);
       // gilded panel frame
@@ -534,7 +538,7 @@ function lantern(b: Builder) {
   b.set(body);
   b.lathe(0, yA, 0, [[2.5, 0], [2.5, 4.6]], 8, { flat: true, rot: PI / 8 });
   for (let i = 0; i < 4; i++) around(b, i * PI / 2, 2.32, () => {
-    b.set(lamp(0x6a5040, 0.5)); b.panel(-0.75, yA + 0.6, 0.75, yA + 3.2, 0.03); disc(b, 0, yA + 3.2, 0.03, 0.75, 0.75, 10);
+    b.set(lamp(0x5a4a3a, 0.25)); b.panel(-0.75, yA + 0.6, 0.75, yA + 3.2, 0.03); disc(b, 0, yA + 3.2, 0.03, 0.75, 0.75, 10);
     b.set(g);
     if (!b.lo) { ring(b, 0, yA + 3.2, 0, 0.75, 0.75, 0.25, 0.25, 8, 0, PI); slab(b, -1, yA + 0.4, 1, yA + 0.65, 0, 0.3); blob(b, 0, yA + 1.6, 0.05, 0.3, 0.8, 0.3, 6); }
   });
@@ -558,10 +562,10 @@ function lantern(b: Builder) {
   // gold torch finial
   b.set(g);
   const fh = 93.7 - yD;
-  b.lathe(0, yD - 0.1, 0, ([[0.6, 0], [0.35, 0.12], [0.22, 0.25], [0.3, 0.45], [0.5, 0.62], [0.3, 0.7], [0.32, 0.8], [0.02, 1.02]] as P2[]).map(([r, h]) => [r, h * fh] as P2), b.q(12, 8, 5));
+  b.lathe(0, yD - 0.1, 0, ([[0.6, 0], [0.35, 0.12], [0.22, 0.25], [0.3, 0.45], [0.5, 0.62], [0.3, 0.7], [0.32, 0.8], [0.02, 1.02]] as P2[]).map(([r, h]) => [r, h * fh] as P2), b.q(12, 8, 4));
   b.solidCyl(0, 0, 3.6, y0 - 1, yB);
   b.solidCyl(0, 0, 1.4, yB, 93.7, { gable: 4 });
-  b.light(0, yA + 2.5, 0, 0xffc070, { glare: 5 });
+  b.light(0, yA + 2.5, 0, 0xffc070, { glare: 1.5 });
 }
 
 export const cityHall: LandmarkDef = {
@@ -591,7 +595,7 @@ export const cityHall: LandmarkDef = {
     mn = Math.min(mn, inner.min);
     const y = Math.max(sum / n, mx - 1.5);
     b.move(0, y, 0);
-    b.aoBase = y; b.aoRange = 4; b.aoMin = 0.7; b.glowTint = 0;
+    b.aoBase = y; b.aoRange = 5; b.aoMin = 0.65; b.glowTint = 0; b.wear = 0.6;
     const c: Ctx = { b, bot: mn - y - 4, lit: 1 };
     const chunk = (name: string, hp: number, supports: string[] = []) => b.chunk(name, { hp, surface: 'concrete', color: GRANITE, supports });
 

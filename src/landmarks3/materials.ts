@@ -6,14 +6,14 @@ import { LAYERS, type Layer, type P2 } from './builder';
 const LAYER_PARAMS: Record<Layer, [number, number, number, number]> = {
   plaster: [3, 1, 0, 0.8], ashlar: [4, 0.6, 0.45, 1.2], concrete: [4, 1, 0.1, 0.8], worn: [5, 1, 0, 1],
   brick: [1.6, 0.6, 0.5, 1.2], siding: [2.4, 0.9, 0, 1.3], paint: [1.5, 0.9, 0, 0.5], shingle: [5, 1, 0, 1.2],
-  slate: [4, 1, 0.15, 1], clay: [3, 0.9, 0, 1.2], metal: [3, 1, 0.05, 0.6], rust: [3, 1, 0.35, 1],
+  slate: [4, 1, 0.15, 1], clay: [4.5, 0.9, 0, 1.3], metal: [3, 1, 0.05, 0.6], rust: [3, 1, 0.35, 1],
   grass: [4, 0.5, 0.8, 0.8], paving: [4, 1, 0, 1], rubble: [3, 1, 0, 1.4], rock: [6, 1, 0, 1.3],
   wood: [2.5, 1, 0, 1], tar: [6, 1, 0.15, 0.8], corrugated: [2, 0.8, 0, 1.2], rustic: [4, 0.6, 0.45, 1.3],
 };
 // Layers that keep their own colour: tint is a multiplier.
 const KEEP_COLOR: Partial<Record<Layer, number>> = { brick: 1, clay: 1, rust: 1, grass: 1 };
 
-export const DECAL = { clock: 0, clockDark: 1, frieze: 2, relief: 3, scoreboard: 4, garage: 5, door: 6, coffer: 7, rosette: 8, bronzeDoor: 9, ad: 10, leaves: 11, swag: 12, pediment: 13, flag: 14, pennant: 15 } as const;
+export const DECAL = { clock: 0, clockDark: 1, frieze: 2, relief: 3, scoreboard: 4, garage: 5, door: 6, coffer: 7, rosette: 8, bronzeDoor: 9, ad: 10, swag: 12, pediment: 13, flag: 14, pennant: 15 } as const;
 export type Decal = keyof typeof DECAL;
 /** UVs for a decal cell (or a sub-rectangle u0,v0,u1,v1 of it, v up), ordered for Builder.panel. */
 export function decalUV(d: Decal, u0 = 0, v0 = 0, u1 = 1, v1 = 1): P2[] {
@@ -29,7 +29,6 @@ export interface Shared {
   uNrm: { value: THREE.DataArrayTexture };
   uNoise: { value: THREE.Texture };
   uAtlas: { value: THREE.Texture };
-  uLeaves: { value: THREE.Texture };
   uLayer: { value: THREE.Vector4[] };
   uKeep: { value: number[] };
   uNight: { value: number };
@@ -91,28 +90,26 @@ export async function loadShared(ctx: GameContext): Promise<Shared> {
   const q = ctx.quality;
   const aSize = q === 'ultra' || q === 'high' ? 1024 : 512, nSize = q === 'ultra' ? 1024 : 512;
   const aniso = Math.min(q === 'low' ? 2 : 8, ctx.render?.renderer?.capabilities.getMaxAnisotropy() ?? 4);
-  const [alb, nrm, atlas, leaves] = await Promise.all([
+  const [alb, nrm, atlas] = await Promise.all([
     loadArray(LAYERS.map((l) => `${base}tex/${l}_c.webp`), aSize, true, aniso),
     loadArray(LAYERS.map((l) => `${base}tex/${l}_n.webp`), nSize, false, aniso),
     new THREE.TextureLoader().loadAsync(base + 'atlas.webp').catch(() => new THREE.Texture()),
-    new THREE.TextureLoader().loadAsync(base + 'leaves.webp').catch(() => new THREE.Texture()),
   ]);
   atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = aniso;
-  leaves.colorSpace = THREE.SRGBColorSpace;
   const noise = noiseTexture();
   return {
-    uAlb: { value: alb }, uNrm: { value: nrm }, uNoise: { value: noise }, uAtlas: { value: atlas }, uLeaves: { value: leaves },
+    uAlb: { value: alb }, uNrm: { value: nrm }, uNoise: { value: noise }, uAtlas: { value: atlas },
     uLayer: { value: LAYERS.map((l) => new THREE.Vector4(...LAYER_PARAMS[l])) },
     uKeep: { value: LAYERS.map((l) => KEEP_COLOR[l] ?? 0) },
     uNight: ctx.render?.uniforms?.night ?? { value: 0 },
     uTime: ctx.render?.uniforms?.time ?? { value: 0 },
-    dispose() { alb.dispose(); nrm.dispose(); atlas.dispose(); leaves.dispose(); noise.dispose(); },
+    dispose() { alb.dispose(); nrm.dispose(); atlas.dispose(); noise.dispose(); },
   };
 }
 
 /** Per-landmark damage state shared by its materials. */
 export class DamageState {
-  data = new Float32Array(256 * 2 * 4);
+  data = new Float32Array(256 * 3 * 4);
   tex: THREE.DataTexture;
   u = {
     uChunks: { value: null as unknown as THREE.DataTexture },
@@ -121,12 +118,14 @@ export class DamageState {
     uHitN: { value: 0 },
   };
   constructor() {
-    this.tex = new THREE.DataTexture(this.data, 256, 2, THREE.RGBAFormat, THREE.FloatType);
+    this.tex = new THREE.DataTexture(this.data, 256, 3, THREE.RGBAFormat, THREE.FloatType);
     this.tex.needsUpdate = true; this.u.uChunks.value = this.tex;
   }
   set(i: number, collapse: number, dmg: number, px: number, pz: number, base: number, h: number, tx: number, tz: number) {
     this.data.set([collapse, dmg, px, pz], i * 4); this.data.set([base, h, tx, tz], (256 + i) * 4); this.tex.needsUpdate = true;
   }
+  /** Rigid topple about (px, py, pz) toward (dx, dz) by angle a. */
+  topple(i: number, px: number, py: number, pz: number, a: number) { this.data.set([px, py, pz, Math.max(a, 1e-4)], (512 + i) * 4); this.tex.needsUpdate = true; }
 }
 
 const VERT_PARS = /* glsl */`
@@ -151,7 +150,17 @@ if (aSrf.y > 10.5) {
   vec4 c0 = texelFetch(uChunks, ivec2(ci, 0), 0);
   vec4 c1 = texelFetch(uChunks, ivec2(ci, 1), 0);
   vLmDmg = c0.y;
-  if (c0.x > 0.0) {
+  vec4 c2 = texelFetch(uChunks, ivec2(ci, 2), 0);
+  if (c0.x > 0.0 && c2.w > 0.0) {
+    vec2 d = normalize(c1.zw + vec2(1e-5, 0.0));
+    vec3 r = transformed - c2.xyz;
+    float along = dot(r.xz, d), ca = cos(c2.w), sa = sin(c2.w);
+    float na = along * ca + r.y * sa;
+    r.y = r.y * ca - along * sa;
+    r.xz += d * (na - along);
+    transformed = c2.xyz + r;
+    if (c0.x >= 1.0) transformed = vec3(c0.z, c1.x - 50.0, c0.w);
+  } else if (c0.x > 0.0) {
     float t = c0.x;
     float h = max(c1.y, 1.0);
     float rel = clamp((transformed.y - c1.x) / h, 0.0, 1.5);
@@ -167,7 +176,7 @@ if (aSrf.y > 10.5) {
 `;
 
 const FRAG_COMMON = /* glsl */`
-uniform sampler2D uNoise; uniform sampler2D uAtlas; uniform sampler2D uLeaves;
+uniform sampler2D uNoise; uniform sampler2D uAtlas;
 varying vec2 vLmUv; varying vec4 vLmCol; flat varying vec4 vLmSrf; flat varying vec4 vLmMsc; varying vec3 vLmPos; varying vec3 vLmN; varying float vLmDmg;
 float lmHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 lmProj(vec3 p, vec3 n) { return abs(n.y) > 0.7 ? p.xz : vec2(p.x * 0.8 + p.z * 0.6 + p.x * n.z * 0.2, p.y); }
@@ -178,7 +187,6 @@ float lmCut(int st, vec2 uv) {
   if (st == 1) { vec2 q = vec2(uv.x + uv.y, uv.x - uv.y) / 0.3; vec2 f = abs(fract(q) - 0.5); return max(f.x, f.y) > 0.38 ? 1.0 : 0.0; }
   if (st == 2) { vec2 q = vec2(uv.x + uv.y, uv.x - uv.y) / 0.12; vec2 f = abs(fract(q) - 0.5); return max(f.x, f.y) > 0.42 ? 1.0 : 0.0; }
   if (st == 3) { float x = abs(fract(uv.x / 0.3) - 0.5); float y = fract(uv.y); float w = 0.16 + 0.16 * sin(clamp(y * 1.6, 0.0, 1.0) * 3.14159) ; if (y < 0.1 || y > 0.88) w = 0.5; return x < w ? 1.0 : 0.0; }
-  if (st == 4) { return texture(uLeaves, uv).a > 0.4 ? 1.0 : 0.0; }
   if (st == 5) { float x = abs(fract(uv.x / 0.12) - 0.5); float y = uv.y; return (x < 0.14 || y < 0.05) ? 1.0 : 0.0; }
   if (st == 6) { vec2 f = fract(uv); float d = min(abs(f.x - f.y), abs(f.x - (1.0 - f.y))); float e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)); return (d < 0.07 || e < 0.07) ? 1.0 : 0.0; }
   vec2 f = abs(fract(uv / 0.5) - 0.5); return max(f.x, f.y) > 0.44 ? 1.0 : 0.0;
@@ -343,6 +351,19 @@ if (lmK == 0 || lmK == 2) {
   lmAlb = mix(lmAlb, lmAlb * vec3(0.52, 0.49, 0.44), grime * 0.75);
   lmR = mix(lmR, 0.95, grime * 0.5);
   if (lmWN.y > 0.6) lmAlb *= mix(1.0, 0.7 + 0.4 * lmNz2.g, lmWear);
+  if (lmL == 4) {
+    // aged brickwork: batch-to-batch tone, soot runs, salt bloom. aux 1 on solid = heavily aged
+    float age = lmWear * (lmK == 0 && lmA == 1 ? 1.25 : 0.7) * mix(0.4, 1.0, vert);
+    vec4 big = texture(uNoise, lmP * vec2(0.021, 0.034) + 0.61);
+    float run = texture(uNoise, vec2(lmP.x * 0.11, lmP.y * 0.018) + 0.2).b;
+    float tl = dot(lmAlb, vec3(0.3, 0.6, 0.1));
+    lmAlb *= mix(1.0, 0.72 + 0.56 * big.r, min(age, 1.0));
+    lmAlb = mix(lmAlb, lmAlb * vec3(1.08, 0.97, 0.9), smoothstep(0.4, 0.7, big.g) * min(age, 1.0));
+    float soot = smoothstep(0.5, 0.85, run * 0.7 + big.g * 0.45) * vert * age;
+    lmAlb = mix(lmAlb, vec3(tl) * vec3(0.55, 0.5, 0.48), clamp(soot * 0.6, 0.0, 0.6));
+    float salt = smoothstep(0.72, 1.0, big.g * 0.55 + lmNz.g * 0.5 + lmNz2.a * 0.2) * vert * age;
+    lmAlb = mix(lmAlb, vec3(0.3, 0.27, 0.25) * (0.6 + tl * 2.5), clamp(salt * 0.3, 0.0, 0.25));
+  }
 }
 
 if (lmK == 1) {
@@ -407,14 +428,14 @@ else if (lmK == 2) {
   lmGlow *= 1.0 - m;
 }
 else if (lmK == 3) {
-  // lamp. aux: 0 steady, 1 slow blink, 2 fast blink, 3 always on, 4 flicker
+  // lamp. aux: 0 steady, 1 slow blink, 2 fast blink, 3 always on, 4 flicker, 5 painted sign face
   float I = vLmSrf.z / 60.0; float on = uNight;
   float ph = lmHash(floor(vLmPos.xz * 0.1));
   if (lmA == 1) on = max(uNight, 0.25) * smoothstep(0.3, 0.6, sin(uTime * 3.0) * 0.5 + 0.5);
   else if (lmA == 2) on = max(uNight, 0.3) * step(0.85, fract(uTime * 0.8));
   else if (lmA == 3) on = max(uNight, 0.5);
   else if (lmA == 4) on *= 0.8 + 0.2 * sin(uTime * 13.0 + ph * 40.0) * sin(uTime * 7.3);
-  lmAlb = lmTint * 0.5; lmR = 0.3; lmE = lmTint * I * on * 3.0; lmGlow = 0.0;
+  lmAlb = lmTint * (lmA == 5 ? 0.85 : 0.5); lmR = lmA == 5 ? 0.55 : 0.3; lmE = lmTint * I * on * 3.0; lmGlow = 0.0;
 }
 else if (lmK == 4) {
   lmM = float(lmA) / 255.0;
@@ -468,24 +489,12 @@ else if (lmK == 7 || lmK == 11) {
     vec2 px = vec2(1.5 / 2048.0, 0.0);
     float l0 = dot(c, vec3(0.33));
     float lx = dot(texture(uAtlas, vLmUv + px.xy).rgb, vec3(0.33)), ly = dot(texture(uAtlas, vLmUv + px.yx).rgb, vec3(0.33));
-    lmTN = normalize(vec3((l0 - lx) * 6.0, (l0 - ly) * 6.0, 1.0)); lmR = 0.85;
-    lmAlb *= 0.85 + 0.3 * lmNz.r;
+    lmTN = normalize(vec3((l0 - lx) * 5.0, (l0 - ly) * 5.0, 1.0)); lmR = 0.85;
+    lmAlb *= 2.6 * (0.85 + 0.3 * lmNz.r);
   }
   if (lmK == 7 && lmA == 2) { lmE = c * (0.6 + 1.6 * uNight) * max(lmGlow, 0.3); lmAlb *= 0.2; lmGlow = 0.0; lmR = 0.4; }
   if (lmK == 7 && lmA == 3) { lmE = c * uNight * lmGlow * 1.5; lmGlow = 0.0; }
   if (lmK == 11) { lmR = 0.9; lmGlow = 0.0; }
-}
-else if (lmK == 8 || (lmK == 9 && lmA == 4)) {
-  vec3 c;
-  if (lmK == 9) c = texture(uLeaves, vLmUv).rgb;
-  else {
-    vec2 q = fract(lmP * 0.6);
-    vec2 auv = (vec2(3.0, 1.0) + 0.01 + q * 0.98) / 4.0;
-    c = textureGrad(uAtlas, auv, dFdx(lmP * 0.15), dFdy(lmP * 0.15)).rgb * 0.7;
-  }
-  c = mix(vec3(dot(c, vec3(0.33))), c, 0.7);
-  lmAlb = c * lmTint * 1.8 * (0.75 + 0.5 * lmNz2.r);
-  lmR = 0.7; lmTN = vec3(0.0, 0.0, 1.0);
 }
 else if (lmK == 10) {
   // baseball field. uv: x across, y from home plate toward centre field (metres)
@@ -495,7 +504,7 @@ else if (lmK == 10) {
   float gl = dot(grass, vec3(0.3, 0.6, 0.1));
   vec3 gcol = vec3(0.075, 0.16, 0.035) * (0.55 + gl * 4.5);
   float chk = mod(floor(r.x / 6.0) + floor(r.y / 6.0), 2.0);
-  gcol *= 0.85 + 0.25 * chk; gcol *= 0.9 + 0.2 * lmNz.r;
+  gcol *= 0.91 + 0.12 * chk; gcol *= 0.9 + 0.2 * lmNz.r;
   vec3 dirt = vec3(0.36, 0.2, 0.11) * (0.75 + 0.5 * lmNz2.g) * (0.8 + gl * 2.0);
   float aa = max(lmFw.x, 0.03);
   vec2 mound = vec2(0.0, 18.0);
@@ -545,7 +554,7 @@ if (lmGlow > 0.0) {
   float fall = 0.55 + 0.45 * (0.5 + 0.5 * sin(vLmPos.y * 0.35 + 1.0));
   float facing = lmWN.y < -0.5 ? 1.3 : lmWN.y > 0.7 ? (gt == 1 ? 1.0 : 0.35) : 1.0;
   if (gt == 1) { sc = 1.0; fall = 1.0; }
-  lmE += lmAlb * gc * lmGlow * uNight * 1.6 * sc * fall * facing * (0.4 + 0.6 * lmAO);
+  lmE += lmAlb * gc * lmGlow * uNight * 1.3 * sc * fall * facing * (0.4 + 0.6 * lmAO);
 }
 diffuseColor.rgb = lmAlb;
 `;
@@ -559,7 +568,7 @@ export function makeMaterial(sh: Shared, dmg?: DamageState) {
   m.name = dmg ? 'landmarks3-damaged' : 'landmarks3';
   if (dmg) m.defines = { ...(m.defines ?? {}), LM_DAMAGED: '' };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uAlb: sh.uAlb, uNrm: sh.uNrm, uNoise: sh.uNoise, uAtlas: sh.uAtlas, uLeaves: sh.uLeaves, uLayer: sh.uLayer, uKeep: sh.uKeep, uNight: sh.uNight, uTime: sh.uTime }, dmg?.u ?? {});
+    Object.assign(s.uniforms, { uAlb: sh.uAlb, uNrm: sh.uNrm, uNoise: sh.uNoise, uAtlas: sh.uAtlas, uLayer: sh.uLayer, uKeep: sh.uKeep, uNight: sh.uNight, uTime: sh.uTime }, dmg?.u ?? {});
     s.vertexShader = patchVertex(s.vertexShader);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
@@ -585,7 +594,7 @@ export function makeDepthMaterial(sh: Shared, dmg?: DamageState) {
   const m = new THREE.MeshDepthMaterial();
   if (dmg) m.defines = { LM_DAMAGED: '' };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uNoise: sh.uNoise, uAtlas: sh.uAtlas, uLeaves: sh.uLeaves, uTime: sh.uTime }, dmg?.u ?? {});
+    Object.assign(s.uniforms, { uNoise: sh.uNoise, uAtlas: sh.uAtlas, uTime: sh.uTime }, dmg?.u ?? {});
     s.vertexShader = patchVertex(s.vertexShader);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_COMMON)

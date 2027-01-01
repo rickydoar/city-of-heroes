@@ -129,6 +129,7 @@ const [tA, tG, tP] = await Promise.all([tex(new URL('./assets/asphalt.jpg', impo
   for (let i = 0; i < P.count; i++) {
     let y = groundHeight(O.x + P.getX(i), O.z + P.getZ(i));
     if (y < -0.5) y = -6;
+    if (id === 'sutro') { const e = Math.max(Math.abs(P.getX(i)), Math.abs(P.getZ(i))) / R; y -= Math.max(0, e - 0.6) * 500; }
     P.setY(i, y);
   }
   geo.computeVertexNormals();
@@ -150,13 +151,13 @@ const [tA, tG, tP] = await Promise.all([tex(new URL('./assets/asphalt.jpg', impo
   };
   const ground = new THREE.Mesh(geo, mat); ground.position.set(O.x, 0, O.z); ground.receiveShadow = true; scene.add(ground);
   const outer = new THREE.Mesh(new THREE.RingGeometry(R * 0.98, 9000, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: id === 'alcatraz' ? 0x000000 : 0x4a4a44, roughness: 1 }));
-  outer.position.set(O.x, id === 'alcatraz' ? -20 : groundHeight(O.x + R - 1, O.z) - 3, O.z); scene.add(outer);
+  outer.position.set(O.x, id === 'alcatraz' ? -20 : id === 'sutro' ? 2 : groundHeight(O.x + R - 1, O.z) - 3, O.z); scene.add(outer);
   if (id !== 'alcatraz') {
     const hg = new THREE.CylinderGeometry(2600, 2600, 1, 256, 1, true), hp = hg.attributes.position;
     for (let i = 0; i < hp.count; i++) {
       const a = Math.atan2(hp.getZ(i), hp.getX(i));
       const n = Math.sin(a * 3 + 1) * 0.5 + Math.sin(a * 7 + 2) * 0.3 + Math.sin(a * 17) * 0.12 + Math.sin(a * 41 + 1) * 0.05;
-      hp.setY(i, hp.getY(i) > 0 ? O.y + 20 + 70 * n : -50);
+      hp.setY(i, hp.getY(i) > 0 ? (id === 'sutro' ? 60 : O.y) + 20 + 70 * n : -50);
     }
     const hills = new THREE.Mesh(hg, new THREE.MeshBasicMaterial({ color: new THREE.Color(avg[0], avg[1], avg[2]).multiplyScalar(night > 0.5 ? 0.3 : 0.8), side: THREE.BackSide, fog: false }));
     hills.position.set(O.x, 0, O.z); scene.add(hills);

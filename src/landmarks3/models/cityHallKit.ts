@@ -1,12 +1,13 @@
-import { type Builder, type Surf, type P2, type V3, CUT, rng } from '../builder';
+import { type Builder, type Surf, type P2, type V3, CUT } from '../builder';
 import { S, metal, shade, pane, holedWall, decal, archPane, type Hole } from '../kit';
+import { decalUV, type Decal } from '../materials';
 
 export const GRANITE = 0xb9b8b4;
 export const PI = Math.PI;
 
-export const stone = (glow = 0.35, o: Partial<Surf> = {}): Surf => S('ashlar', GRANITE, { glow, wear: 0.32, scale: 1.3, ...o });
-export const trim = (glow = 0.35, o: Partial<Surf> = {}): Surf => S('concrete', shade(GRANITE, 1.04), { glow, wear: 0.3, ...o });
-export const gilt = (glow = 0.8): Surf => metal(0xc99a45, 0.6, 0.42, { wear: 0.08, glow });
+export const stone = (glow = 0.35, o: Partial<Surf> = {}): Surf => S('ashlar', GRANITE, { glow, wear: 0.6, scale: 1.3, ...o });
+export const trim = (glow = 0.35, o: Partial<Surf> = {}): Surf => S('concrete', shade(GRANITE, 1.04), { glow, wear: 0.5, ...o });
+export const gilt = (glow = 0.8): Surf => metal(0xc8a45c, 0.6, 0.42, { wear: 0.08, glow });
 export const BRONZE: Surf = S('metal', 0x3b342c, { rough: 0.45 });
 
 /** Box on a wall face, no back. */
@@ -147,7 +148,7 @@ export const FRONT_ARC: P2 = [-PI / 2 - 2.1, -PI / 2 + 2.1];
 
 /** Cheaper recessed window. */
 export function win(b: Builder, x0: number, y0: number, x1: number, y1: number, wall: Surf, o: { d?: number; cols?: number; rows?: number; style?: number; surround?: Surf; head?: boolean; sill?: boolean; frame?: Surf } = {}) {
-  const d = o.d ?? 0.4, st = o.style ?? 1;
+  const d = (o.d ?? 0.4) * 1.6, st = o.style ?? 1;
   if (b.lo) { pane(b, x0, y0, x1, y1, 0.04, st); return; }
   b.with(wall, () => {
     b.quad([x0, y0, 0], [x0, y0, -d], [x0, y1, -d], [x0, y1, 0], undefined, [0.9, 0.6, 0.5, 0.8]);
@@ -162,7 +163,6 @@ export function win(b: Builder, x0: number, y0: number, x1: number, y1: number, 
     if (b.hi) {
       for (let i = 1; i < cols; i++) { const x = x0 + w * i / cols; b.aabb(x - fw, y0, -d, x + fw, y1, z + 0.02, 'kbt'); }
       for (let j = 1; j < rows; j++) { const y = y0 + h * j / rows; b.aabb(x0, y - fw, -d, x1, y + fw, z + 0.02, 'klr'); }
-      b.panel(x0, y1 - 0.1, x1, y1, z); b.panel(x0, y0, x1, y0 + 0.1, z);
       b.panel(x0, y0, x0 + 0.1, y1, z); b.panel(x1 - 0.1, y0, x1, y1, z);
     } else if (rows > 1) b.panel(x0, y0 + h * 0.6, x1, y0 + h * 0.6 + 0.1, z);
   });
@@ -260,7 +260,7 @@ export function entablature(b: Builder, x0: number, x1: number, y: number, z: nu
   const ah = H * 0.26, fh = H * 0.4, ch = H * 0.34, p = H * 0.42;
   const depth = o.depth ?? 2;
   b.set(s);
-  b.aabb(x0, y, z - depth, x1, y + ah + fh, z, 'kt');
+  b.aabb(x0, y, z - depth, x1, y + ah + fh, z, b.lo ? 'ktb' : 'kt');
   const e0 = o.e0 ?? 0, e1 = o.e1 ?? 0;
   const prof = cornProf(b, p, ch, depth);
   const path: P2[] = [];
@@ -285,7 +285,7 @@ export function entablature(b: Builder, x0: number, x1: number, y: number, z: nu
     if (b.hi || i % 2 === 0) b.aabb(x - tw * 0.55, fy + fh + ch * 0.3, z + p * 0.2, x + tw * 0.55, fy + fh + ch * 0.52, z + p * 0.82, 'kt');
     if (i < n) {
       const cx = x0 + (i + 0.5) * m, q = Math.min(fh, m - tw) * 0.36;
-      roundel(b, cx, fy + fh / 2, z, q, i % 2 === 0);
+      roundel(b, cx, fy + fh / 2, z, q * 1.15, i % 2 === 0, s);
     }
   }
 }
@@ -293,7 +293,7 @@ export function entablature(b: Builder, x0: number, x1: number, y: number, z: nu
 /** Stone balustrade with dies. */
 export function balus(b: Builder, x0: number, x1: number, y: number, z: number, h: number, s: Surf, posts?: number[]) {
   b.with(s, () => {
-    if (b.lo) { b.aabb(x0, y, z - 0.15, x1, y + h, z + 0.15); return; }
+    if (b.lo) { b.aabb(x0, y, z - 0.15, x1, y + h, z + 0.15, 'blr'); return; }
     b.aabb(x0, y + h - 0.2, z - 0.22, x1, y + h, z + 0.22, '');
     b.aabb(x0, y, z - 0.2, x1, y + 0.16, z + 0.2);
     const n = Math.max(1, Math.round((x1 - x0) / 4.5));
@@ -327,91 +327,50 @@ export function giltRail(b: Builder, x0: number, x1: number, y: number, z: numbe
   else b.with({ kind: 'cutout', aux: CUT.lattice, color: 0xa88040, glow: 0.5, tex: 'metal' }, () => b.panel(x0, y + 0.1, x1, y + h - 0.1, z - 0.03, [[0, 0], [(x1 - x0) * 0.6, 0], [(x1 - x0) * 0.6, h * 0.6], [0, h * 0.6]]));
 }
 
-/** Carved swag. */
-export function swag(b: Builder, cx: number, y: number, w: number, sag: number, z: number, t = 0.18) {
-  const n = b.q(6, 3, 0);
-  for (let i = 0; i < n; i++) {
-    const u0 = i / n * 2 - 1, u1 = (i + 1) / n * 2 - 1, um = (u0 + u1) / 2;
-    const f = (u: number) => y - sag * (1 - u * u);
-    limb(b, cx + u0 * w / 2, f(u0), cx + u1 * w / 2, f(u1), t * (1.25 - 0.6 * um * um), z, t * 0.9, 6);
-  }
-  if (b.hi) for (const s of [-1, 1]) {
-    blob(b, cx + s * w / 2, y, z, t * 1.2, t * 1.2, t, 6);
-    limb(b, cx + s * w / 2, y, cx + s * w / 2, y - sag * 0.9, t * 0.6, z, t * 0.7, 6);
-  }
+/** Photographic relief decal matched to the granite. */
+export function carve(b: Builder, d: Decal, x0: number, y0: number, x1: number, y1: number, z: number, s: Surf, sub?: [number, number, number, number]) {
+  if (b.lo) return;
+  const k = 0.9;
+  decal(b, d, x0, y0, x1, y1, z, { color: shade(s.color ?? GRANITE, k), glow: s.glow ?? 0, ao: s.ao, sub });
 }
 
-type Cap = [number, number, number, number, number, number, number]; // x0 y0 x1 y1 r0 r1 depth
-
-/** Relief figure as a list of capsules in tympanum space. */
-function figure(out: Cap[], x: number, y: number, h: number, dir: number, pose: number, R: () => number) {
-  const d = Math.min(0.75, h * 0.24);
-  const L = (a: number, c: number, e: number, f: number, r0: number, r1 = r0, k = 1) =>
-    out.push([x + a * h * dir, y + c * h, x + e * h * dir, y + f * h, r0 * h, r1 * h, d * k]);
-  const j = R() * 0.15;
-  if (pose === 0) {
-    L(0, 0.05, 0, 0.5, 0.16, 0.11, 0.9);
-    L(-0.07, 0.05, -0.04, 0.48, 0.06, 0.07, 1.15); L(0.08, 0.05, 0.05, 0.48, 0.06, 0.07, 1.2);
-    L(0, 0.52, 0.01, 0.74, 0.1, 0.13, 1.05);
-    L(0.01, 0.78, 0.02, 0.84, 0.04, 0.04, 0.9);
-    L(0.02, 0.88, 0.02, 0.93, 0.07, 0.065, 1.25);
-    L(0.12, 0.76, 0.24, 0.66, 0.045, 0.04, 1.1); L(0.24, 0.66, 0.36, 0.72 + j, 0.04, 0.03, 1.25);
-    L(-0.12, 0.76, -0.2, 0.6, 0.045, 0.04, 1.1); L(-0.2, 0.6, -0.3, 0.52, 0.04, 0.03, 1.2);
-    L(-0.1, 0.74, 0.1, 0.5, 0.05, 0.06, 1.3);
-    L(-0.14, 0.7, -0.22, 0.1, 0.06, 0.1, 0.6); L(0.14, 0.7, 0.24, 0.1, 0.06, 0.1, 0.6);
-  } else if (pose === 1) {
-    L(-0.15, 0.08, 0.3, 0.1, 0.12, 0.1, 0.7);
-    L(-0.08, 0.25, 0.28, 0.36, 0.11, 0.08, 1.1); L(0.28, 0.36, 0.34, 0.05, 0.075, 0.05, 1.15);
-    L(-0.1, 0.28, -0.03, 0.6, 0.12, 0.13, 1);
-    L(0.0, 0.76, 0.01, 0.82, 0.085, 0.08, 1.2);
-    L(0.02, 0.6, 0.18, 0.46, 0.05, 0.045, 1.3); L(0.18, 0.46, 0.36, 0.5 + j, 0.045, 0.035, 1.35);
-    L(-0.12, 0.6, 0.15, 0.3, 0.06, 0.07, 1.25);
-    L(-0.2, 0.55, -0.3, 0.1, 0.07, 0.1, 0.6);
-  } else {
-    L(-0.5, 0.15, 0.1, 0.18, 0.15, 0.12, 1);
-    L(0.1, 0.18, 0.6, 0.1, 0.11, 0.07, 1.05); L(0.05, 0.22, 0.3, 0.38, 0.1, 0.08, 1.25); L(0.3, 0.38, 0.5, 0.12, 0.08, 0.06, 1.2);
-    L(-0.45, 0.2, -0.62, 0.45, 0.15, 0.14, 1.05);
-    L(-0.66, 0.66, -0.66, 0.72, 0.1, 0.1, 1.2);
-    L(-0.55, 0.45, -0.3, 0.36, 0.06, 0.05, 1.35);
-    L(-0.7, 0.4, -0.85, 0.1, 0.07, 0.06, 1);
-  }
-}
-
-/** Heightfield relief carved over the tympanum triangle. */
-function relief(b: Builder, cx: number, y: number, iw: number, ih: number, z: number, caps: Cap[], nu: number, nv: number, seed: number) {
-  const H = (px: number, py: number) => {
-    let h = 0;
-    for (const c of caps) {
-      const dx = c[2] - c[0], dy = c[3] - c[1], l2 = dx * dx + dy * dy || 1e-6;
-      const t = Math.max(0, Math.min(1, ((px - c[0]) * dx + (py - c[1]) * dy) / l2));
-      const r = c[4] + (c[5] - c[4]) * t, qx = px - c[0] - dx * t, qy = py - c[1] - dy * t, q = (qx * qx + qy * qy) / (r * r);
-      if (q < 1) {
-        const v = c[6] * Math.sqrt(1 - q) * (0.92 + 0.08 * Math.sin((qx * dy - qy * dx) / Math.sqrt(l2) / r * 7 + seed));
-        h = Math.max(h, v) + Math.min(h, v) * 0.12;
+/** Tympanum relief: a central group flanked by shrinking, mirrored panels with shallow displacement. */
+function tympanum(b: Builder, cx: number, y: number, iw: number, ih: number, z: number, s: Surf, seed: number, rich: boolean) {
+  const k = ih / iw, top = (x: number) => Math.max(0.02, ih - Math.abs(x - cx) * k);
+  b.with({ kind: 'decal', aux: 1, color: shade(s.color ?? GRANITE, 1.05), glow: s.glow ?? 0, ao: 1 }, () => {
+    const panel = (d: Decal, a: number, c: number, sc: number, flip: boolean, u0 = 0.5, v0 = 0) => {
+      const uv = decalUV(d);
+      const nu = rich && b.hi ? 8 : 2, nv = rich && b.hi ? 6 : 1;
+      const i0 = b.count;
+      for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+        const t = i / nu, x = a + (c - a) * t, H = top(x), yy = H * j / nv;
+        let u = u0 + (x - (a + c) / 2) / sc; if (flip) u = 1 - u;
+        u = Math.min(1, Math.max(0, u));
+        const v = Math.min(1, v0 + yy / sc);
+        const env = Math.sin(t * PI) * Math.sin(j / nv * PI);
+        const dz = rich ? env * (0.15 + 0.08 * Math.sin(x * 3.1 + yy * 2.3)) : 0;
+        b.vert(x, y + yy, z + dz, 0, 0, 1, uv[0][0] + u * (uv[1][0] - uv[0][0]), uv[0][1] + v * (uv[2][1] - uv[0][1]), 1 - 0.25 * (j / nv) ** 3);
+      }
+      for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const q = i0 + j * (nu + 1) + i; b.quadI(q, q + 1, q + nu + 2, q + nu + 1); }
+    };
+    const c0 = ih * 0.55, fl = seed % 2 === 0;
+    panel('pediment', cx - c0, cx + c0, c0 * 2, fl, 0.5);
+    for (const sd of [-1, 1]) {
+      let x = c0, j = 0;
+      while (x < iw - 0.3) {
+        const H = ih - x * k, w = Math.min(iw - x, Math.max(H * 1.25, 1.6));
+        const a = cx + sd * x, c = cx + sd * (x + w), sc = Math.max(H, w);
+        const d: Decal = j % 2 ? 'relief' : 'pediment';
+        panel(d, Math.min(a, c), Math.max(a, c), sc, (sd < 0) !== fl, 0.5);
+        x += w; j++;
       }
     }
-    return h;
-  };
-  const i0 = b.count, W = nu + 1, e = iw * 2 / nu;
-  const hs: number[] = [], ps: P2[] = [];
-  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
-    const v = j / nv, u = i / nu * 2 - 1, hw = iw * (1 - v);
-    const px = cx + u * hw, py = y + v * ih;
-    const edge = Math.min(1, (1 - Math.abs(u)) * hw / 0.4);
-    ps.push([px, py]); hs.push(H(px, py) * Math.max(0, edge));
-  }
-  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
-    const k = j * W + i, [px, py] = ps[k];
-    const gx = (H(px + e * 0.5, py) - H(px - e * 0.5, py)) / e, gy = (H(px, py + e * 0.5) - H(px, py - e * 0.5)) / e;
-    const l = Math.hypot(gx, gy, 1);
-    b.vert(px, py, z + hs[k], -gx / l, -gy / l, 1 / l, px, py, 0.5 + 0.5 * Math.min(1, hs[k] / 0.6));
-  }
-  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = i0 + j * W + i; b.quadI(a, a + 1, a + W + 1, a + W); }
+  });
 }
 
 /** Triangular pediment with raking mutule cornice and sculpted tympanum. */
 export function pediment(b: Builder, cx: number, w: number, y: number, h: number, z: number, depth: number, s: Surf, roof: Surf, seed: number, rich: boolean) {
-  const hw = w / 2, x0 = cx - hw, x1 = cx + hw, t = Math.max(0.55, h * 0.2), rec = b.lo ? 0 : rich ? 0.8 : 0.5;
+  const hw = w / 2, x0 = cx - hw, x1 = cx + hw, t = Math.max(0.55, h * 0.2), rec = b.lo ? 0 : rich ? 0.7 : 0.4;
   const k = h / hw, ov = 0.8;
   b.set(s);
   b.extrude([[x0, y], [x1, y], [cx, y + h]], z - depth, z - rec, { back: true, sides: false });
@@ -448,51 +407,25 @@ export function pediment(b: Builder, cx: number, w: number, y: number, h: number
     }
   }
   if (b.lo) return;
-  const R = rng(seed), zb = z - rec, ih = h - t, iw = ih / k;
-  const avail = (dx: number) => ih * (1 - Math.abs(dx) / iw);
-  const caps: Cap[] = [];
-  const yb = y;
-  figure(caps, cx, yb, ih * 0.95, 1, 0, R);
-  for (const sd of [-1, 1]) {
-    // shields
-    caps.push([cx + sd * ih * 0.36, yb + ih * 0.25, cx + sd * ih * 0.36, yb + ih * 0.42, ih * 0.15, ih * 0.15, 0.45]);
-    let dx = ih * 0.66;
-    while (dx < iw * 0.85) {
-      const a = avail(dx + 0.2);
-      if (a > ih * 0.36) { figure(caps, cx + sd * dx, yb, a, R() < 0.7 ? -sd : sd, 1, R); dx += a * 0.6; }
-      else if (a > 0.5) { figure(caps, cx + sd * (dx + a * 0.8), yb, a * 1.15, sd, 2, R); dx += a * 1.7; }
-      else break;
-    }
-    for (let j = 0; j < 16; j++) {
-      const q = iw * (0.05 + R() * 0.85), a = avail(q), r = Math.min(0.6, a * 0.35) * (0.5 + R() * 0.6);
-      const px = cx + sd * q, py = yb + R() * Math.max(0, a - r) * 0.6;
-      caps.push([px, py, px + sd * r * 1.5, py + r * 0.5 * R(), r, r * 0.6, 0.25 + R() * 0.15]);
-    }
-  }
-  const nu = rich ? b.q(110, 40, 0) : b.q(44, 20, 0), nv = rich ? b.q(26, 10, 0) : b.q(10, 5, 0);
-  relief(b, cx, yb, iw, ih, zb + 0.01, caps, nu, nv, seed);
+  const zb = z - rec, ih = h - t * 0.9, iw = ih / k;
+  tympanum(b, cx, y, iw, ih, zb + 0.01, s, seed, rich);
 }
 
 /** Carved roundel for metopes. */
-export function roundel(b: Builder, x: number, y: number, z: number, r: number, alt: boolean) {
-  if (!b.hi) return;
-  const seg = 8;
-  if (alt) {
-    for (let i = 0; i < seg; i++) {
-      const A = i / seg * PI * 2, B = (i + 1) / seg * PI * 2;
-      const p = (a: number, k: number, d: number): V3 => [x + Math.cos(a) * r * k, y + Math.sin(a) * r * k, z + d];
-      b.quad(p(A, 0.7, 0.08), p(A, 1, 0), p(B, 1, 0), p(B, 0.7, 0.08));
-    }
-    disc(b, x, y, z, r * 0.45, r * 0.45, 6, 0.12);
-  } else {
-    // crossed wreath motif
-    for (const s of [-1, 1]) {
-      const w = r * 0.22;
-      b.quad([x - r, y - s * r * 0.8 + w, z], [x, y - s * 0, z + 0.1], [x + r, y + s * r * 0.8 + w, z], [x, y + w * 1.5, z + 0.02]);
-      b.quad([x - r, y - s * r * 0.8 - w, z], [x, y - w * 1.5, z + 0.02], [x + r, y + s * r * 0.8 - w, z], [x, y, z + 0.1]);
-    }
-    disc(b, x, y, z + 0.02, r * 0.4, r * 0.4, 6, 0.14);
+export function roundel(b: Builder, x: number, y: number, z: number, r: number, alt: boolean, s: Surf = trim(0.4)) {
+  if (b.lo) return;
+  if (!alt) { carve(b, 'relief', x - r, y - r, x + r, y + r, z + 0.02, s, [0.28, 0.3, 0.88, 0.9]); return; }
+  // carved patera
+  if (!b.hi) { disc(b, x, y, z, r, r, 6, 0.12); return; }
+  const seg = 10;
+  for (let i = 0; i < seg; i++) {
+    const A = i / seg * PI * 2, B = (i + 1) / seg * PI * 2;
+    const p = (a: number, k: number, d: number): V3 => [x + Math.cos(a) * r * k, y + Math.sin(a) * r * k, z + d];
+    b.quad(p(A, 0.78, 0.1), p(A, 1, 0), p(B, 1, 0), p(B, 0.78, 0.1), undefined, [1, 0.8, 0.8, 1]);
+    b.quad(p(A, 0.62, 0.02), p(A, 0.78, 0.1), p(B, 0.78, 0.1), p(B, 0.62, 0.02), undefined, [0.6, 1, 1, 0.6]);
+    b.face(p(A, 0.6, 0.02), p(B, 0.6, 0.02), p((A + B) / 2, 0.2, 0.14));
   }
+  disc(b, x, y, z + 0.08, r * 0.25, r * 0.25, 6, 0.1);
 }
 
 /** Running Vitruvian scroll band. */

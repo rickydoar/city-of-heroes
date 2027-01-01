@@ -15,7 +15,6 @@ export const facade = (tex: Surf['tex'], color: number, style: FacadeStyle, seed
 export const FACADE_BAY: Record<FacadeStyle, [number, number]> = { punched: [3.6, 4], tall: [4.5, 7], arched: [4, 5], ribbon: [3, 3.8], house: [3.2, 3.2], arcade: [7, 9], industrial: [5, 5], shop: [5, 4.5] };
 export const metal = (color: number, m = 1, rough = 0.35, o: Partial<Surf> = {}): Surf => ({ kind: 'shiny', tex: 'metal', color, aux: m * 255, rough, ...o });
 export const lamp = (color: number, i = 1, mode = 0): Surf => ({ kind: 'lamp', color, glow: i, aux: mode });
-export const GOLD = metal(0xd8a848, 1, 0.3, { wear: 0.1 });
 export const IRON = S('metal', 0x2a2c2e, { rough: 0.5 });
 
 /** Window pane. style 0 home, 1 civic, 2 office, 3 shop. */
@@ -119,11 +118,6 @@ export function cornice(p: number, h: number, lod = 0): P2[] {
   return [[0, 0], [p * 0.15, 0], [p * 0.2, h * 0.12], [p * 0.28, h * 0.15], [p * 0.3, h * 0.35], [p * 0.45, h * 0.45], [p * 0.85, h * 0.55], [p * 0.88, h * 0.78], [p, h * 0.9], [p, h], [-0.05, h]];
 }
 export function band(p: number, h: number): P2[] { return [[0, 0], [p, h * 0.15], [p, h * 0.85], [0, h]]; }
-
-/** Cornice along a straight wall in the wall frame. */
-export function ledge(b: Builder, x0: number, x1: number, y: number, p: number, h: number, z = 0) {
-  b.sweep([[x0, z], [x1, z]], y, cornice(p, h, b.lod), false);
-}
 
 /** Classical column. order: 0 tuscan, 1 doric, 2 corinthian. */
 export function column(b: Builder, x: number, y: number, z: number, r: number, h: number, o: { order?: number; cap?: Surf; shaft?: Surf; fluted?: boolean } = {}) {
@@ -249,7 +243,7 @@ export function pediment(b: Builder, x0: number, x1: number, y: number, h: numbe
   });
   if (o.relief && !b.lo) {
     const uv = decalUV('pediment');
-    b.with({ kind: 'decal', aux: 1, color: mixc(s.color ?? 0xffffff, 0xffffff, 0.3), glow: s.glow ?? b.glow }, () =>
+    b.with({ kind: 'decal', aux: 1, color: s.color ?? 0xffffff, glow: s.glow ?? b.glow }, () =>
       b.face([x0 + t * 2, y + t * 0.3, z - 0.28], [x1 - t * 2, y + t * 0.3, z - 0.28], [cx, y + h - t * 0.5, z - 0.28], [uv[0], uv[1], [(uv[0][0] + uv[1][0]) / 2, uv[2][1]]]));
   }
 }
@@ -314,36 +308,6 @@ export function parapet(b: Builder, p: P2[], y: number, h = 0.9, t = 0.3) {
   b.sweep(p, y, [[0, 0], [0, h], [-t, h], [-t, 0]], true);
 }
 
-/** Leafy shrub made of clustered leaf cards around a dark core. */
-export function shrub(b: Builder, x: number, y: number, z: number, r: number, sy = 0.8, color = 0x9aa888) {
-  if (b.lo) return;
-  const seed = b.rand() * 10, cy = y + r * sy * 0.75;
-  b.with({ kind: 'foliage', color, ao: 0.6 }, () => b.lathe(x, cy, z, [[0.01, -r * sy * 0.7], [r * 0.7, -r * sy * 0.3], [r * 0.72, r * sy * 0.2], [r * 0.4, r * sy * 0.6], [0.01, r * sy * 0.72]], 7, { smooth: true }));
-  const n = b.hi ? Math.min(60, 16 + Math.floor(r * 22)) : 10;
-  b.with({ kind: 'cutout', aux: CUT.leaves, color }, () => {
-    for (let i = 0; i < n; i++) {
-      const v = (i + 0.5) / n, e = Math.asin(-0.5 + 1.5 * v), a = i * 2.39996 + seed;
-      const nx = Math.cos(a) * Math.cos(e), ny = Math.sin(e), nz = Math.sin(a) * Math.cos(e);
-      const k = r * (0.7 + b.rand() * 0.25), s = r * (b.hi ? 0.42 : 0.7) * (0.8 + b.rand() * 0.4);
-      const c: V3 = [x + nx * k, cy + ny * k * sy, z + nz * k];
-      const roll = b.rand() * 6.28, tilt = (b.rand() - 0.5) * 1.2;
-      // card basis, roughly tangent to the blob
-      let tx = -Math.sin(a), tz = Math.cos(a);
-      const ux = -Math.cos(a) * ny, uy = Math.cos(e), uz = -Math.sin(a) * ny;
-      const cr = Math.cos(roll), sr = Math.sin(roll);
-      const T: V3 = [(tx * cr + ux * sr + nx * tilt) * s, uy * sr * s, (tz * cr + uz * sr + nz * tilt) * s];
-      const U: V3 = [(-tx * sr + ux * cr) * s, uy * cr * s, (-tz * sr + uz * cr) * s];
-      const i0 = b.count;
-      for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        const px = c[0] + T[0] * p + U[0] * q, py = c[1] + T[1] * p + U[1] * q, pz = c[2] + T[2] * p + U[2] * q;
-        let mx = px - x, my = (py - cy) / sy + r * 0.3, mz = pz - z; const l = Math.hypot(mx, my, mz) || 1;
-        b.vert(px, py, pz, mx / l, my / l, mz / l, p * 0.5 + 0.5, q * 0.5 + 0.5, 0.45 + 0.55 * Math.min(1, Math.max(0, (py - y) / (r * sy * 1.6))));
-      }
-      b.quadI(i0, i0 + 1, i0 + 2, i0 + 3); b.quadI(i0 + 1, i0, i0 + 3, i0 + 2);
-    }
-  });
-}
-
 /** Flag on a pole. */
 export function flag(b: Builder, x: number, y: number, z: number, h: number, d: Decal = 'flag', size = 2.4, rot = 0.3) {
   b.with(metal(0xc8c8c8, 0.8, 0.4), () => { b.cyl(x, y, z, 0.07 * Math.max(1, h / 10), h, 6, 0.04); if (b.hi) b.sphere(x, y + h, z, 0.12, 6); });
@@ -361,15 +325,6 @@ export function flag(b: Builder, x: number, y: number, z: number, h: number, d: 
   }));
 }
 
-/** Street / plaza lamp post with a night light. */
-export function lampPost(b: Builder, x: number, y: number, z: number, h = 4, real = false) {
-  if (!b.lo) {
-    b.with(IRON, () => { b.lathe(x, y, z, [[0.18, 0], [0.14, 0.6], [0.07, 0.8], [0.05, h]], 8); });
-    b.with(lamp(0xffd09a, 1.5), () => b.sphere(x, y + h + 0.2, z, 0.22, 8, 1.3));
-  }
-  b.light(x, y + h + 0.2, z, 0xffc890, { intensity: real ? 30 : 0, range: 18, glare: 1.6 });
-}
-
 /** Classical urn. */
 export function urn(b: Builder, x: number, y: number, z: number, s = 1) {
   if (b.lo) return;
@@ -377,16 +332,28 @@ export function urn(b: Builder, x: number, y: number, z: number, s = 1) {
   b.lathe(x, y, z, p.map(([r, h]) => [r * s, h * s] as P2), b.q(12, 6, 4), { smooth: true });
 }
 
-/** Simple draped standing figure for roofline sculpture. */
-export function statue(b: Builder, x: number, y: number, z: number, h: number, rot = 0) {
+/** Draped standing figure for roofline sculpture. `bow` tilts the head forward (the Palace's weeping women). */
+export function statue(b: Builder, x: number, y: number, z: number, h: number, rot = 0, bow = 0.15) {
   if (b.lo) return;
-  const s = h / 1.8, seg = b.q(10, 6, 4);
+  const s = h / 1.8, nu = b.q(20, 8, 4), nv = b.q(12, 5, 3);
+  // radius profile of a robed body: [height, half width, half depth]
+  const prof: V3[] = [[0, 0.3, 0.24], [0.15, 0.27, 0.21], [0.5, 0.22, 0.17], [0.9, 0.2, 0.15], [1.1, 0.16, 0.12], [1.3, 0.2, 0.14], [1.42, 0.23, 0.12], [1.5, 0.1, 0.08], [1.56, 0.06, 0.06]];
+  const at = (t: number): V3 => { const f = t * (prof.length - 1), i = Math.min(prof.length - 2, Math.floor(f)), k = f - i, A = prof[i], B = prof[i + 1]; return [A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k, A[2] + (B[2] - A[2]) * k]; };
   b.at(x, y, z, rot, () => {
     b.scale(s);
-    b.lathe(0, 0, 0, [[0.3, 0], [0.27, 0.4], [0.22, 0.9], [0.2, 1.1], [0.25, 1.38], [0.2, 1.48], [0.07, 1.55]], seg, { smooth: true, sz: 0.7, flutes: b.hi ? 7 : 0, depth: 0.12 });
-    b.sphere(0, 1.66, 0.02, 0.12, seg, 1.2);
-    b.tube([0.24, 1.4, 0], [0.3, 1.05, 0.12], 0.07, 6, 0.05); b.tube([0.3, 1.05, 0.12], [0.12, 1.15, 0.25], 0.05, 6, 0.04);
-    b.tube([-0.24, 1.4, 0], [-0.3, 0.95, 0.05], 0.07, 6, 0.05);
+    b.grid(nu, nv, (u, v) => {
+      const [py, w, d] = at(v), a = u * Math.PI * 2;
+      const fold = b.hi ? 1 + (0.16 * (1 - v) + 0.03) * Math.sin(a * 7 + py * 2.5) + 0.05 * Math.sin(a * 3 - py * 5) : 1;
+      const lean = Math.max(0, py - 1.0) * bow;
+      return [Math.cos(a) * w * fold + 0.03 * Math.sin(py * 3), py, -Math.sin(a) * d * fold + lean];
+    }, { su: 1.5, sv: 1.6, ao: (_u, v) => 0.7 + 0.3 * v });
+    const hz = 0.56 * bow;
+    b.sphere(0, 1.66 - bow * 0.08, hz + 0.03 + bow * 0.1, 0.115, b.q(10, 6, 4), 1.2);
+    if (b.hi) b.lathe(0, 1.5, hz, [[0.2, -0.1], [0.15, 0.12], [0.13, 0.22], [0.02, 0.3 - bow * 0.08]], 10, { smooth: true, arc: [0.1, Math.PI - 0.1] });
+    for (const sg of [-1, 1]) {
+      const sh: V3 = [sg * 0.21, 1.4, hz * 0.7], el: V3 = [sg * 0.27, 1.12, hz * 0.7 + 0.08], hd: V3 = bow > 0.3 ? [sg * 0.08, 1.5, hz + 0.2] : [sg * 0.1, 1.05 + (sg > 0 ? 0.15 : 0), 0.24];
+      b.tube(sh, el, 0.065, 6, 0.055); b.tube(el, hd, 0.055, 6, 0.04);
+    }
   });
 }
 

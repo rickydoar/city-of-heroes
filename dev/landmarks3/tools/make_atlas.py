@@ -1,5 +1,5 @@
-"""Bake the 4x4 decal atlas used by KIND.decal. usage: python3 make_atlas.py out.webp dense_leaves.png"""
-import sys, math, random, glob
+"""Bake the 4x4 decal atlas used by KIND.decal. usage: python3 make_atlas.py out.webp"""
+import sys, os, math, random, glob
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -19,7 +19,7 @@ def noise(n, seed, oct=5):
         out += np.asarray(im) / 255 / (1.6 ** o)
     out -= out.min(); return out / out.max()
 
-def shade(h, base=(200, 190, 175), k=6.0):
+def shade(h, base=(190, 190, 190), k=6.0):
     """Shade a height field into a relief albedo with cavity darkening."""
     gy, gx = np.gradient(h)
     l = np.clip(0.75 + (-gx * 0.5 - gy) * k * S / 64, 0.3, 1.25)
@@ -29,26 +29,12 @@ def shade(h, base=(200, 190, 175), k=6.0):
     c = np.array(base)[None, None, :] * (l * ao * n)[..., None]
     return Image.fromarray(np.clip(c, 0, 255).astype(np.uint8))
 
+def photo(n):
+    return Image.open(os.path.join(os.path.dirname(__file__), 'reliefs', n + '.jpg')).convert('RGB').resize((S, S))
+
 def hmap(draw_fn, blur=4):
     im = Image.new('L', (S, S), 40); d = ImageDraw.Draw(im); draw_fn(d)
     return np.asarray(im.filter(ImageFilter.GaussianBlur(blur))) / 255
-
-def figure(d, x, y, s, pose):
-    v = 200
-    lean = R.uniform(-0.15, 0.15) * s
-    hx, hy = x + lean, y - s
-    d.ellipse((hx - s * .07, hy - s * .08, hx + s * .07, hy + s * .08), fill=v + 30)
-    d.polygon([(hx - s * .13, hy + s * .12), (hx + s * .13, hy + s * .12), (x + s * .1, y - s * .5), (x - s * .1, y - s * .5)], fill=v)
-    d.polygon([(x - s * .11, y - s * .55), (x + s * .11, y - s * .55), (x + s * .2, y), (x - s * .18, y)], fill=v - 30)
-    for i in range(5):
-        o = (i - 2) * s * .05
-        d.line((x + o * .6, y - s * .55, x + o * 1.5, y), fill=v - 80 if i % 2 else v, width=max(2, int(s * .025)))
-    for sg in (-1, 1):
-        sx, sy = hx + sg * s * .12, hy + s * .15
-        a = R.uniform(-1.2, 1.4) if pose else R.uniform(0.6, 1.4)
-        ex, ey = sx + sg * math.cos(a) * s * .2, sy + math.sin(a) * s * .2
-        d.line((sx, sy, ex, ey), fill=v + 10, width=int(s * .07))
-        d.line((ex, ey, ex + sg * s * .12, ey + R.uniform(-.15, .15) * s), fill=v + 10, width=int(s * .055))
 
 def clock(dark):
     bg, fg = ((30, 34, 38), (225, 190, 110)) if dark else ((228, 224, 212), (28, 28, 30))
@@ -70,19 +56,6 @@ def clock(dark):
     d.ellipse((c - 16, c - 16, c + 16, c + 16), fill=fg)
     return im
 
-def frieze(d):
-    d.rectangle((0, 0, S, 26), fill=230); d.rectangle((0, S - 26, S, S), fill=230)
-    for i in range(4): figure(d, 70 + i * 124, S - 50, 380 + R.uniform(-40, 20), True)
-
-def panel(d):
-    d.rectangle((0, 0, S, S), outline=240, width=30); d.rectangle((44, 44, S - 44, S - 44), outline=150, width=8)
-    figure(d, 256, 450, 390, True); figure(d, 140, 450, 300, False); figure(d, 372, 450, 300, False)
-
-def pediment(d):
-    for i in range(-4, 5):
-        s = 440 * (1 - abs(i) / 5.2)
-        figure(d, 256 + i * 56, 490, s, True)
-
 def rosette(d):
     c = S / 2
     d.rectangle((0, 0, S, S), outline=240, width=28)
@@ -103,16 +76,6 @@ def coffer(d):
         a = i / 8 * 2 * math.pi; x, y = c + math.cos(a) * 50, c + math.sin(a) * 50
         d.ellipse((x - 30, y - 30, x + 30, y + 30), fill=170)
     d.ellipse((c - 30, c - 30, c + 30, c + 30), fill=230)
-
-def swag(d):
-    d.rectangle((0, 0, S, S), outline=230, width=24)
-    for k in range(40):
-        t = k / 39; x = 70 + t * 372; y = 150 + math.sin(t * math.pi) * 190
-        w = 20 + 26 * math.sin(t * math.pi)
-        d.ellipse((x - w, y - w + R.uniform(-10, 10), x + w, y + w), fill=R.randint(150, 240))
-    for x in (70, 442):
-        d.ellipse((x - 40, 100, x + 40, 180), fill=250); d.rectangle((x - 14, 170, x + 14, 330), fill=180)
-    d.ellipse((206, 110, 306, 210), fill=220)
 
 def scoreboard():
     im = Image.new('RGB', (S, S), (12, 16, 18)); d = ImageDraw.Draw(im)
@@ -172,8 +135,8 @@ def ad():
         d.text((256, i * 128 + 64), t, font=font(64), fill=(20, 30, 60) if i == 3 else (245, 240, 230), anchor='mm')
     return im
 
-def leaves():
-    return Image.open(sys.argv[2]).convert('RGB').resize((S, S))
+def blank():
+    return Image.new('RGB', (S, S), (128, 128, 128))
 
 def usflag():
     im = Image.new('RGB', (S, S)); d = ImageDraw.Draw(im)
@@ -190,8 +153,8 @@ def pennant():
     d.text((256, 256), 'SF', font=font(260, serif=True), fill=(225, 100, 40), anchor='mm')
     return im
 
-cells = [clock(False), clock(True), shade(hmap(frieze)), shade(hmap(panel)), scoreboard(), garage(), door(), shade(hmap(coffer, 3)),
-         shade(hmap(rosette)), bronze_door(), ad(), leaves(), shade(hmap(swag)), shade(hmap(pediment)), usflag(), pennant()]
+cells = [clock(False), clock(True), photo('frieze'), photo('relief'), scoreboard(), garage(), door(), shade(hmap(coffer, 3)),
+         shade(hmap(rosette)), bronze_door(), ad(), blank(), photo('swag'), photo('pediment'), usflag(), pennant()]
 atlas = Image.new('RGB', (S * 4, S * 4))
 for i, c in enumerate(cells): atlas.paste(c, ((i % 4) * S, (i // 4) * S))
 atlas.save(sys.argv[1], quality=85)
