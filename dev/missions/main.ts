@@ -28,3 +28,6 @@ const draw = () => stage.draw();
 (window as any).__game = { ctx, S, fx, ui, site, step, draw, THREE, start() { seq = new OriginSequence(ctx, fx, ui, site); (window as any).__game.seq = seq; return seq; },
   view(p: number[], l: number[], fov = 50) { ctx.cam.setCinematic((_d, c) => { c.position.copy(site.toWorld(p[0], p[2], p[1])); c.lookAt(site.toWorld(l[0], l[2], l[1])); c.fov = fov; c.updateProjectionMatrix(); }); } };
 if (!capture) { let last = performance.now(); const f = (n: number) => { step(Math.min(0.05, (n - last) / 1000)); last = n; draw(); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+import { NestView } from '@/missions/nests';
+import { FAMILIES } from '@/missions/families';
+(window as any).__game.nest = (id: any, x: number, z: number) => { const n = new NestView(ctx, fx, (FAMILIES as any)[id], new THREE.Vector3(x, 2.2, z)); n.grow = 1; n.body.scale.setScalar(1); fx.tasks.push((dt) => { n.update(dt, true); return true; }); return n; };

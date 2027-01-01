@@ -10,12 +10,14 @@ const CSS = `
 .mx-fade{position:absolute;inset:0;background:#000;opacity:0;z-index:2}
 .mx-vig{position:absolute;inset:0;opacity:0;z-index:1;background:radial-gradient(ellipse at center,transparent 45%,rgba(0,0,0,.75) 100%)}
 .mx-lids{position:absolute;inset:0;z-index:2;opacity:0}
-.mx-sub{position:absolute;left:50%;bottom:9vh;transform:translateX(-50%);width:min(860px,86vw);text-align:center;font-size:clamp(15px,2.1vh,22px);line-height:1.4;font-weight:450;text-shadow:0 1px 3px #000,0 0 12px rgba(0,0,0,.8);z-index:6;transition:opacity .25s,bottom .6s}
+.mx-sub{position:absolute;left:50%;bottom:9vh;transform:translateX(-50%);width:min(860px,86vw);text-align:center;font-size:clamp(15px,2.1vh,22px);line-height:1.4;font-weight:500;color:#fff;text-shadow:0 1px 2px #000;z-index:6;transition:opacity .25s,bottom .6s}
 .mx-cine .mx-sub{bottom:13.5vh}
+.mx-sub .box{display:inline-block;padding:6px 16px 8px;background:rgba(8,9,10,.72);border-radius:4px;box-shadow:0 0 18px 6px rgba(8,9,10,.35)}
 .mx-sub .who{display:block;font-size:.68em;letter-spacing:.16em;text-transform:uppercase;font-weight:700;margin-bottom:3px;color:#e9b872}
 .mx-sub.radio .txt{font-style:italic;color:#dfe8ee}
 .mx-sub.radio .who::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:7px;vertical-align:middle;animation:mx-blink 1s infinite}
-.mx-title{position:absolute;left:6vw;bottom:24vh;z-index:4;opacity:0;transition:opacity 1.2s;text-shadow:0 2px 14px rgba(0,0,0,.6)}
+.mx-title{position:absolute;left:6vw;bottom:24vh;z-index:4;opacity:0;transition:opacity 1.2s;text-shadow:0 1px 3px rgba(0,0,0,.8),0 2px 18px rgba(0,0,0,.7)}
+.mx-title::before{content:"";position:absolute;inset:-40% -25%;z-index:-1;background:radial-gradient(closest-side,rgba(0,0,0,.45),transparent)}
 .mx-title .k{font-size:clamp(11px,1.4vh,14px);letter-spacing:.42em;text-transform:uppercase;color:#e9b872;font-weight:600;margin-bottom:10px;display:flex;align-items:center;gap:14px}
 .mx-title .k::before{content:"";width:42px;height:1px;background:currentColor}
 .mx-title .h{font-size:clamp(28px,5.6vh,60px);font-weight:250;letter-spacing:.06em;text-transform:uppercase;line-height:1.05}
@@ -47,6 +49,11 @@ const CSS = `
 .mx-mark .n{opacity:.9;margin-top:1px;font-weight:500}
 .mx-mark.edge .lb{display:none}
 .mx-count{position:absolute;left:0;right:0;top:36vh;text-align:center;font-size:12vh;font-weight:200;z-index:4;text-shadow:0 4px 30px rgba(0,0,0,.5);opacity:0}
+/* Hosted by the game UI: it draws subtitles, prompts, letterbox and skip; we sit beneath it. */
+.mx-host{z-index:auto}
+.mx-host .mx-bar,.mx-host .mx-skip,.mx-host .mx-sub,.mx-host .mx-prompt{display:none!important}
+.mx-host .mx-meter{top:15vh;width:min(320px,50vw)}
+.mx-host .mx-goal{top:auto;bottom:22vh;left:2.4vw}
 @keyframes mx-blink{50%{opacity:.25}}
 `;
 
@@ -54,6 +61,7 @@ export interface Line { who?: string; text: string; dur?: number; radio?: boolea
 export interface Mark { pos: Vec3; label?: string; color?: string; edge?: boolean; hideNear?: number }
 
 const el = (cls: string, parent: HTMLElement, html = '') => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; parent.appendChild(d); return d; };
+const lineDur = (t: string) => Math.min(7, Math.max(2.4, 1.4 + t.length * 0.055));
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 
 export class Overlay {
@@ -64,10 +72,15 @@ export class Overlay {
   marks: HTMLElement[] = [];
   private v = new THREE.Vector3();
   private lastPrompt = ''; private lastMeter = '';
+  /** True when the game UI module is mounted and consumes story:line, ui:prompt, ui:banner and cinematic. */
+  hosted = false;
+  promptState: { text: string; key: string; progress?: number } | null = null;
+  private extT = 0;
 
   constructor(private ctx: GameContext) {
     this.style = document.createElement('style'); this.style.textContent = CSS; document.head.appendChild(this.style);
     this.root = el('mx-root', ctx.uiRoot);
+    ctx.uiRoot.prepend(this.root);
     if (getComputedStyle(ctx.uiRoot).position === 'static') this.root.style.position = 'fixed';
     this.marksEl = el('mx-marks', this.root);
     this.vig = el('mx-vig', this.root);
@@ -83,8 +96,15 @@ export class Overlay {
     this.skip = el('mx-skip', this.root, '<span class="mx-key"><i></i>Enter</span>Hold to skip');
   }
 
+  detectHost() {
+    const g = this.ctx.game as any;
+    this.hosted = !this.ctx.params.has('ownui') && (!!this.ctx.uiRoot.querySelector('.gt .cine-layer, .cine-layer') || (typeof g?.skipIntro === 'function' && !!this.ctx.uiRoot.querySelector('.hud')));
+    this.root.classList.toggle('mx-host', this.hosted);
+  }
+
   cinematic(on: boolean) {
     this.root.classList.toggle('mx-cine', on);
+    if (this.hosted) this.ctx.events.emitAny('cinematic', { on });
     this.ctx.events.emitAny('missions:cinematic', { active: on });
   }
   fade(a: number, color = '#000') { this.fadeEl.style.opacity = String(a); this.fadeEl.style.background = color; }
@@ -101,20 +121,38 @@ export class Overlay {
   }
 
   say(lines: Line | Line[], interrupt = false) {
+    if (this.hosted) {
+      const arr = Array.isArray(lines) ? lines : [lines];
+      if (interrupt) this.extT = 0;
+      arr.forEach((l, i) => {
+        const duration = l.dur ?? lineDur(l.text);
+        this.extT += duration;
+        this.ctx.events.emitAny('story:line', { who: l.who, text: l.text, duration, color: l.color, interrupt: interrupt && i === 0, radio: !!l.radio });
+      });
+      return;
+    }
     if (interrupt) { this.queue = []; this.lineT = 0; }
     this.queue.push(...(Array.isArray(lines) ? lines : [lines]));
     if (this.lineT <= 0) this.nextLine();
   }
-  get speaking() { return this.lineT > 0 || this.queue.length > 0; }
-  hush() { this.queue = []; this.lineT = 0; this.sub.style.opacity = '0'; }
+  get speaking() { return this.lineT > 0 || this.queue.length > 0 || this.extT > 0; }
+  hush() {
+    if (this.hosted && this.extT > 0) this.ctx.events.emitAny('story:line', null);
+    this.extT = 0; this.queue = []; this.lineT = 0; this.sub.style.opacity = '0';
+  }
   private nextLine() {
     const l = this.queue.shift();
     if (!l) { this.sub.style.opacity = '0'; this.lineT = 0; return; }
-    this.lineT = l.dur ?? Math.min(7, 1.6 + l.text.length * 0.055);
+    this.lineT = l.dur ?? lineDur(l.text);
     this.sub.className = 'mx-sub' + (l.radio ? ' radio' : '');
-    this.sub.innerHTML = (l.who ? `<span class="who" style="${l.color ? `color:${l.color}` : ''}">${esc(l.who)}</span>` : '') + `<span class="txt">${esc(l.text)}</span>`;
+    this.sub.innerHTML = '<span class="box">' + (l.who ? `<span class="who" style="${l.color ? `color:${l.color}` : ''}">${esc(l.who)}</span>` : '') + `<span class="txt">${esc(l.text)}</span></span>`;
     this.sub.style.opacity = '1';
-    this.ctx.events.emitAny('missions:dialogue', { speaker: l.who ?? '', text: l.text, duration: this.lineT, radio: !!l.radio });
+  }
+
+  /** Gameplay banner: the UI's banner queue when hosted. */
+  banner(kicker: string, head: string, sub = '') {
+    if (this.hosted) this.ctx.events.emitAny('ui:banner', { title: head, subtitle: kicker, body: sub });
+    else this.card(kicker, head, sub, 4.5, 'center');
   }
 
   card(kicker: string, head: string, sub = '', dur = 4.5, mode: '' | 'center' | 'boss' = '') {
@@ -136,7 +174,15 @@ export class Overlay {
     (this.skip.querySelector('i') as HTMLElement).style.height = `${fill * 100}%`;
   }
 
-  setPrompt(text?: string, sub = '', fill = 0, key = 'F') {
+  setPrompt(text?: string, sub = '', fill?: number, key = 'F') {
+    if (this.hosted) {
+      const id = text ? `${key}|${text}|${sub}|${fill === undefined ? '' : Math.round(fill * 40)}` : '';
+      if (id === this.lastPrompt) return;
+      this.lastPrompt = id;
+      this.promptState = text ? { text: sub ? `${text} · ${sub}` : text, key, ...(fill === undefined ? {} : { progress: fill }) } : null;
+      this.ctx.events.emitAny('ui:prompt', this.promptState);
+      return;
+    }
     if (!text) { if (this.lastPrompt) { this.prompt.classList.remove('on'); this.lastPrompt = ''; } return; }
     const id = key + text + sub;
     if (id !== this.lastPrompt) {
@@ -144,7 +190,7 @@ export class Overlay {
       this.prompt.innerHTML = `<span class="mx-key"><i></i>${key}</span><span>${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>`;
       this.prompt.classList.add('on');
     }
-    (this.prompt.querySelector('i') as HTMLElement).style.height = `${fill * 100}%`;
+    (this.prompt.querySelector('i') as HTMLElement).style.height = `${(fill ?? 0) * 100}%`;
   }
 
   setMeter(label?: string, frac = 0, right = '', color = '#e9b872') {
@@ -190,6 +236,7 @@ export class Overlay {
   }
 
   update(dt: number) {
+    if (this.extT > 0) this.extT -= dt;
     if (this.lineT > 0 && (this.lineT -= dt) <= 0) this.nextLine();
     if (this.titleT > 0 && (this.titleT -= dt) <= 0) this.hideCard();
     if (this.countT > 0) { this.countT -= dt; this.count.style.opacity = String(Math.max(0, Math.min(1, this.countT * 3))); }

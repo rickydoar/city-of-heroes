@@ -37,22 +37,21 @@ export const getGLTF = (path: string) => ready.get(path) ?? null;
 // ------------------------------------------------------------------ PBR sets for the authored models
 interface MatDef { set: string; tint?: number; desat?: number; gain?: number; rough?: number; metal?: number; grime?: number; nrm?: number; seams?: number }
 const MATS: Record<string, MatDef> = {
-  hull: { set: 'paint', tint: 0x34465a, grime: 1.3, seams: 1 },
-  white: { set: 'paint', tint: 0xc4c0b6, grime: 1.0, seams: 0.6 },
+  hull: { set: 'paint', tint: 0x34465a, grime: 1.0, seams: 1 },
+  white: { set: 'paint', tint: 0xc4c0b6, grime: 0.8, seams: 0.5 },
   red: { set: 'grey', tint: 0x7a2e24, grime: 0.6 },
   dark: { set: 'steel', tint: 0x4a4c50, grime: 0.3, metal: 0.7 },
   deck: { set: 'grey', tint: 0x77736c, grime: 0.8 },
   steel: { set: 'steel', tint: 0xc8ccd0, grime: 0.3, rough: 0.7 },
   panels: { set: 'panels', tint: 0xa8acae, grime: 0.9, metal: 0.7, rough: 1.5 },
-  scorched: { set: 'scorched', tint: 0x8a8580, desat: 0.4, gain: 0.8, grime: 0.5 },
-  yellow: { set: 'paint', tint: 0xb08a3a, grime: 1.0 },
+  yellow: { set: 'paint', tint: 0xb08a3a, grime: 0.8 },
   hazard: { set: 'hazard', tint: 0xcfc4a8, desat: 0.35, grime: 0.4 },
   tread: { set: 'tread', tint: 0xb0b0b0, grime: 0.3 },
   container: { set: 'corrugated', tint: 0x7a4a3c, grime: 1.1 },
   container2: { set: 'corrugated', tint: 0x4a6070, grime: 0.9 },
   concrete: { set: 'wall', tint: 0xb0aca4, desat: 0.5, grime: 0.6 },
   weathered: { set: 'weathered', tint: 0xb8b4ac, desat: 0.5, grime: 0.4 },
-  orange: { set: 'paint', tint: 0xa85a2c, grime: 1.2 },
+  orange: { set: 'paint', tint: 0xa85a2c, grime: 0.9 },
   copper: { set: 'steel', tint: 0xe09a68, grime: 0.2, rough: 0.6 },
 };
 
@@ -89,20 +88,23 @@ varying vec3 vMW; varying vec3 vML; uniform sampler2D mNoise; uniform float mSco
 float mL = dot(diffuseColor.rgb, vec3(0.299,0.587,0.114));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(mL), ${f(def.desat ?? 0)}) * ${f(def.gain ?? 1)};`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-vec2 mUv = vec2(vML.x + vML.z * 0.7, vML.y + vML.z * 0.3);
-float mMacro = texture2D(mNoise, mUv * 0.045).r;
-float mStreak = texture2D(mNoise, vec2(mUv.x * 0.35, mUv.y * 0.03)).a;
-float mFine = texture2D(mNoise, mUv * 0.6 + vML.zy * 0.2).r;
-float mG = clamp((mMacro - 0.3) * 1.8, 0.0, 1.0) * ${f(def.grime ?? 0.5)};
-float mS = min(1.0, smoothstep(0.45, 0.75, mStreak) * ${f(def.grime ?? 0.5)});
-diffuseColor.rgb *= max(0.4, 1.0 - 0.35 * mG);
-${def.seams ? `vec2 sg = mUv / vec2(3.0, 1.5); sg.x += mod(floor(sg.y), 2.0) * 0.5; vec2 sf = abs(fract(sg) - 0.5);
-float seam = smoothstep(0.488, 0.5, max(sf.x, sf.y)) * ${f(def.seams)};
+vec2 mUv = vec2(vML.x + vML.z, vML.y + vML.z * 0.37 * step(0.7, abs(normalize(cross(dFdx(vML), dFdy(vML))).y)));
+float mGr = ${f(def.grime ?? 0.5)};
+float mMacro = texture2D(mNoise, mUv * 0.09).r;
+float mFine = texture2D(mNoise, mUv * 1.7).r;
+float mStreak = texture2D(mNoise, vec2(mUv.x * 1.3, mUv.y * 0.06)).a * 0.6 + texture2D(mNoise, vec2(mUv.x * 3.1, mUv.y * 0.11)).r * 0.4;
+float mG = clamp((mMacro - 0.35) * 1.5, 0.0, 1.0) * mGr;
+float mS = clamp(smoothstep(0.52, 0.78, mStreak) * smoothstep(0.35, 0.65, mMacro) * mGr, 0.0, 1.0);
+diffuseColor.rgb *= 1.0 - 0.18 * mG - (mFine - 0.5) * 0.08;
+${def.seams ? `vec2 sg = mUv / vec2(2.4, 1.2); sg.x += mod(floor(sg.y), 2.0) * 0.5; vec2 sf = abs(fract(sg) - 0.5) * vec2(2.4, 1.2);
+float sd = min(1.2 - sf.x, 0.6 - sf.y); float fw = fwidth(sd) + 0.004;
+float seam = (1.0 - smoothstep(0.006, 0.006 + fw * 1.5, sd)) * ${f(def.seams)} * clamp(0.02 / fw, 0.0, 1.0);
 float plate = fract(sin(dot(floor(sg), vec2(12.9898, 78.233))) * 43758.5453);
-diffuseColor.rgb *= (1.0 - seam * 0.35) * (0.94 + plate * 0.1);` : ''}
-diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5,0.36,0.26), mS * 0.75);
-float mChip = smoothstep(0.66, 0.74, texture2D(mNoise, mUv * 0.37 + 0.5).r * 0.55 + mFine * 0.25 + mMacro * 0.3) * min(1.0, ${f(def.grime ?? 0.5)});
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2,0.1,0.06) * (0.5 + mFine), mChip * 0.55);
+diffuseColor.rgb *= (1.0 - seam * 0.3) * (0.97 + plate * 0.06);` : ''}
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62,0.5,0.42) + vec3(0.02,0.008,0.0), mS * 0.6);
+float mWear = texture2D(mNoise, mUv * 2.3 + 0.3).g * 0.5 + texture2D(mNoise, mUv * 0.8).a * 0.5;
+float mChip = smoothstep(0.70, 0.76, mWear + (mMacro - 0.5) * 0.25) * min(1.0, mGr);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17,0.09,0.055) * (0.6 + mFine * 0.8), mChip * 0.5);
 float mD = length(vMW - mCenter) / mRadius;
 float mBurn = clamp(mScorch * (1.5 - mD + (mMacro - 0.5) * 1.2 + (mFine - 0.5) * 0.6), 0.0, 1.0);
 mBurn = smoothstep(0.15, 0.7, mBurn);
@@ -213,13 +215,15 @@ export function propMesh(name: string): { geometry: THREE.BufferGeometry; materi
   const k = 1 / Math.max(s.x, s.y, s.z);
   geometry.translate(-c.x, -c.y, -c.z).scale(k, k, k);
   geometry.computeBoundingSphere();
-  return (g.userData.pm = { geometry, material: mesh.material });
+  const pm = { geometry, material: mesh.material as THREE.Material };
+  g.userData.pm = pm;
+  return pm;
 }
 
 export const CIVILIANS = ['civ1', 'civ2', 'civ3', 'civ4', 'civ5', 'civ6'];
 export const PEOPLE = [...CIVILIANS, 'scientist', 'hazmat', 'worker', 'firefighter'];
 export const PROPS = ['ship', 'reactor', 'container', 'lab', 'pylon', 'canister', 'drone', 'bollard', 'barrier', 'barrier2', 'generator', 'utility', 'utility2',
-  'powerbox', 'floodlights', 'barrel', 'barrel2', 'crate', 'compressor', 'welder', 'toolchest', 'cart', 'lifebuoy', 'aircon', 'radio', 'storage', 'rock1', 'rock2', 'rock3', 'seclight', 'propane'];
+  'powerbox', 'floodlights', 'barrel', 'barrel2', 'crate', 'compressor', 'welder', 'toolchest', 'cart', 'lifebuoy', 'aircon', 'radio', 'storage', 'rock2', 'rock3', 'seclight', 'propane', 'shell', 'boulder', 'boulder2', 'slab', 'coastrocks', 'stump', 'trunk', 'fern', 'rockface'];
 
 let loading: Promise<void> | null = null;
 export function preload(): Promise<void> {
@@ -229,7 +233,6 @@ export function preload(): Promise<void> {
     loadGLTF('people/anims.glb'),
   ]).then(() => undefined);
   tex('fx/noise.webp');
-  tex('fx/smoke.webp', false, false);
   return loading;
 }
 

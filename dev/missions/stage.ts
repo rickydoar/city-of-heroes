@@ -76,7 +76,7 @@ export async function createStage(quality: Quality, capture: boolean) {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform sampler2D nz;')
         .replace('#include <map_fragment>', '#include <map_fragment>\nfloat a=texture2D(nz,vW.xz*0.013).r, b=texture2D(nz,vW.xz*0.07).a; diffuseColor.rgb*=0.65+0.6*a+0.2*(b-0.5);')
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*(0.75+0.4*b),0.35,1.0);');
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(0.55+roughnessFactor*0.4+0.2*(b-0.5),0.5,1.0);');
     };
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), m);
     mesh.position.set(x, y, z); mesh.receiveShadow = true; scene.add(mesh); return mesh;
@@ -164,8 +164,8 @@ export async function createStage(quality: Quality, capture: boolean) {
     light(p, color, intensity, range, duration) {
       const s = lights.find((x) => !x.h) ?? lights.reduce((a, b) => (a.d === Infinity ? b : a));
       s.l.color.set(color); s.l.distance = range; s.l.position.copy(p);
-      const h = { position: s.l.position, intensity, release() { if (s.h === h) { s.h = null; s.l.intensity = 0; } } };
-      s.h = h; s.t = 0; s.d = duration; s.i0 = intensity; return h;
+      const k = Math.pow(range * 0.3, 2) * 0.5; const h = { position: s.l.position, intensity, release() { if (s.h === h) { s.h = null; s.l.intensity = 0; } } };
+      s.h = h; s.t = 0; s.d = duration; s.i0 = intensity; (s as any).k = k; return h;
     },
     setWeather(w, tr = 1) { Object.assign(wTarget, { fog: w.fog ?? wTarget.fog, overcast: w.overcast ?? wTarget.overcast, storm: w.storm ?? wTarget.storm }); wRate = 1 / Math.max(0.01, tr); },
     uniforms: { time: { value: 0 }, night: { value: 0 }, fogColor: { value: fog.color }, sunDir: { value: sunDir }, sunColor: { value: new THREE.Color(1, 0.8, 0.6) } },
@@ -186,7 +186,7 @@ export async function createStage(quality: Quality, capture: boolean) {
     if (st.slowT > 0) { st.slowT -= raw; if (st.slowT <= 0) st.slow = 1; }
     for (const s of lights) {
       if (!s.h) continue; s.t += dt;
-      if (s.d !== Infinity) { if (s.t > s.d) { s.h.release(); continue; } s.l.intensity = s.i0 * (1 - s.t / s.d) ** 2; } else s.l.intensity = s.h.intensity;
+      if (s.d !== Infinity) { if (s.t > s.d) { s.h.release(); continue; } s.l.intensity = s.i0 * (s as any).k * (1 - s.t / s.d) ** 2; } else s.l.intensity = s.h.intensity * (s as any).k;
     }
     for (const k of ['fog', 'overcast', 'storm'] as const) weather[k] += Math.sign(wTarget[k] - weather[k]) * Math.min(Math.abs(wTarget[k] - weather[k]), raw * wRate);
     const dark = Math.max(weather.overcast, weather.storm);

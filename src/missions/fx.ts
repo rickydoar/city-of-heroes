@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext, Vec3 } from '@/contracts';
 import { tex, propMesh } from './assets';
-import { V, rand, qualityScale, clamp } from './util';
+import { V, rand, qualityScale, clamp, smooth as smoothstep } from './util';
 
 export const GAMMA = new THREE.Color(0.28, 1.0, 0.42);
 
@@ -9,6 +9,7 @@ export const shared = {
   uTime: { value: 0 },
   uNoise: { value: null as THREE.Texture | null },
   uSmoke: { value: null as THREE.Texture | null },
+  uFire: { value: null as THREE.Texture | null },
   uSun: { value: V(0.5, 0.5, 0.3).normalize() },
   uSunCol: { value: new THREE.Color(1, 0.85, 0.7) },
   uAmb: { value: new THREE.Color(0.35, 0.4, 0.48) },
@@ -22,7 +23,8 @@ export const shared = {
 
 export function initFx() {
   shared.uNoise.value = tex('fx/noise.webp');
-  shared.uSmoke.value = tex('fx/smoke.webp', false, false);
+  shared.uSmoke.value = tex('fx/smoke_billow_a.webp', false, false);
+  shared.uFire.value = tex('fx/fireball_b.webp', true, false);
 }
 
 // ------------------------------------------------------------------ particles
@@ -37,60 +39,53 @@ interface Puff { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; 
 
 const PUFF_VS = /* glsl */ `
 attribute vec3 iPos; attribute vec4 iA; attribute vec4 iCol; attribute vec4 iB; attribute vec3 iTint;
-varying vec2 vUv; varying vec2 vQ; varying vec4 vCol; varying vec4 vB; varying vec3 vTint; varying vec3 vL; varying vec3 vG; varying float vFog; varying float vNear; varying vec2 vH;
+varying vec2 vQ; varying vec2 vR; varying vec4 vCol; varying vec4 vB; varying vec3 vTint; varying vec3 vL; varying vec3 vG; varying float vFog; varying float vNear; varying vec2 vH;
 uniform vec3 uSun, uGlowPos; uniform float uGlowR, uFogD;
 void main(){
-  vQ=position.xy; float c=cos(iA.y), s=sin(iA.y);
-  vec2 r=mat2(c,s,-s,c)*position.xy;
+  float c=cos(iA.y), s=sin(iA.y);
+  vec2 r=mat2(c,s,-s,c)*position.xy; vQ=position.xy; vR=r;
   vec4 mv=viewMatrix*vec4(iPos,1.0);
   float dist=-mv.z;
   mv.xy+=r*iA.x;
-  vH=vec2((iPos.y-iA.w)/iA.x+r.y*viewMatrix[1][1], 0.0);
-  vUv=(position.xy*0.5+0.5)*0.5+vec2(mod(iA.z,2.0),floor(iA.z/2.0))*0.5;
+  vH=vec2((iPos.y-iA.w)/iA.x+r.y*viewMatrix[1][1], iA.z);
   vCol=iCol; vB=iB; vTint=iTint;
-  mat2 inv=mat2(c,-s,s,c);
-  vec3 L=(viewMatrix*vec4(uSun,0.0)).xyz; vL=vec3(inv*L.xy,L.z);
+  vL=(viewMatrix*vec4(uSun,0.0)).xyz;
   vec3 gd=uGlowPos-iPos; float gl=length(gd);
-  vec3 G=(viewMatrix*vec4(gd/max(gl,0.01),0.0)).xyz;
-  vG=vec3(inv*G.xy,G.z)*clamp(1.0-gl/uGlowR,0.0,1.0);
+  vG=(viewMatrix*vec4(gd/max(gl,0.01),0.0)).xyz*clamp(1.0-gl/uGlowR,0.0,1.0);
   vFog=1.0-exp(-uFogD*uFogD*dist*dist);
-  vNear=smoothstep(iA.x*0.3,iA.x*1.6+1.0,dist);
+  vNear=smoothstep(iA.x*0.4,iA.x*1.8+1.0,dist);
   gl_Position=projectionMatrix*mv;
 }`;
 const PUFF_FS = /* glsl */ `
-uniform sampler2D uSmoke,uNoise; uniform vec3 uSunCol,uAmb,uFog,uGlowCol; uniform float uTime;
-varying vec2 vUv; varying vec2 vQ; varying vec4 vCol; varying vec4 vB; varying vec3 vTint; varying vec3 vL; varying vec3 vG; varying float vFog; varying float vNear; varying vec2 vH;
-float lit(vec4 t, vec3 L){
-  // R:+x G:+y B:front. Opposite sides approximated from the complement.
-  float x = L.x>0.0 ? t.r : clamp(1.15-t.r-t.b*0.4,0.0,1.0)*(0.4+0.6*t.b+0.3);
-  float y = L.y>0.0 ? t.g : clamp(1.15-t.g-t.b*0.4,0.0,1.0)*(0.4+0.6*t.b+0.3);
-  float z = L.z>0.0 ? t.b : (1.0-t.a)*0.9+0.08;
-  vec3 w=L*L; return dot(w,vec3(x,y,z));
-}
-vec3 fire(float h){
-  return mix(mix(vec3(0.35,0.04,0.005),vec3(1.0,0.32,0.05),smoothstep(0.15,0.6,h)),vec3(1.0,0.62,0.25),smoothstep(0.8,1.3,h));
-}
+uniform sampler2D uSmoke,uFire,uNoise; uniform vec3 uSunCol,uAmb,uFog,uGlowCol; uniform float uTime;
+varying vec2 vQ; varying vec2 vR; varying vec4 vCol; varying vec4 vB; varying vec3 vTint; varying vec3 vL; varying vec3 vG; varying float vFog; varying float vNear; varying vec2 vH;
+vec2 cell(float f, vec2 uv){ f=mod(floor(f),64.0); return (vec2(mod(f,8.0),7.0-floor(f/8.0))+clamp(uv,0.01,0.99))/8.0; }
+vec4 flip(sampler2D s, float f, vec2 uv){ return mix(texture2D(s,cell(f,uv)),texture2D(s,cell(f+1.0,uv)),fract(f)); }
 void main(){
-  vec4 t=texture2D(uSmoke,vUv);
+  vec2 uv=vQ*0.5+0.5;
   float age=vB.x, heat=vB.y, seed=vB.z, er=vB.w;
-  vec2 q=vQ*0.35+seed*7.0;
-  float n=texture2D(uNoise,q+vec2(0.0,-age*0.25)).r;
-  float n2=texture2D(uNoise,q*1.7+vec2(age*0.15,0.0)).g;
+  vec4 t=flip(uSmoke,vH.y,uv);
+  float edge=smoothstep(1.0,0.7,length(vQ));
+  float n=texture2D(uNoise,vQ*0.3+seed*7.0+vec2(0.0,-age*0.2)).r;
   float e=age*er;
-  float a=clamp((t.a*(0.75+0.5*n)-e*0.9*(1.2-n))/(1.0-e*0.5+0.001),0.0,1.0);
+  float a=clamp((t.a-e*0.8*(1.25-n))/(1.0-e*0.5),0.0,1.0)*edge;
   a*=vCol.a*vNear*smoothstep(-0.1,0.7,vH.x);
   if(a<0.004) discard;
-  float l=lit(t,normalize(vL));
-  vec3 col=vCol.rgb*(uAmb*(0.55+0.6*t.g)+uSunCol*l*1.25);
+  float shade=clamp(t.r*1.9,0.0,1.6); // baked self shadowing of the sim
+  vec3 N=normalize(vec3(vR,(1.0-min(1.0,length(vR)))*0.9+0.25));
+  float l=clamp(dot(N,normalize(vL))*0.6+0.4,0.0,1.0);
+  float back=pow(max(0.0,-vL.z),3.0)*(1.0-t.a)*1.5;
+  vec3 col=vCol.rgb*(uAmb*(0.6+0.5*shade)*(0.8+0.3*vR.y)+uSunCol*(l*shade*1.1+back));
   float gw=length(vG);
-  if(gw>0.001) col+=uGlowCol*gw*gw*(0.1+lit(t,vG/gw))*(vCol.rgb+0.05)*1.2;
+  if(gw>0.001) col+=uGlowCol*gw*gw*(0.2+max(0.0,dot(N,vG/gw)))*shade*(vCol.rgb+0.08);
   vec3 em=vec3(0.0);
   if(heat>0.001){
-    float core=clamp(1.0-length(vQ)*0.9,0.0,1.0);
-    float n3=texture2D(uNoise,q*3.1+vec2(0.3,-age*0.6)).b;
-    float h=clamp(heat*(0.25+core*0.75+(n-0.5)*1.4+(n2-0.5)*1.1+(n3-0.3)*0.6)*(1.2-t.b*0.75),0.0,1.2);
-    em=fire(h)*vTint*smoothstep(0.12,0.7,h)*(0.7+h*h*2.2);
-    col*=1.0-clamp(h,0.0,0.8);
+    vec3 f=flip(uFire,vH.y*1.3,uv).rgb;
+    float fl=dot(f,vec3(0.5,0.4,0.1));
+    float core=clamp(1.0-length(vQ),0.0,1.0);
+    float h=clamp(heat*(fl*1.8+core*0.5+(n-0.5)*0.8)-0.15,0.0,1.3);
+    em=(f*f*2.5+f*0.5)*vTint*smoothstep(0.0,0.8,h)*(1.2+h*2.5);
+    col*=1.0-clamp(h,0.0,0.85);
   }
   col=mix(col,uFog,vFog)+em*(1.0-vFog*0.7);
   gl_FragColor=vec4(col*a,a);
@@ -128,7 +123,7 @@ class Puffs {
     p.col.set(o.color ?? 0x777777); p.a = o.alpha ?? 0.7;
     p.drag = o.drag ?? 1; p.rise = o.rise ?? 0.5;
     p.heat = o.heat ?? 0; p.cool = o.cool ?? 1.5;
-    p.rot = rand(0, 6.28); p.spin = o.spin ?? rand(-0.4, 0.4); p.tile = Math.floor(rand(0, 4));
+    p.rot = rand(-0.8, 0.8); p.spin = (o.spin ?? rand(-0.4, 0.4)) * 0.5; p.tile = rand(0, 64);
     p.tint.copy(o.tint ?? WHITE); p.erode = o.erode ?? 0.8; p.floor = o.floor ?? shared.uFloor.value;
     this.list.push(p);
   }
@@ -152,7 +147,7 @@ class Puffs {
       const s = p.s0 + (p.s1 - p.s0) * (1 - (1 - t) * (1 - t));
       const fade = Math.min(1, t * (p.heat > 0 ? 20 : 8)) * (1 - t * t);
       iPos.setXYZ(i, p.p.x, p.p.y, p.p.z);
-      iA.setXYZW(i, s, p.rot, p.tile, p.floor);
+      iA.setXYZW(i, s * 1.15, p.rot, p.tile + p.age * 14, p.floor);
       iCol.setXYZW(i, p.col.r, p.col.g, p.col.b, p.a * fade);
       iB.setXYZW(i, t, p.heat, (p.s0 * 13.7) % 1, p.erode);
       iTint.setXYZ(i, p.tint.r, p.tint.g, p.tint.b);
@@ -167,6 +162,85 @@ class Puffs {
   clear() { this.pool.push(...this.list); this.list.length = 0; }
 }
 const WHITE = new THREE.Color(1, 1, 1);
+
+// ------------------------------------------------------------------ simulated flipbook sprites
+const BOOKS = {
+  blast: { f: 'explosion_hd', c: 5, r: 5, add: false, aspect: 1 },
+  blastA: { f: 'explosion_a', c: 5, r: 5, add: false, aspect: 1 },
+  blastB: { f: 'explosion_b', c: 5, r: 5, add: false, aspect: 1 },
+  dust: { f: 'dust_burst_sim', c: 5, r: 5, add: false, aspect: 1 },
+  flame: { f: 'fire_flame_a', c: 16, r: 4, add: true, aspect: 0.5 },
+  fireball: { f: 'fireball_b', c: 8, r: 8, add: true, aspect: 1 },
+} as const;
+export type Book = keyof typeof BOOKS;
+interface Flip { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; size: number; grow: number; rot: number; col: THREE.Color; a: number; loop: boolean; phase: number; gain: number; floor: number; follow?: () => Vec3 | null }
+export interface FlipOpts { pos: Vec3; size: number; life: number; vel?: Vec3; grow?: number; rot?: number; color?: THREE.ColorRepresentation | THREE.Color; alpha?: number; loop?: boolean; gain?: number; floor?: number; delay?: number; follow?: () => Vec3 | null }
+
+class Flips {
+  mesh: THREE.Mesh; list: Flip[] = []; geo = new THREE.InstancedBufferGeometry();
+  A: THREE.InstancedBufferAttribute[]; frames: number;
+  constructor(book: Book, public max = 64) {
+    const b = BOOKS[book]; this.frames = b.c * b.r;
+    this.geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    this.geo.setIndex([0, 1, 2, 0, 2, 3]);
+    this.A = ['iP', 'iF', 'iC'].map((k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute(k, a); return a; });
+    const upright = b.aspect < 1;
+    this.mesh = new THREE.Mesh(this.geo, new THREE.ShaderMaterial({
+      uniforms: { ...shared, uMap: { value: tex(`fx/${b.f}.webp`, true, false) } },
+      defines: { ADD: b.add ? 1 : 0, LOOP: b.add ? 1 : 0 },
+      transparent: true, depthWrite: false, premultipliedAlpha: true,
+      vertexShader: `attribute vec4 iP,iF,iC; varying vec2 vUv; varying vec4 vC; varying vec3 vF; varying float vFog; uniform float uFogD;
+      void main(){ vUv=position.xy*0.5+0.5; vC=iC; vF.xy=iF.xz;
+        vec2 q=position.xy*vec2(${b.aspect.toFixed(2)},1.0);
+        ${upright
+          ? `vec3 rt=normalize(vec3(viewMatrix[0][0],0.0,viewMatrix[2][0])); vec3 w=iP.xyz+(rt*q.x+vec3(0,q.y+0.85,0))*iP.w; vec4 mv=viewMatrix*vec4(w,1.0); vF.z=1.0;`
+          : `float c=cos(iF.y),s=sin(iF.y); vec2 r=mat2(c,s,-s,c)*q; vec4 mv=viewMatrix*vec4(iP.xyz,1.0); mv.xy+=r*iP.w; mv.z+=iP.w*0.35; vF.z=(iP.y-iF.w)/iP.w+r.y;`}
+        float d=-mv.z; vFog=1.0-exp(-uFogD*uFogD*d*d); vC.a*=smoothstep(iP.w*0.3,iP.w*1.5,d);
+        gl_Position=projectionMatrix*mv; }`,
+      fragmentShader: `uniform sampler2D uMap; uniform vec3 uAmb,uSunCol,uFog; varying vec2 vUv; varying vec4 vC; varying vec3 vF; varying float vFog;
+      const vec2 G=vec2(${b.c}.0,${b.r}.0); const float N=${this.frames}.0;
+      vec2 cell(float f){ f=${b.add ? 'mod(f,N)' : 'min(f,N-1.0)'}; return (vec2(mod(f,G.x),G.y-1.0-floor(f/G.x))+clamp(vUv,0.004,0.996))/G; }
+      void main(){ float f=floor(vF.x); vec4 t=mix(texture2D(uMap,cell(f)),texture2D(uMap,cell(f+1.0)),fract(vF.x));
+        vec2 e=abs(vUv*2.0-1.0); float m=smoothstep(1.0,0.8,max(e.x,e.y))*smoothstep(-0.15,0.35,vF.z)*vC.a;
+        #if ADD
+          vec3 c=t.rgb*t.a*vC.rgb*vF.y*m*(1.0-vFog*0.7); gl_FragColor=vec4(c,0.0);
+        #else
+          float hot=clamp((t.r-t.b)*3.0+max(0.0,t.g-0.6)*2.0,0.0,1.0);
+          vec3 lit=t.rgb*(uAmb*1.6+uSunCol*0.9);
+          vec3 c=mix(lit,t.rgb*vC.rgb*vF.y,hot); c=mix(c,uFog,vFog*(1.0-hot*0.6));
+          float a=t.a*m; gl_FragColor=vec4(c*a,a);
+        #endif
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    }));
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = b.add ? 12 : 11;
+  }
+  add(o: FlipOpts): Flip | null {
+    if (this.list.length >= this.max) return null;
+    const f: Flip = { p: o.pos.clone(), v: o.vel?.clone() ?? V(), age: -(o.delay ?? 0), life: o.life, size: o.size, grow: o.grow ?? 1, rot: o.rot ?? 0, col: new THREE.Color(o.color ?? 0xffffff), a: o.alpha ?? 1, loop: !!o.loop, phase: rand(0, 60), gain: o.gain ?? 3, floor: o.floor ?? -1e4, follow: o.follow };
+    this.list.push(f); return f;
+  }
+  update(dt: number) {
+    let n = 0;
+    this.list = this.list.filter((f) => {
+      f.age += dt;
+      if (f.follow) { const p = f.follow(); if (!p) return false; f.p.copy(p); }
+      if (f.age >= f.life) return false;
+      if (f.age < 0) return true;
+      f.p.addScaledVector(f.v, dt);
+      const t = f.age / f.life;
+      const fr = f.loop ? f.phase + f.age * 24 : Math.min(this.frames - 1.001, (1 - (1 - t) ** 1.6) * this.frames);
+      const fade = f.loop ? Math.min(1, f.age * 3, (f.life - f.age) * 2) : 1 - smoothstep(0.7, 1, t);
+      this.A[0].setXYZW(n, f.p.x, f.p.y, f.p.z, f.size * (1 + (f.grow - 1) * t));
+      this.A[1].setXYZW(n, fr, f.rot, f.gain, f.floor);
+      this.A[2].setXYZW(n, f.col.r, f.col.g, f.col.b, f.a * fade);
+      n++; return true;
+    });
+    for (const a of this.A) a.needsUpdate = true;
+    this.geo.instanceCount = n; this.mesh.visible = n > 0;
+  }
+}
 
 // ------------------------------------------------------------------ sparks (velocity stretched)
 interface Spark { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; w: number; col: THREE.Color; g: number; drag: number; stretch: number; floor: number }
@@ -427,25 +501,23 @@ export function glowSprite(color: THREE.Color, streak = 0.3): THREE.Mesh<THREE.P
 }
 
 /** Ground scorch decal with optional residual embers. */
-export function scorchDecal(radius: number, ember = new THREE.Color(1, 0.35, 0.08)): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
-  const g = new THREE.PlaneGeometry(radius * 2, radius * 2, 8, 8).rotateX(-Math.PI / 2);
+export function scorchDecal(radius: number, ember = new THREE.Color(1, 0.45, 0.15)): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
+  const g = new THREE.PlaneGeometry(radius * 2, radius * 2, 12, 12).rotateX(-Math.PI / 2);
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
-    uniforms: { ...shared, uMap: { value: tex('tex/burnt_c.jpg', true) }, uA: { value: 1 }, uHeat: { value: 0 }, uEmber: { value: ember }, uSeed: { value: rand() }, uR: { value: radius } },
+    uniforms: { ...shared, uMap: { value: tex('fx/scorch.webp', true, false) }, uEm: { value: tex('fx/scorch_e.webp', true, false) }, uCrack: { value: tex('fx/crack.webp', true, false) }, uA: { value: 1 }, uHeat: { value: 0 }, uEmber: { value: ember } },
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     vertexShader: `varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader: `uniform sampler2D uNoise,uMap; uniform float uA,uHeat,uSeed,uR,uTime; uniform vec3 uEmber,uAmb,uSunCol; varying vec2 vUv;
-    void main(){ vec2 q=vUv*2.0-1.0; float r=length(q); float ang=atan(q.y,q.x);
-      float n=texture2D(uNoise,vUv*0.8+uSeed).r; float rays=texture2D(uNoise,vec2(ang*0.6+uSeed,r*0.15)).a;
-      float a=smoothstep(1.0,0.35,r+(n-0.5)*0.7+(rays-0.5)*0.5)*uA;
-      vec3 c=texture2D(uMap,vUv*uR*0.35).rgb*0.35*(uAmb+uSunCol*0.5);
-      float cr=texture2D(uNoise,vUv*1.3+uSeed).b;
-      float e=smoothstep(0.8,1.0,cr+texture2D(uNoise,vUv*5.0).g*0.25)*smoothstep(0.7,0.1,r)*uHeat*(0.7+0.3*sin(uTime*3.0+n*20.0));
-      gl_FragColor=vec4(c+uEmber*e*2.0,a*0.92);
+    fragmentShader: `uniform sampler2D uNoise,uMap,uEm,uCrack; uniform float uA,uHeat,uTime; uniform vec3 uEmber,uAmb,uSunCol; varying vec2 vUv;
+    void main(){ vec4 s=texture2D(uMap,vUv); vec2 cu=(vUv-0.5)*1.8+0.5; vec4 c=texture2D(uCrack,cu)*step(max(abs(cu.x-0.5),abs(cu.y-0.5)),0.5);
+      float a=max(s.a,c.a)*uA; vec3 col=mix(s.rgb,c.rgb,c.a*0.7)*(uAmb*1.5+uSunCol*0.5);
+      float fl=0.65+0.35*texture2D(uNoise,vUv*2.0+uTime*0.05).r;
+      vec3 e=texture2D(uEm,vUv).rgb*uEmber*uHeat*6.0*fl;
+      gl_FragColor=vec4(col+e,a);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       }`,
   }));
-  m.renderOrder = 2;
+  m.renderOrder = 2; m.userData.fogged = true;
   return m;
 }
 
@@ -454,8 +526,8 @@ export const randDir = (out = V()) => {
   const u = rand(-1, 1), a = rand(0, Math.PI * 2), s = Math.sqrt(1 - u * u);
   return out.set(s * Math.cos(a), u, s * Math.sin(a));
 };
-/** Converts a relative strength (1 = clearly lights surfaces at ~range/3) to candela for ctx.render.light. */
-export const lightScale = (range: number) => Math.max(1, range * range * 0.04);
+/** ctx.render.light takes artistic intensity (1-4 useful). Effects here author ~1 as a strong light. */
+export const lightScale = (_range?: number) => 2;
 export const FIRE_SPARK = new THREE.Color(6, 2.6, 0.8);
 
 export class Fx {
@@ -497,48 +569,65 @@ export class Fx {
 
   chunk(p: Vec3, v: Vec3, s: number, floor: number, life = 6, trail = 0) {
     if (!this.debris.length) {
-      for (const [nm, t] of [['rock1', 0x8a8580], ['rock3', 0x9a948c]] as const) {
+      for (const [nm, t] of [['rock3', 0x8a8580], ['rock2', 0x77726c]] as const) {
         const d = new Debris(nm, this.n(160), t); this.debris.push(d); this.root.add(d.mesh);
       }
     }
     this.debris[Math.random() < 0.5 ? 0 : 1].add(p, v, s, floor, life, trail);
   }
 
+  books = new Map<Book, Flips>();
+  flip(book: Book, o: FlipOpts) {
+    let b = this.books.get(book);
+    if (!b) { b = new Flips(book); this.books.set(book, b); this.root.add(b.mesh); }
+    return b.add(o);
+  }
+
   dust(p: Vec3, radius: number, count = 12, color = 0x8a8074, speed = 6) {
-    for (let i = 0, n = this.n(count); i < n; i++) {
+    for (let i = 0, n = this.n(Math.ceil(count / 3)); i < n; i++) {
+      const a = rand(0, 6.28), c = Math.cos(a), s = Math.sin(a), r = radius * rand(0.2, 0.7);
+      this.flip('dust', { pos: V(p.x + c * r, p.y + radius * 0.3 + 0.4, p.z + s * r), vel: V(c * speed * 0.4, 0.4, s * speed * 0.4), size: radius * 0.6 + 1, grow: 1.6, life: rand(1.8, 3), alpha: 0.55, floor: p.y, rot: rand(-0.5, 0.5) });
+    }
+    for (let i = 0, n = this.n(count * 0.6); i < n; i++) {
       const a = rand(0, 6.28), c = Math.cos(a), s = Math.sin(a), r = radius * rand(0.2, 0.8);
       this.puffs.add({ pos: V(p.x + c * r, p.y + radius * 0.15 + 0.3, p.z + s * r), vel: V(c * speed * rand(0.5, 1.3), rand(0.3, 1.5), s * speed * rand(0.5, 1.3)),
-        size: radius * rand(0.25, 0.45) + 0.5, grow: 2.4, life: rand(2, 4), color, alpha: 0.45, drag: 1.6, rise: 0.3 });
+        size: radius * rand(0.25, 0.45) + 0.5, grow: 2.4, life: rand(2, 4), color, alpha: 0.35, drag: 1.6, rise: 0.3, floor: p.y });
     }
   }
 
   explosion(p: Vec3, size: number, o: { tint?: THREE.Color; floor?: number; debris?: number; light?: boolean; smoke?: number } = {}) {
     const floor = o.floor ?? p.y - 1;
-    for (let i = 0, n = this.n(26); i < n; i++) {
-      const d = randDir(); d.y = Math.abs(d.y) * 0.9 + 0.1;
-      this.puffs.add({ pos: p.clone().addScaledVector(d, size * 0.25), vel: d.clone().multiplyScalar(size * rand(1.2, 3.2)), size: size * rand(0.35, 0.6), grow: 2.3,
-        life: rand(2.5, 5), color: o.smoke ?? 0x24211f, alpha: 0.85, drag: 2.6, rise: size * 0.5, heat: rand(1.0, 1.5), cool: rand(0.7, 1.4), tint: o.tint });
+    const big = size > 4;
+    this.flip(big ? 'blast' : Math.random() < 0.5 ? 'blastA' : 'blastB', { pos: p.clone().setY(p.y + size * 0.3), vel: V(0, size * 0.25, 0), size: size * 1.9, grow: 1.35, life: 1.6 + size * 0.25, color: o.tint, gain: 3.5, floor, rot: rand(-0.4, 0.4) });
+    for (let i = 0, n = big ? this.n(4) : 1; i < n; i++) {
+      const d = randDir().multiplyScalar(size * 0.7); d.y = Math.abs(d.y);
+      this.flip(i % 2 ? 'blastA' : 'blastB', { pos: p.clone().add(d), vel: d.multiplyScalar(0.4), size: size * rand(1, 1.5), grow: 1.3, life: rand(1.5, 2.4) + size * 0.15, delay: rand(0.05, 0.4), gain: 3, floor, rot: rand(-3, 3) });
     }
     for (let i = 0, n = this.n(10); i < n; i++) {
-      const d = randDir(); d.y = Math.abs(d.y);
-      this.puffs.add({ pos: p, vel: d.multiplyScalar(size * 5), size: size * 0.25, grow: 2, life: rand(0.5, 0.9), color: 0x201c1a, alpha: 0.7, drag: 4, heat: 1.6, cool: 2.2, tint: o.tint });
+      const d = randDir(); d.y = Math.abs(d.y) * 0.9 + 0.3;
+      this.puffs.add({ pos: p.clone().addScaledVector(d, size * 0.4), vel: d.clone().multiplyScalar(size * rand(0.6, 1.6)), size: size * rand(0.4, 0.7), grow: 2.4,
+        life: rand(3, 5.5), color: o.smoke ?? 0x2a2725, alpha: 0.6, drag: 2, rise: size * 0.4, heat: 0.5, cool: 0.8, tint: o.tint, floor });
     }
-    this.sparkBurst(p, 90, size * 5, FIRE_SPARK, { life: 2, w: 0.03 + size * 0.012, floor, up: 0.5 });
+    this.sparkBurst(p, 70, size * 5, FIRE_SPARK, { life: 2, w: 0.025 + size * 0.01, floor, up: 0.5 });
     for (let i = 0, n = this.n(o.debris ?? 14); i < n; i++) {
       const d = randDir(); d.y = Math.abs(d.y) + 0.5;
-      this.chunk(p, d.multiplyScalar(Math.min(size, 6) * rand(1.5, 4)), Math.min(0.7, size * rand(0.04, 0.12)), floor, rand(3, 5), Math.random() < 0.4 ? 1.2 : 0);
+      this.chunk(p, d.multiplyScalar(Math.min(size, 6) * rand(1.5, 4)), Math.min(0.6, size * rand(0.04, 0.12)), floor, rand(3, 5), Math.random() < 0.4 ? 1.2 : 0);
     }
     if (o.light !== false) this.light(p.clone().setY(p.y + size * 0.5), o.tint ? o.tint : 0xff8a40, 1.5, size * 6, 1.0);
   }
 
-  /** Rising, rolling fireball that cools to a smoke cap. */
+  /** Cluster of large simulated fireballs rolling upward into a smoke cap. */
   fireball(p: Vec3, size: number, tint?: THREE.Color) {
-    for (let i = 0, n = this.n(60); i < n; i++) {
-      const d = randDir(); d.y = d.y * 0.7 + 0.35;
-      const r = rand(0.2, 1);
-      this.puffs.add({ pos: p.clone().addScaledVector(d, size * 0.3 * r), vel: d.clone().multiplyScalar(size * 2.2 * r).add(V(0, size * 0.8, 0)),
-        size: size * rand(0.35, 0.6), grow: 2.2, life: rand(4, 7), color: 0x2a2624, alpha: 0.9, drag: 1.8, rise: size * 0.35,
-        heat: rand(1.0, 1.5) * (1.25 - r * 0.6), cool: rand(0.5, 0.9), tint: Math.random() < 0.15 ? tint : undefined, floor: -1e4 });
+    for (let i = 0; i < 9; i++) {
+      const d = randDir(); d.y = Math.abs(d.y) * 0.8;
+      const r = i ? rand(0.5, 1.1) : 0;
+      this.flip('blast', { pos: p.clone().addScaledVector(d, size * r), vel: d.clone().multiplyScalar(size * 0.5).add(V(0, size * 0.5, 0)), size: size * (i ? rand(1.1, 1.7) : 2.4), grow: 1.5,
+        life: rand(3.5, 5), delay: i * 0.07 + rand(0, 0.1), color: i % 4 === 1 ? tint : undefined, gain: 3.2, rot: rand(-0.6, 0.6) });
+    }
+    for (let i = 0, n = this.n(30); i < n; i++) {
+      const d = randDir(); d.y = d.y * 0.6 + 0.5;
+      this.puffs.add({ pos: p.clone().addScaledVector(d, size * 0.6), vel: d.clone().multiplyScalar(size * 1.5).add(V(0, size, 0)),
+        size: size * rand(0.5, 0.8), grow: 2.2, life: rand(6, 9), color: 0x2e2a27, alpha: 0.7, drag: 1.5, rise: size * 0.3, heat: 0.6, cool: 0.4, floor: -1e4 });
     }
   }
 
@@ -550,21 +639,29 @@ export class Fx {
   update(dt: number) {
     shared.uTime.value += dt;
     const r = this.ctx.render;
-    if (r?.sunDirection) shared.uSun.value.copy(r.sunDirection).normalize();
-    const night = r?.uniforms?.night?.value ?? 0;
-    const sc = r?.uniforms?.sunColor?.value;
-    if (sc) shared.uSunCol.value.copy(sc).multiplyScalar(1.5 * (1 - night * 0.85));
-    shared.uAmb.value.setRGB(0.36, 0.4, 0.47).multiplyScalar(1 - night * 0.8);
-    const fog = this.ctx.scene.fog as THREE.FogExp2 | null;
-    if (fog) { shared.uFog.value.copy(fog.color); shared.uFogD.value = fog.isFogExp2 ? fog.density : 0.0004; }
+    const U = r?.uniforms as (GameContext['render']['uniforms'] & { skyFill?: { value: THREE.Color }; haze?: { value: number } }) | undefined;
+    const sd = U?.sunDir?.value ?? r?.sunDirection;
+    if (sd) shared.uSun.value.copy(sd).normalize();
+    const night = U?.night?.value ?? 0, sc = U?.sunColor?.value;
+    if (U?.skyFill && sc) {
+      // engine convention: sunColor and skyFill are premultiplied by light intensity
+      shared.uSunCol.value.copy(sc).multiplyScalar(0.3);
+      shared.uAmb.value.copy(U.skyFill.value).multiplyScalar(0.55).lerp(U.fogColor.value, 0.3);
+      shared.uFog.value.copy(U.fogColor.value); shared.uFogD.value = 0.0003 + (U.haze?.value ?? 0) * 0.3;
+    } else {
+      if (sc) shared.uSunCol.value.copy(sc).multiplyScalar(1.5 * (1 - night * 0.85));
+      shared.uAmb.value.setRGB(0.36, 0.4, 0.47).multiplyScalar(1 - night * 0.8);
+      const fog = this.ctx.scene.fog as THREE.FogExp2 | null;
+      if (fog) { shared.uFog.value.copy(fog.color); shared.uFogD.value = fog.isFogExp2 ? fog.density : 0.0004; }
+    }
     if (this.tasks.length) this.tasks = this.tasks.filter((t) => t(dt));
     const cam = this.ctx.camera.position;
     const w = this.ctx.world;
     shared.uFloor.value = w.isWater(cam.x, cam.z) ? w.seaLevel : w.groundHeight(cam.x, cam.z);
-    this.puffs.update(dt, cam); this.sparks.update(dt); this.arcs.update(dt, cam);
+    this.puffs.update(dt, cam); for (const b of this.books.values()) b.update(dt); this.sparks.update(dt); this.arcs.update(dt, cam);
     for (const d of this.debris) d.update(dt, this);
   }
-  clear() { this.puffs.clear(); this.sparks.clear(); this.arcs.list = []; for (const d of this.debris) d.list = []; shared.uGlowCol.value.setRGB(0, 0, 0); }
+  clear() { this.puffs.clear(); for (const b of this.books.values()) b.list = b.list.filter((f) => f.follow); this.sparks.clear(); this.arcs.list = []; for (const d of this.debris) d.list = []; shared.uGlowCol.value.setRGB(0, 0, 0); }
   dispose() { this.clear(); this.root.removeFromParent(); }
 }
 /** Candela-ish scale for ctx.render.light. */

@@ -4,49 +4,72 @@ import { model, prop, makeMats, tex, type ModelMats } from '../assets';
 import { Fx, Volume, glowSprite, scorchDecal, GAMMA, shared, randDir, lightScale } from '../fx';
 
 export const ARC = new THREE.Color(0.8, 3.2, 1.3);
-import { V, rand, smooth, groundAt, isOpen, damp } from '../util';
+import { V, rand, smooth, groundAt, isOpen, damp, safe, openPoint } from '../util';
 
 export interface SiteFrame { shore: THREE.Vector3; out: THREE.Vector3; along: THREE.Vector3; water: boolean; gap: number }
 
-/** Locate open water near the start point and derive a frame on the shoreline. */
+/** Locate open water near the start point and derive a frame on the shoreline.
+ *  The hull footprint (plus margin) is probed densely so it never overlaps piers or breakwaters. */
 export function findSite(ctx: GameContext): SiteFrame {
-  const w = ctx.world, s = w.startPoint;
-  const wet = (x: number, z: number) => w.isWater(x, z);
-  const fits = (c: Vec3, out: Vec3) => {
-    const al = V(out.z, 0, -out.x);
-    for (let i = -40; i <= 40; i += 8) for (const j of [-9, 0, 9]) if (!wet(c.x + al.x * i + out.x * j, c.z + al.z * i + out.z * j)) return false;
+  const w = ctx.world, s = w.startPoint, sea = w.seaLevel ?? 0;
+  const wet = (x: number, z: number) => {
+    if (!w.isWater(x, z)) return false;
+    // piers and decks may sit over water without being flagged as land
+    const top = safe(() => w.floorHeight(x, z, sea + 60), -Infinity);
+    return !(top > sea + 0.4);
+  };
+  const SHIP_OFF = 15; // hull centre lies 15 m along -X from the rig
+  const fits = (c: Vec3, out: Vec3, step: number) => {
+    const ax = out.z, az = -out.x;
+    for (let i = -42; i <= 42; i += step) for (let j = -11; j <= 11; j += step > 4 ? 11 : 3.5) {
+      const u = i - SHIP_OFF;
+      if (!wet(c.x + ax * u + out.x * j, c.z + az * u + out.z * j)) return false;
+    }
     return true;
   };
   let best: SiteFrame | null = null, bestScore = 1e9;
-  for (let k = 0; k < 48; k++) {
-    const a = (k / 48) * Math.PI * 2, d = V(Math.cos(a), 0, Math.sin(a));
-    let hit = -1;
-    for (let r = 4; r < 420; r += 4) if (wet(s.x + d.x * r, s.z + d.z * r)) { hit = r; break; }
-    if (hit < 0 || hit > bestScore) continue;
-    let lo = hit - 4, hi = hit;
-    for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (wet(s.x + d.x * m, s.z + d.z * m)) hi = m; else lo = m; }
-    const shore = V(s.x + d.x * lo, 0, s.z + d.z * lo);
-    // shoreline normal from the local water distribution
-    const n = V();
-    for (let i = 0; i < 24; i++) {
-      const b = (i / 24) * Math.PI * 2;
-      for (const r of [15, 30, 50]) { const sg = wet(shore.x + Math.cos(b) * r, shore.z + Math.sin(b) * r) ? 1 : -1; n.x += Math.cos(b) * sg; n.z += Math.sin(b) * sg; }
-    }
-    if (n.lengthSq() < 1e-3) n.copy(d);
-    n.normalize();
-    for (let gap = 20; gap <= 70; gap += 6) {
-      const c = shore.clone().addScaledVector(n, gap);
-      if (!fits(c, n)) continue;
-      const land = shore.clone().addScaledVector(n, -8);
-      const score = hit + gap * 1.5 + (isOpen(ctx, land, 2) ? 0 : 80);
-      if (score < bestScore) { bestScore = score; best = { shore, out: n, along: V(n.z, 0, -n.x), water: true, gap }; }
+  const cands: { shore: THREE.Vector3; d: THREE.Vector3; hit: number }[] = [];
+  for (let k = 0; k < 64; k++) {
+    const a = (k / 64) * Math.PI * 2, d = V(Math.cos(a), 0, Math.sin(a));
+    for (let r = 3; r < 600; r += 3) {
+      if (!w.isWater(s.x + d.x * r, s.z + d.z * r)) continue;
+      let lo = r - 3, hi = r;
+      for (let i = 0; i < 5; i++) { const m = (lo + hi) / 2; if (w.isWater(s.x + d.x * m, s.z + d.z * m)) hi = m; else lo = m; }
+      cands.push({ shore: V(s.x + d.x * lo, 0, s.z + d.z * lo), d, hit: r });
       break;
     }
   }
+  cands.sort((p, q) => p.hit - q.hit);
+  for (const { shore, d, hit } of cands.slice(0, 28)) {
+    if (hit > bestScore) break;
+    const n = V();
+    for (let i = 0; i < 24; i++) {
+      const b = (i / 24) * Math.PI * 2;
+      for (const r of [15, 30, 50]) { const sg = w.isWater(shore.x + Math.cos(b) * r, shore.z + Math.sin(b) * r) ? 1 : -1; n.x += Math.cos(b) * sg; n.z += Math.sin(b) * sg; }
+    }
+    if (n.lengthSq() < 1e-3) n.copy(d);
+    n.normalize();
+    for (const tw of [0, 0.35, -0.35]) {
+      const o = n.clone().applyAxisAngle(V(0, 1, 0), tw);
+      for (let gap = 20; gap <= 110; gap += 6) {
+        const c = shore.clone().addScaledVector(o, gap);
+        if (!fits(c, o, 12) || !fits(c, o, 4)) continue;
+        let open = 0;
+        for (const u of [-30, -15, 0, 15, 30]) if (isOpen(ctx, shore.clone().addScaledVector(o, -12).add(V(o.z * u, 0, -o.x * u)), 1.5)) open++;
+        // prefer a clear line of sight from the quay to the rig
+        let blocked = 0;
+        for (let r = 6; r < gap - 10; r += 6) if (!wet(shore.x + o.x * r, shore.z + o.z * r)) blocked++;
+        const score = hit + gap * 1.5 + (5 - open) * 25 + blocked * 15 + Math.abs(tw) * 20;
+        if (score < bestScore) { bestScore = score; best = { shore, out: o, along: V(o.z, 0, -o.x), water: true, gap }; }
+        break;
+      }
+    }
+  }
   if (best) { best.shore.y = groundAt(ctx, best.shore.x - best.out.x * 3, best.shore.z - best.out.z * 3); return best; }
-  // No usable water: stage the rig on land ahead of the start point.
+  // No usable water: stage the rig on land near the start point.
   const out = V(1, 0, 0);
-  const shore = V(s.x + 20, 0, s.z);
+  const c = openPoint(ctx, V(s.x + 34, 0, s.z), 60, 6);
+  const shore = V(c.x - 14, 0, c.z);
   shore.y = groundAt(ctx, shore.x, shore.z);
   return { shore, out, along: V(0, 0, -1), water: false, gap: 14 };
 }
@@ -134,7 +157,7 @@ export class OriginSite {
     const r = model('reactor', this.rigMats);
     this.rig.add(r);
     this.root.updateMatrixWorld(true);
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 24; i++) {
       const o = r.getObjectByName(`petal${i}`);
       if (!o) continue;
       // re-pivot each petal around its centroid
@@ -190,16 +213,17 @@ export class OriginSite {
     // hull lettering on both sides
     for (const s of [1, -1]) {
       const a = label('MERIDIAN', 'HALCYON DYNAMICS  ·  MARINE RESEARCH');
-      a.scale.setScalar(9); this.put(S, a, -11, 1.45, s * 6.9, s > 0 ? 0 : Math.PI);
-      const b = label('RV-07', ''); b.scale.setScalar(4.5); this.put(S, b, -24, 1.6, s * 6.86, s > 0 ? 0 : Math.PI);
-      const leakMat = new THREE.MeshStandardMaterial({ map: tex('tex/leak.webp', true, false), color: 0x6a4a30, transparent: true, opacity: 0.55, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3 });
-      for (let i = 0; i < 6; i++) {
-        const l = new THREE.Mesh(new THREE.PlaneGeometry(7, 2.2), leakMat);
-        this.put(S, l, -26 + i * 6.5, 1.75, s * 6.88, s > 0 ? 0 : Math.PI);
+      a.scale.setScalar(9); this.put(S, a, -10, 1.45, s * 6.86, s > 0 ? 0 : Math.PI);
+      const b = label('RV-07', ''); b.scale.setScalar(4); this.put(S, b, -20, 1.5, s * 6.86, s > 0 ? 0 : Math.PI);
+      const leakMat = new THREE.MeshStandardMaterial({ map: tex('tex/leak.webp', true, false), color: 0x8a6a50, transparent: true, opacity: 0.35, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3 });
+      for (let i = 0; i < 5; i++) {
+        const l = new THREE.Mesh(new THREE.PlaneGeometry(5, 2.2), leakMat);
+        this.put(S, l, -20 + i * 6, 1.6, s * 6.84, s > 0 ? 0 : Math.PI);
       }
       this.put(S, prop('lifebuoy'), 4.4, D + 1.0, s * 5.3, s > 0 ? 0 : Math.PI);
       this.put(S, prop('lifebuoy'), 18.5, D + 1.0, s * 5.3, s > 0 ? 0 : Math.PI);
     }
+    const st = label('MERIDIAN', 'SAN FRANCISCO'); st.scale.setScalar(5); this.put(S, st, -34.78, 2.2, 0, -Math.PI / 2);
     // lab modules and deck clutter
     this.put(S, model('lab', this.shipMats), -3.2, D, 2.6, Math.PI / 2);
     this.put(S, model('container', this.shipMats, { container: 'container2' }), -23.5, D, 0, Math.PI / 2);
@@ -272,27 +296,31 @@ export class OriginSite {
 
   setCharge(c: number) { this.charge = c; }
 
-  blowPetal(i: number, power = 14) {
-    const p = this.petals[i % this.petals.length];
-    if (!p || p.flying) return;
-    p.flying = true;
-    p.v.copy(p.dir).multiplyScalar(power * rand(0.7, 1.3)); p.v.y = rand(4, 12);
-    p.w.set(rand(-6, 6), rand(-6, 6), rand(-6, 6));
-    const wp = p.o.getWorldPosition(V());
+  /** Tear one armor segment (three shards) off the core. */
+  blowPetal(i: number, power = 14, quiet = false) {
+    let wp: THREE.Vector3 | null = null;
+    for (let k = 0; k < 3; k++) {
+      const p = this.petals[((i % 8) * 3 + k) % Math.max(1, this.petals.length)];
+      if (!p || p.flying) continue;
+      p.flying = true;
+      p.v.copy(p.dir).applyAxisAngle(V(0, 1, 0), rand(-0.5, 0.5)).multiplyScalar(power * rand(0.6, 1.4)); p.v.y = rand(4, 12);
+      p.w.set(rand(-9, 9), rand(-9, 9), rand(-9, 9));
+      wp ??= p.o.getWorldPosition(V());
+    }
+    if (!wp || quiet) return;
     this.fx.sparkBurst(wp, 40, 12);
     this.fx.explosion(wp, 1.6, { debris: 4, floor: wp.y - 5, light: false });
   }
 
   detonate() {
-    this.petals.forEach((_, i) => this.blowPetal(i, 40));
+    for (let i = 0; i < 8; i++) this.blowPetal(i, 35, true);
     this.wrecked = 0.001; this.charge = 0;
     this.lines.visible = false;
     const c = this.coreWorld.clone();
     const floor = this.frame.water ? (this.ctx.world.seaLevel ?? 0) : this.frame.shore.y;
     this.fx.fireball(c.clone().add(V(0, 3, 0)), 11, new THREE.Color(0.4, 1.3, 0.5));
     this.fx.explosion(c, 8, { floor, debris: 30, tint: new THREE.Color(0.45, 1.3, 0.55) });
-    this.fx.explosion(c.clone().add(V(5, -3, 3)), 8, { floor, debris: 16, light: false });
-    this.fx.explosion(c.clone().add(V(-5, -3, -2)), 7, { floor, debris: 10, light: false });
+    this.fx.explosion(c.clone().add(V(5, -3, 3)), 6, { floor, debris: 12, light: false });
     this.fx.sparkBurst(c, 350, 60, new THREE.Color(1.5, 4, 2), { life: 3, w: 0.08, g: 6, up: 0.4 });
     // ground-hugging blast front of dust and spray
     for (let i = 0, n = this.fx.n(70); i < n; i++) {
@@ -302,6 +330,10 @@ export class OriginSite {
     }
     for (const [x, y, z, s] of [[0, 3.5, 0, 2.4], [3.5, 1.5, 2, 1.8], [-3, 2, -2.5, 2], [6.5, 0.5, -3, 1.8], [-6.5, 0.5, 3, 1.8], [11.8, 2.8, 2.6, 1.6], [-8.5, 5.2, 0, 1.5]] as const)
       this.fires.push({ p: V(x, y, z), s });
+    for (const f of this.fires) for (let i = 0; i < 3; i++) {
+      const lp = f.p.clone().add(V(rand(-1, 1) * f.s * 0.7, -0.4, rand(-1, 1) * f.s * 0.7)), wp = V();
+      this.fx.flip('flame', { pos: wp, size: f.s * rand(1.3, 2.1), life: Infinity, loop: true, gain: 2.2, follow: () => (this.root.parent ? this.rig.localToWorld(wp.copy(lp)) : null) });
+    }
     this.scorch.visible = true;
     this.rigMats.lamp.emissiveIntensity = 0; this.shipMats.lamp.emissiveIntensity = 0.3;
     this.fireLight = this.fx.light(c.clone().add(V(0, 2, 0)), 0xff7a30, 0.5, 40, Infinity);
@@ -414,8 +446,8 @@ export class OriginSite {
       if (near) {
         for (const f of this.fires) {
           const wp = this.rig.localToWorld(f.p.clone());
-          fx.emit(10 * f.s, dt, () => fx.puffs.add({ pos: wp.clone().add(V(rand(-1, 1) * f.s, 0, rand(-1, 1) * f.s)), vel: V(rand(-0.5, 0.8), rand(3, 6), rand(-0.5, 0.5)),
-            size: f.s * rand(0.5, 0.9), grow: 1.5, life: rand(0.8, 1.5), color: 0x1c1a18, alpha: 0.8, heat: 1.5, cool: 1.5, drag: 0.5, rise: 2, floor: -1e4 }));
+          fx.emit(1.6, dt, () => fx.puffs.add({ pos: wp.clone().add(V(rand(-1, 1), f.s * 1.5, rand(-1, 1))), vel: V(rand(0.5, 1.5), rand(3, 5), rand(-0.5, 0.5)),
+            size: f.s * rand(0.8, 1.2), grow: 3, life: rand(3, 5), color: 0x24211f, alpha: 0.55, heat: 0.7, cool: 1.2, drag: 0.4, rise: 1, floor: -1e4 }));
         }
         fx.emit(7, dt, () => fx.puffs.add({ pos: cw.clone().add(V(rand(-6, 6), 3, rand(-4, 4))), vel: V(rand(1.5, 3.5), rand(6, 10), rand(0.5, 2)),
           size: rand(4, 6), grow: 5, life: rand(9, 14), color: 0x3a3633, alpha: 0.75, floor: -1e4, drag: 0.15, rise: 0.4, heat: 0.5, cool: 0.5, spin: rand(-0.15, 0.15) }));

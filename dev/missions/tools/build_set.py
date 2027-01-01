@@ -49,7 +49,7 @@ def box(mat,p,size,r=(0,0,0),bev=0.03,M=None):
     bm=bmesh.new(); bmesh.ops.create_cube(bm,size=1)
     bmesh.ops.scale(bm,vec=size,verts=bm.verts)
     b=min(bev,min(size)*0.3)
-    if b>0.004: bmesh.ops.bevel(bm,geom=bm.edges[:],offset=b,segments=1,affect='EDGES')
+    if b>0.004: bmesh.ops.bevel(bm,geom=bm.edges[:],offset=b,segments=2 if b>0.05 else 1,affect='EDGES',profile=0.5)
     m=T(p,r)
     emit(bm,mat,(M@m) if M else m)
 
@@ -93,7 +93,35 @@ def cyl(mat,a,b,rad,seg=12,rad2=None,M=None):
     m=Matrix.Translation(a)@q.to_matrix().to_4x4()
     lathe(mat,[(rad,0),(rad if rad2 is None else rad2,L)],seg=seg,M=(M@m) if M else m)
 
+def girder(mat,a,b,w0,h0,w1=None,h1=None,M=None,round_=0.35):
+    """Tapered rounded-rectangle section between a and b, with smooth shading."""
+    a,b=Vector(a),Vector(b); d=b-a; L=d.length
+    w1=w1 or w0; h1=h1 or h0
+    q=Vector((0,1,0)).rotation_difference(d.normalized())
+    m=Matrix.Translation(a)@q.to_matrix().to_4x4()
+    bm=bmesh.new(); lay=bm.loops.layers.uv.new('UVMap')
+    def sec(w,h,y,k=1.0):
+        rr=min(w,h)*round_; pts=[]
+        for cx,cz,a0 in ((1,1,0),(-1,1,90),(-1,-1,180),(1,-1,270)):
+            for i in range(4):
+                t=math.radians(a0+i*30)
+                pts.append(bm.verts.new(((cx*(w/2-rr)+rr*math.cos(t))*k,y,(cz*(h/2-rr)+rr*math.sin(t))*k)))
+        return pts
+    e=min(0.06,L*0.05)
+    rings=[sec(w0,h0,0,0.9),sec(w0,h0,e),sec(w1,h1,L-e),sec(w1,h1,L,0.9)]
+    per=2*(w0+h0)
+    for j in range(3):
+        for i in range(16):
+            i2=(i+1)%16
+            f=bm.faces.new((rings[j][i],rings[j][i2],rings[j+1][i2],rings[j+1][i]))
+            for l,(u,v) in zip(f.loops,((i,rings[j][i]),(i+1,rings[j][i2]),(i+1,rings[j+1][i2]),(i,rings[j+1][i]))): l[lay].uv=(u/16*per,v.co.y)
+    for rg in (rings[0],rings[3]):
+        f=bm.faces.new(rg)
+        for l in f.loops: l[lay].uv=(l.vert.co.x,l.vert.co.z)
+    emit(bm,mat,(M@m) if M else m,uv='keep',smooth=True)
+
 def beam(mat,a,b,w,h=None,M=None):
+    if w>=0.2: return girder(mat,a,b,w,h or w)
     a,b=Vector(a),Vector(b); d=b-a; L=d.length
     q=Vector((0,1,0)).rotation_difference(d.normalized())
     m=Matrix.Translation((a+b)/2)@q.to_matrix().to_4x4()
@@ -138,7 +166,7 @@ def prism(mat,poly,y0,y1,M=None,top=None,bev=0.04):
     bm.faces.new(a); bm.faces.new(b[::-1])
     for i in range(n): bm.faces.new((a[i],a[(i+1)%n],b[(i+1)%n],b[i]))
     bmesh.ops.recalc_face_normals(bm,faces=bm.faces)
-    if bev>0: bmesh.ops.bevel(bm,geom=bm.edges[:],offset=bev,segments=1,affect='EDGES')
+    if bev>0: bmesh.ops.bevel(bm,geom=bm.edges[:],offset=bev,segments=3 if bev>0.05 else 1,affect='EDGES',profile=0.5)
     emit(bm,mat,M or Matrix())
 
 def slab(mat,poly,th,M,bev=0.02):
@@ -190,7 +218,9 @@ def finish(name):
 L=68; HB=6.8; DECK=3.0
 def half(x):  # half beam at x
     t=(x+L/2)/L
-    if t<0.62: return HB*(0.86+0.14*min(1,t/0.12))
+    if t<0.62:
+        u=max(0,1-t/0.16)
+        return HB*(1-0.2*u**2)-max(0,(u-0.8)/0.2)**2*0.9
     u=(t-0.62)/0.38
     return max(0.05,HB*(1-u**2.1)**0.85)
 def sheer(x):
@@ -203,18 +233,33 @@ def hull_pt(x,v,side):
     y=bot+(top-bot)*v
     w=half(x)
     # section: rounded bilge
-    k=min(1,v/0.45); sec=math.sqrt(max(0,1-(1-k)**2.2))
+    k=min(1,v/0.55); sec=math.sqrt(max(0,1-(1-k)**2.2))*(1-0.025*max(0,v-0.7)/0.3)
     bow=max(0,(t-0.6)/0.4)
     sec=sec*(1-bow)+ (v**0.8)*bow
     rake=bow**2*(v-1)*7
-    stern=max(0,1-t/0.1)
-    y2=y+stern*(1-v)*2.2
-    return (x+rake,y2,side*w*sec)
+    stern=max(0,1-t/0.14)
+    y2=y+stern**1.5*(1-v)*3.0
+    return (x+rake+stern*(1-v)*1.5,y2,side*w*sec)
+
+def XS(u):  # denser stations at the ends
+    return -L/2+L*(0.5-0.5*math.cos(math.pi*u))*0.5+L*u*0.5
+
+def transom(mat,v0,v1,nv=4):
+    bm=bmesh.new(); lay=bm.loops.layers.uv.new('UVMap'); K=12; G=[]
+    for j in range(nv+1):
+        x,y,w=hull_pt(-L/2,v0+(v1-v0)*j/nv,1)
+        G.append([bm.verts.new((x-0.7*math.sin(math.pi*i/K),y,w*(1-2*i/K))) for i in range(K+1)])
+    for j in range(nv):
+        for i in range(K):
+            f=bm.faces.new((G[j][i],G[j][i+1],G[j+1][i+1],G[j+1][i]))
+            for l in f.loops: l[lay].uv=(l.vert.co.z,l.vert.co.y)
+    emit(bm,mat,uv='keep',smooth=True)
 
 def hull_band(mat,v0,v1,nv=6):
+    transom(mat,v0,v1,nv)
     for side in (1,-1):
-        bm=bmesh.new(); lay=bm.loops.layers.uv.new('UVMap'); N=60
-        G=[[bm.verts.new(hull_pt(-L/2+L*i/N,v0+(v1-v0)*j/nv,side)) for j in range(nv+1)] for i in range(N+1)]
+        bm=bmesh.new(); lay=bm.loops.layers.uv.new('UVMap'); N=90
+        G=[[bm.verts.new(hull_pt(XS(i/N),v0+(v1-v0)*j/nv,side)) for j in range(nv+1)] for i in range(N+1)]
         for i in range(N):
             for j in range(nv):
                 q=(G[i][j],G[i+1][j],G[i+1][j+1],G[i][j+1])
@@ -234,12 +279,10 @@ hull_band('dark',vof(0.5),vof(0.8),1)
 hull_band('hull',vof(0.8),0.93,6)
 hull_band('white',0.93,1.0,1)
 # transom
-bm=bmesh.new()
-pts=[hull_pt(-L/2,j/10,1) for j in range(11)]+[hull_pt(-L/2,j/10,-1) for j in range(10,0,-1)]
-bm.faces.new([bm.verts.new(p) for p in pts]); emit(bm,'hull')
 # deck
-bm=bmesh.new(); N=60
-rows=[[bm.verts.new((-L/2+L*i/N,sheer(-L/2+L*i/N)-0.02,s*half(-L/2+L*i/N))) for s in (-1,1)] for i in range(N+1)]
+bm=bmesh.new(); N=90
+rows=[[bm.verts.new((XS(i/N),sheer(XS(i/N))-0.02,s*half(XS(i/N))*0.98)) for s in (-1,1)] for i in range(N+1)]
+c=bm.verts.new((-L/2-0.7,DECK-0.02,0)); bm.faces.new((rows[0][0],c,rows[0][1]))
 for i in range(N): bm.faces.new((rows[i][0],rows[i][1],rows[i+1][1],rows[i+1][0]))
 emit(bm,'deck')
 # rub rail and bulwark
@@ -285,15 +328,22 @@ for side in (1,-1):
         box('dark',(x,y+0.05,z),(1.2,0.1,0.5))
         for dx in (-0.3,0.3):
             lathe('dark',[(0.16,0),(0.14,0.45),(0.2,0.48),(0.2,0.55),(0,0.56)],(x+dx,y+0.1,z),seg=12)
-box('hull',(-L/2+0.06,DECK+0.5,0),(0.12,1.0,half(-L/2)*2))
+w0=half(-L/2)
+arc=[(-L/2-0.7*math.sin(math.pi*i/12),DECK,w0*(1-2*i/12)) for i in range(13)]
+rail(arc,1.05)
+tube('white',arc,0.1,8)
+for s in (1,-1):
+    for k in range(3): torus('rubber',(-L/2-0.75+k*0.12,1.9,s*(1.2+k*1.3)),0.45,0.18,(0,0,math.pi/2),18)
 
 def house(x0,x1,hw,y0,y1,cham=1.2,mat='white',lean=0.0):
-    def poly(dx):
-        return [(x0,hw),(x1-cham+dx,hw),(x1+dx,hw-cham),(x1+dx,-hw+cham),(x1-cham+dx,-hw),(x0,-hw)]
-    prism(mat,poly(0),y0,y1,top=poly(lean))
+    def poly(dx,o=0):
+        R=cham*1.25+o; P=[(x0-o+0.3-0.3*math.sin(i*math.pi/6),hw+o-0.3+0.3*math.cos(i*math.pi/6)) for i in (3,2,1,0)]
+        for i in range(7):
+            t=math.pi/2*(1-i/6); P.append((x1+dx+o-R+R*math.cos(t),hw+o-R+R*math.sin(t)))
+        return P+[(x,-z) for x,z in P[::-1]]
+    prism(mat,poly(0),y0,y1,top=poly(lean),bev=0.08)
     # roof overhang
-    o=0.25; xt=x1+lean+o
-    prism('white',[(x0-o,hw+o),(xt-cham,hw+o),(xt,hw-cham),(xt,-hw+cham),(xt-cham,-hw-o),(x0-o,-hw-o)],y1,y1+0.18)
+    prism('white',poly(lean,0.25),y1,y1+0.18,bev=0.06)
     prism('deck',[(x0,hw-0.1),(x1+lean-cham,hw-0.1),(x1+lean-0.1,hw-cham),(x1+lean-0.1,-hw+cham),(x1+lean-cham,-hw+0.1),(x0,-hw+0.1)],y1+0.18,y1+0.22,bev=0)
     return poly(0),poly(lean)
 
@@ -323,7 +373,7 @@ for s in (1,-1):
     for i in range(6): window((5.5+i*2.3,DECK+1.8,s*5.2),1.0,0.8,ry)
     door((3.3,DECK,s*5.2),ry)
     for i in range(5): window((7+i*2.3,DECK+4.8,s*4.6),1.1,0.9,ry)
-    for i in range(4): window((12+i*1.55,DECK+7.9,s*5.0),1.3,1.15,ry)
+    for i in range(4): window((12+i*1.4,DECK+7.9,s*5.0),1.15,1.15,ry)
     rail([(2,DECK+3.2,s*5.3),(5,DECK+3.2,s*5.3)])
     rail([(5,DECK+6.2,s*4.7),(11,DECK+6.2,s*4.7)])
     rail([(11,DECK+9.1,s*5.0),(17.8,DECK+9.1,s*5.0),(19.9,DECK+9.1,s*3.4),(19.9,DECK+9.1,0)])
@@ -345,9 +395,12 @@ for s in (1,-1):
 rail([(1.9,DECK+3.2,-5.3),(1.9,DECK+3.2,5.3)]); rail([(4.9,DECK+6.2,-4.7),(4.9,DECK+6.2,4.7)])
 # front bridge windows
 tilt=math.atan2(0.7,2.7)
-for i in range(5): window((19.2+0.7*(1.7/2.7)+0.02,DECK+7.9,-2.7+i*1.35),1.15,1.15,math.pi/2,tilt)
-for s in (1,-1): window((18.4+0.46,DECK+7.9,s*4.22),1.6,1.15,math.pi/2-s*math.pi/4,tilt*0.7)
-for i in range(4): window((20.0,DECK+1.8,-2.7+i*1.8),1.0,0.8,math.pi/2); window((19.0,DECK+4.8,-2.4+i*1.6),1.0,0.9,math.pi/2)
+for i in range(5): window((19.2+0.7*(1.7/2.7)+0.02,DECK+7.9,-2.4+i*1.2),1.0,1.15,math.pi/2,tilt)
+for s in (1,-1):
+    for k in (1,2):
+        t=k*math.pi/6; R=2.0
+        window((17.2+0.44+R*math.cos(t),DECK+7.9,s*(3.0+R*math.sin(t))),0.85,1.15,math.pi/2-s*t,tilt*math.cos(t))
+for i in range(4): window((20.0,DECK+1.8,-2.7+i*1.8),1.0,0.8,math.pi/2); window((19.0,DECK+4.8,-2.1+i*1.4),0.9,0.9,math.pi/2)
 door((2,DECK,-2.5),-math.pi/2); door((2,DECK,2.5),-math.pi/2)
 window((2,DECK+1.8,0),1.6,0.9,-math.pi/2)
 for i in range(3): window((5,DECK+4.8,-2.5+i*2.5),1.2,0.9,-math.pi/2)
@@ -363,16 +416,24 @@ for s in (1,-1):
     for x in (12.5,15.5):
         lathe('white',[(0.25,0),(0.25,0.6),(0.4,0.65),(0.4,0.8),(0,0.95)],(x,DECK+9.1,s*1.2+ (0 if x<13 else 2.6)),seg=12)
     box('white',(15.5,DECK+9.0,0),(0.1,0.1,0.1),bev=0)
-box('white',(20.2,DECK+8.95,0),(0.8,0.08,7.4),r=(0,0,-0.15),bev=0)
+box('white',(20.2,DECK+8.95,0),(0.8,0.08,6.2),r=(0,0,-0.15),bev=0)
 for i in range(3): box('lamp',(20.0,DECK+9.3,-1+i),(0.2,0.25,0.35),bev=0)
 # stairs
 for s in (1,-1):
     ladder((1.85,DECK,s*4.3),(1.85,DECK+4.2,s*4.3),side=(0,0,1))
     ladder((4.85,DECK+3.2,s*3.9),(4.85,DECK+7.2,s*3.9),side=(0,0,1))
 # funnel
-prism('hull',[(6.5,1.3),(10,1.3),(10.6,0.7),(10.6,-0.7),(10,-1.3),(6.5,-1.3)],DECK+6.2,DECK+11.5,top=[(6.0,1.0),(8.8,1.0),(9.3,0.5),(9.3,-0.5),(8.8,-1.0),(6.0,-1.0)])
-prism('dark',[(6.0,1.0),(8.8,1.0),(9.3,0.5),(9.3,-0.5),(8.8,-1.0),(6.0,-1.0)],DECK+11.5,DECK+12.3,top=[(5.9,0.95),(8.6,0.95),(9.05,0.5),(9.05,-0.5),(8.6,-0.95),(5.9,-0.95)])
-prism('hazard',[(6.12,1.09),(9.1,1.09),(9.62,0.56),(9.62,-0.56),(9.1,-1.09),(6.12,-1.09)],DECK+10.2,DECK+10.8,top=[(6.06,1.06),(8.96,1.06),(9.47,0.54),(9.47,-0.54),(8.96,-1.06),(6.06,-1.06)],bev=0)
+def stack(mat,y0,y1,k=1.0):
+    bm=bmesh.new(); lay=bm.loops.layers.uv.new('UVMap'); n=28; R=[]
+    for y in (y0,y1):
+        t=(y-6.2)/6.1; cx=8.5-1.0*t; ax=(2.1-0.5*t)*k; az=(1.35-0.4*t)*k
+        R.append([bm.verts.new((cx+ax*math.cos(2*math.pi*i/n),DECK+y,az*math.sin(2*math.pi*i/n))) for i in range(n)])
+    for i in range(n):
+        j=(i+1)%n; f=bm.faces.new((R[0][i],R[0][j],R[1][j],R[1][i]))
+        for l,(u,v) in zip(f.loops,((i,y0),(i+1,y0),(i+1,y1),(i,y1))): l[lay].uv=(u/n*10,v)
+    bm.faces.new(R[1])
+    emit(bm,mat,uv='keep',smooth=True)
+stack('hull',6.2,11.5); stack('dark',11.5,12.3); stack('white',10.0,10.7,1.02)
 for dz in (-0.4,0.4): cyl('steel',(7.3,DECK+12,dz),(7.3,DECK+13.2,dz),0.25,12)
 # mast
 my=DECK+9.1
@@ -400,30 +461,38 @@ for s in (1,-1):
 box('white',(23,sheer(23)+0.4,0),(3,1.0,4),bev=0.08)
 cyl('white',(31,sheer(31),0),(31,sheer(31)+5,0),0.1,8,0.06); box('lamp',(31,sheer(31)+5.1,0),(0.18,0.2,0.18),bev=0)
 # stern A-frame
+def lerp3(a,b,t): return tuple(a[i]+(b[i]-a[i])*t for i in range(3))
 for s in (1,-1):
-    box('dark',(-30,DECK+0.5,s*5.4),(2.2,1.0,1.0),bev=0.06)
-    beam('orange',(-30,DECK+0.8,s*5.4),(-36.5,DECK+10,s*4.4),0.6,0.8)
-    beam('orange',(-30.8,DECK+0.8,s*5.4),(-35.6,DECK+8.6,s*4.55),0.3,0.4)
-    for k in range(1,9):
-        t=k/9; box('dark',(-30-6.5*t,DECK+0.8+9.2*t,s*(5.4-1.0*t)),(0.7,0.08,0.9),r=(0,0,0.61),bev=0)
-    cyl('dark',(-27,DECK+0.3,s*5.3),(-30,DECK+3.6,s*5.15),0.2,12); cyl('steel',(-30,DECK+3.6,s*5.15),(-32,DECK+5.6,s*5.0),0.12,10)
-    cyl('steel',(-30,DECK+1.0,s*4.8),(-30,DECK+1.0,s*6.0),0.35,14)
-beam('orange',(-36.5,DECK+10,-5),(-36.5,DECK+10,5),0.8,0.8)
-for s in (1,-1):
-    beam('orange',(-35.4,DECK+8.4,s*4.55),(-36.5,DECK+9.8,s*2.6),0.3)
-    lathe('steel',[(0.4,-0.1),(0.4,0.1)],(-36.5,DECK+9.4,s*2.5),(math.pi/2,0,0),16)
-    box('lamp',(-36.5,DECK+10.5,s*4),(0.3,0.2,0.3),bev=0)
-box('hazard',(-36.5,DECK+9.2,0),(0.8,0.8,1.0)); cyl('dark',(-36.5,DECK+9,0),(-36.5,DECK+4,0),0.03,5); box('dark',(-36.5,DECK+3.8,0),(0.4,0.6,0.5))
+    A0=(-29.5,DECK+1.0,s*5.0); A1=(-36,DECK+10,s*4.0)
+    girder('dark',(-30.6,DECK+0.5,s*5.0),(-28.4,DECK+0.5,s*5.0),0.9,1.0)
+    girder('orange',A0,lerp3(A0,A1,0.35),0.7,1.1,0.75,1.2)
+    girder('orange',lerp3(A0,A1,0.35),A1,0.75,1.2,0.55,0.7)
+    P=lerp3(A0,A1,0.4)
+    cyl('dark',(-26.8,DECK+0.4,s*5.0),lerp3((-26.8,DECK+0.4,s*5.0),P,0.55),0.2,14); cyl('steel',lerp3((-26.8,DECK+0.4,s*5.0),P,0.5),P,0.12,12)
+    box('dark',(-26.8,DECK+0.25,s*5.0),(0.8,0.5,0.6),bev=0.08)
+    cyl('steel',(A0[0],A0[1],s*4.4),(A0[0],A0[1],s*5.6),0.4,18)
+    girder('orange',lerp3(A0,A1,0.82),(-36,DECK+10,s*2.2),0.35,0.4)
+    lathe('steel',[(0.4,-0.1),(0.3,-0.05),(0.3,0.05),(0.4,0.1)],(-36,DECK+9.4,s*1.4),(math.pi/2,0,0),18)
+    box('lamp',(-36,DECK+10.5,s*3.4),(0.3,0.2,0.3),bev=0)
+girder('orange',(-36,DECK+10,-4.4),(-36,DECK+10,4.4),0.8,0.8,round_=0.45)
+girder('yellow',(-36,DECK+9.6,0),(-36,DECK+8.9,0),0.7,0.9); cyl('dark',(-36,DECK+9,0),(-36,DECK+4,0),0.03,5)
+lathe('dark',[(0.1,0),(0.3,0.2),(0.3,0.6),(0.1,0.8)],(-36,DECK+3.4,0),seg=14)
 # knuckle crane
-lathe('orange',[(0.9,0),(0.9,0.3),(0.6,0.4),(0.55,3.5),(0.75,3.6),(0.75,4.2)],(-1.5,DECK,-4.6),seg=20)
-beam('orange',(-1.5,DECK+4.2,-4.6),(-6,DECK+9,-4.6),0.7,0.9); beam('orange',(-6,DECK+9,-4.6),(-12,DECK+7.5,-3.0),0.5,0.6)
-cyl('steel',(-2.2,DECK+3.6,-4.6),(-4.5,DECK+7.2,-4.6),0.14,10)
-cyl('dark',(-12,DECK+7.3,-3.0),(-12,DECK+5.5,-3.0),0.03,5); box('hazard',(-12,DECK+5.3,-3.0),(0.4,0.5,0.4))
+C0=(-1.5,DECK+4.4,-4.6); C1=(-6,DECK+9,-4.6); C2=(-11.5,DECK+7.2,-3.2)
+lathe('orange',[(0.95,0),(0.95,0.25),(0.7,0.4),(0.58,0.7),(0.55,3.5),(0.75,3.6),(0.78,3.9),(0.7,4.2),(0.4,4.5)],(-1.5,DECK,-4.6),seg=28)
+girder('orange',C0,C1,0.7,1.0,0.5,0.65); girder('orange',C1,C2,0.5,0.65,0.3,0.4)
+for C,rr in ((C0,0.5),(C1,0.42),(C2,0.25)): cyl('dark',(C[0],C[1],C[2]-0.45),(C[0],C[1],C[2]+0.45),rr,18)
+h0=(-2.1,DECK+3.4,-4.6); h1=lerp3(C0,C1,0.6)
+cyl('dark',h0,lerp3(h0,h1,0.55),0.17,12); cyl('steel',lerp3(h0,h1,0.5),h1,0.1,10)
+g0=lerp3(C0,C1,0.7); g1=lerp3(C1,C2,0.3); g0=(g0[0],g0[1]+0.6,g0[2]); g1=(g1[0],g1[1]+0.5,g1[2])
+cyl('dark',g0,lerp3(g0,g1,0.5),0.13,10); cyl('steel',lerp3(g0,g1,0.5),g1,0.08,10)
+cyl('dark',C2,(C2[0],DECK+5.5,C2[2]),0.03,5)
+lathe('yellow',[(0.05,0),(0.25,0.15),(0.25,0.5),(0.08,0.6)],(C2[0],DECK+5.0,C2[2]),seg=14)
 # deck winch
 box('dark',(-27,DECK+0.2,0),(2.4,0.4,4))
 lathe('steel',[(1.1,-1.5),(1.1,-1.4),(0.7,-1.38),(0.7,1.38),(1.1,1.4),(1.1,1.5)],(-27,DECK+1.5,0),(math.pi/2,0,0),24)
 lathe('dark',[(0.85,-1.35),(0.85,1.35)],(-27,DECK+1.5,0),(math.pi/2,0,0),24)
-for s in (1,-1): box('orange',(-27,DECK+1.1,s*1.7),(1.8,1.6,0.2))
+for s in (1,-1): girder('orange',(-27,DECK+0.3,s*1.7),(-27,DECK+2.0,s*1.7),1.8,0.25,0.9,0.25)
 # hazard markings on deck
 for s in (1,-1): box('hazard',(-15,DECK+0.0,s*5.6),(16,0.03,0.3),bev=0)
 finish('ship')
@@ -500,19 +569,38 @@ for i in range(4):
     box('glow',(4.66,1.5,-0.8),(0.04,0.3,0.5),M=M,bev=0)
     box('hazard',(4.66,0.75,-0.8),(0.04,0.25,0.9),M=M,bev=0)
     for k in range(3): tube('rubber',[(4.6,0.7,-0.3+k*0.2),(5.2,0.62,-0.2+k*0.25),(5.7,0.08,0.2+k*0.3),(7.5,0.08,0.8+k*0.3)],0.07,8,M=M)
-# blow-off armor petals around the core
+# armor petals around the core, each split into jagged shards that tear away
+def shard(a0,a1,y0,y1,seed):
+    rnd=random.Random(seed); n=7; m=6
+    def R(y): return 2.3-0.45*((y-5.3)/1.3)**2
+    # irregular outline in (u,v)
+    lo=[rnd.uniform(-0.18,0.18) for _ in range(n+1)]; hi=[rnd.uniform(-0.18,0.18) for _ in range(n+1)]
+    le=[rnd.uniform(-0.05,0.05) for _ in range(m+1)]; ri=[rnd.uniform(-0.05,0.05) for _ in range(m+1)]
+    bm=bmesh.new(); lay=bm.loops.layers.uv.new('UVMap')
+    def P(i,j,off):
+        u=i/n; v=j/m
+        y=y0+lo[i]*(1-v)+(y1-y0)*v+hi[i]*v
+        a=a0+le[j]*(1-u)+(a1-a0)*u+ri[j]*u
+        r=R(y)+off+0.05*math.sin(u*5+seed)*v
+        return (r*math.cos(a),y,r*math.sin(a))
+    O=[[bm.verts.new(P(i,j,0)) for j in range(m+1)] for i in range(n+1)]
+    I=[[bm.verts.new(P(i,j,-0.07)) for j in range(m+1)] for i in range(n+1)]
+    def F(*vs):
+        f=bm.faces.new(vs)
+        for l in f.loops: c=l.vert.co; l[lay].uv=(math.atan2(c.z,c.x)*2.3,c.y)
+    for i in range(n):
+        for j in range(m):
+            F(O[i][j],O[i+1][j],O[i+1][j+1],O[i][j+1]); F(I[i][j],I[i][j+1],I[i+1][j+1],I[i+1][j])
+    for i in range(n):
+        F(O[i][0],I[i][0],I[i+1][0],O[i+1][0]); F(O[i][m],O[i+1][m],I[i+1][m],I[i][m])
+    for j in range(m):
+        F(O[0][j],O[0][j+1],I[0][j+1],I[0][j]); F(O[n][j],I[n][j],I[n][j+1],O[n][j+1])
+    emit(bm,'panels',uv='keep',smooth=True)
+k=0
 for i in range(8):
-    cur=f'petal{i}'
-    a0=i/8*2*math.pi+0.12; a1=a0+2*math.pi/8-0.24
-    prof=[(1.85,4.0),(2.2,4.6),(2.3,5.3),(2.2,6.0),(1.85,6.6)]
-    inner=[(r-0.12,y) for r,y in prof[::-1]]
-    lathe('panels',prof+inner+[prof[0]],seg=8,a0=a0,a1=a1,cap=False)
-    for aa in (a0,a1):
-        bm=bmesh.new(); bm.faces.new([bm.verts.new((r*math.cos(aa),y,r*math.sin(aa))) for r,y in prof+inner]); emit(bm,'steel')
-    am=(a0+a1)/2
-    for y in (4.8,5.8): lathe('steel',[(2.27 if y<5 else 2.3,y-0.06),(2.33,y),(2.27,y+0.06)],seg=8,a0=a0,a1=a1,cap=False)
-    box('dark',(2.31*math.cos(am),5.3,2.31*math.sin(am)),(0.08,0.5,0.5),r=(0,-am,0))
-    box('glow',(2.36*math.cos(am),5.3,2.36*math.sin(am)),(0.03,0.36,0.08),r=(0,-am,0),bev=0)
+    a0=i/8*2*math.pi+0.13; a1=a0+2*math.pi/8-0.26; am=(a0+a1)/2+random.uniform(-0.06,0.06); ym=5.3+random.uniform(-0.3,0.3)
+    for (p0,p1,q0,q1) in ((a0,a1,4.1,ym-0.25),(a0,am,ym,6.5),(am+0.02,a1,ym+0.1,6.4)):
+        cur=f'petal{k}'; shard(p0,p1,q0,q1,k*7+1); k+=1
 finish('reactor')
 
 # ------------------------------------------------------------------ CONTAINER (lab module)

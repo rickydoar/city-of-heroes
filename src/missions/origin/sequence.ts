@@ -152,8 +152,13 @@ export class OriginSequence {
       name: 'establish', dur: 7,
       enter: () => {
         ui.fade(1); safe(() => ctx.audio.setMusic('calm'), undefined);
+        // keep the engine's golden hour when it is already evening; otherwise set it
+        const hr = ctx.render.timeOfDay;
+        const at = hr >= 16.5 && hr <= 19.5 ? hr : 18.7;
+        if (at !== hr) safe(() => ctx.render.setTimeOfDay(at), undefined);
+        const mins = Math.round(at * 60), clock = `${((Math.floor(mins / 60) + 11) % 12) + 1}:${String(mins % 60).padStart(2, '0')} PM`;
         this.place(this.start, this.meet);
-        this.cue(1.2, () => ui.card('San Francisco', 'The Embarcadero', 'Tuesday, 6:42 PM', 4.6));
+        this.cue(1.2, () => ui.card('San Francisco', 'The Embarcadero', `Tuesday, ${clock}`, 4.6));
         this.line(2.5, { ...JUNE, text: "Tell me you're at the waterfront. Halcyon's switching on that reactor ship tonight." });
       },
       update: (t) => { ui.fade(1 - smooth(0, 1.8, t)); },
@@ -411,7 +416,7 @@ export class OriginSequence {
   private blastFx(s: number) {
     this.shakeAmt = s * 1.5;
     this.ctx.render.fx.flash(0xcfffdc, s * 0.3, 0.4); this.ctx.render.fx.chromatic(s, 0.6);
-    this.sound('explosion.medium', s * 1.5, this.site.coreWorld);
+    this.sound('explosion.small', s * 1.5, this.site.coreWorld, 0.8);
   }
 
   // ---------------------------------------------------------------- run
