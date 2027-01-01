@@ -778,7 +778,7 @@ export class PropSys implements PropSystem {
     const m = t.model, power = this.impactPower(t, imp);
     const armed = t.armed > 0;
     if (imp > 6) {
-      const amt = clamp(power * 2.5 + t.radius * 4, 3, 120);
+      const amt = clamp((power * 2.5 + t.radius * 4) * (m.vehicle && !wall ? 0.4 : 1), 3, 120);
       if (t.mass > 150 || imp > 12 || armed) this.fx.burst(pt, surf === 'water' ? 'water' : surf, amt, clamp(imp * 0.4, 3, 16), n);
       if (m.surface === 'metal') this.fx.sparks(pt.x, pt.y + 0.1, pt.z, clamp(imp * 1.5, 4, 40), 8);
       sfx(this.ctx, t.mass > 800 ? 'impact.heavy' : m.surface === 'metal' ? 'impact.metal' : m.surface === 'wood' ? 'impact.wood' : 'impact.light', pt, clamp(imp / 25, 0.2, 1), R.range(0.85, 1.15));

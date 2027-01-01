@@ -156,7 +156,7 @@ void main(){
     }
     gl_FragColor = vec4(col*a, a);
   } else if (type == 7.0) {
-    float f = clamp(pow(t, 0.9)*21.0 + 3.0, 0.0, 23.999), i = floor(f), w = f-i;
+    float f = clamp(pow(t, 0.8)*19.5 + 4.5, 0.0, 23.999), i = floor(f), w = f-i;
     vec2 g = vec2(5.);
     // motion-compensated cross-fade: the cloud expands outward and upward between frames
     vec2 flow = (uv-vec2(0.5,0.3))*0.035 + vec2(0.0,0.006);

@@ -105,7 +105,7 @@ export class Fx {
   dust(x: number, y: number, z: number, size: number, col: THREE.Color, a = 0.5, vx = 0, vy = 0.5, vz = 0, life = 2.5, sys = this.smoke) {
     const o = sys.at(P.Dust, x, y, z, life * R.range(0.7, 1.3), size * 0.4, size * R.range(1, 1.5));
     const v = R.range(0.85, 1.1);
-    o.r = col.r * v * 0.7; o.g = col.g * v * 0.7; o.b = col.b * v * 0.7; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 1.8; o.grav = -0.3;
+    o.r = col.r * v * 0.6; o.g = col.g * v * 0.6; o.b = col.b * v * 0.6; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 1.8; o.grav = -0.3;
     return o;
   }
   puff(...a: Parameters<Fx['dust']>) { const o = this.dust(...a); (a[10] ?? this.smoke).emit(); return o; }
@@ -181,7 +181,7 @@ export class Fx {
       const size = clamp(0.8 + mag * 1.5, 0.8, 22);
       for (let i = 0; i < nd; i++) {
         const sp = speed * R.range(0.15, 0.6);
-        const o = this.dust(p.x + R.sym(spread), p.y + R.sym(spread * 0.6), p.z + R.sym(spread), size, S.dust, 0.55,
+        const o = this.dust(p.x + R.sym(spread), p.y + R.sym(spread * 0.6), p.z + R.sym(spread), size, S.dust, 0.45,
           (R.sym() + dx * 1.2) * sp, (R.range(-0.1, 0.7) + dy) * sp, (R.sym() + dz * 1.2) * sp, 1.8 + mag * 1.6, sys);
         o.floor = floor; o.delay = amount > 100 ? R.range(0, 0.6) : 0;
         sys.emit();
@@ -200,11 +200,11 @@ export class Fx {
   /** One-shot simulated billow. */
   billow(sys: Particles, x: number, y: number, z: number, size: number, col: THREE.Color, vx: number, vy: number, vz: number, life: number, floor: number, a = 0.75) {
     const o = sys.at(P.Burst, x, y, z, life * R.range(0.8, 1.25), size * 0.8, size * R.range(1.2, 1.6));
-    o.r = col.r * 0.85; o.g = col.g * 0.85; o.b = col.b * 0.85; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 1.6; o.grav = -0.4; o.floor = floor;
+    o.r = col.r * 0.7; o.g = col.g * 0.7; o.b = col.b * 0.7; o.a = a; o.vx = vx; o.vy = vy; o.vz = vz; o.drag = 1.6; o.grav = -0.4; o.floor = floor;
     sys.emit();
   }
 
-  skirt(x: number, y: number, z: number, r: number, speed: number, col: THREE.Color, n: number, size = 0, alpha = 0.45) {
+  skirt(x: number, y: number, z: number, r: number, speed: number, col: THREE.Color, n: number, size = 0, alpha = 0.35) {
     const sys = r > 12 ? this.big : this.smoke;
     const cnt = Math.max(4, this.n(n));
     for (let i = 0; i < cnt; i++) {
@@ -230,7 +230,7 @@ export class Fx {
     for (let i = Math.max(8, this.n(20)); i > 0; i--) {
       const k = i / 20;
       const o = this.smoke.at(P.Smoke, x + R.sym(1.2) * size, base + R.range(1, 3) * size, z + R.sym(1.2) * size, R.range(9, 15), 1.6 * size, R.range(5, 8.5) * size);
-      o.vx = R.sym(2.5) * size; o.vy = R.range(3, 7) * size * (0.6 + k * 0.6); o.vz = R.sym(2.5) * size; o.drag = 0.9; o.grav = -1.6;
+      o.vx = R.sym(2.5) * size; o.vy = R.range(3, 6) * size * (0.6 + k * 0.6); o.vz = R.sym(2.5) * size; o.drag = 0.9; o.grav = -1.3;
       const g = R.range(0.012, 0.025); o.r = g; o.g = g * 0.95; o.b = g * 0.9; o.a = 0.95; o.heat = 0; o.delay = 0.7 + (1 - k) * 2.2; o.floor = floor;
       this.smoke.emit();
     }
@@ -249,7 +249,7 @@ export class Fx {
       this.skirt(x, floor, z, 2 * size, 10 * size, SURF.metal.dust!, 8, 2 * size, 0.2);
       this.decal(x, floor, z, 4.5 * size);
     }
-    this.light(_v.set(x, y + 3, z), 0xff8a3a, Math.min(4, 3 * size), 35 * size, 0.8);
+    this.light(_v.set(x, y + 3, z), 0xff8a3a, Math.min(3, 2.2 * size), 30 * size, 0.8);
     this.shake(p, 0.7 * size, 0.8, 70 * size);
     if (p.distanceTo(this.ctx.camera.position) < 120) this.ctx.render?.fx?.shockwave?.(p.clone(), 0.6 * size, 0.6, 14 * size);
     sfx(this.ctx, size > 1.3 ? 'explosion.large' : size < 0.9 ? 'explosion.small' : 'destruction.vehicle', p, 1, R.range(0.9, 1.1));
@@ -338,8 +338,8 @@ export class Fx {
           o.vy = R.range(0.2, 0.8) * Math.sqrt(s); o.vx = R.sym(0.3) + U.uWind.value.x * 0.4; o.vz = R.sym(0.3); o.drag = 0.5; o.heat = -1; o.a = 0.8; this.glow.emit();
         }
         for (let i = rate(6, true); i > 0; i--) {
-          const o = this.smoke.at(P.Smoke, x + R.sym(0.5 * s), y + 1.6 * s, z + R.sym(0.5 * s), R.range(5, 8), 0.9 * s, R.range(4, 6.5) * s);
-          o.vy = R.range(3.5, 5.5); o.vx = R.sym(0.6); o.vz = R.sym(0.6); o.drag = 0.35; o.grav = -1.2;
+          const o = this.smoke.at(P.Smoke, x + R.sym(0.5 * s), y + 1.6 * s, z + R.sym(0.5 * s), R.range(6, 9), 0.9 * s, R.range(4, 6.5) * s);
+          o.vy = R.range(2.5, 4); o.vx = R.sym(0.8); o.vz = R.sym(0.8); o.drag = 0.4; o.grav = -0.9;
           const g = R.range(0.015, 0.035); o.r = g; o.g = g; o.b = g; o.a = 0.85 * (0.4 + 0.6 * fade); o.heat = 0.15 * fade; this.smoke.emit();
           if (R.chance(0.5)) { const m = this.glow.at(P.Spark, x, y + 1, z, R.range(1, 2.5), 0.03, 0.015); m.vx = R.sym(1.5); m.vz = R.sym(1.5); m.vy = R.range(3, 7); m.drag = 0.6; m.grav = -0.5; m.g = 0.45; m.b = 0.1; this.glow.emit(); }
         }
