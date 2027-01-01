@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Superhuman San Francisco</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0e14; }
+      #app, #ui { position: fixed; inset: 0; }
+      #app canvas { display: block; outline: none; }
+      #ui { pointer-events: none; }
+      #ui :where(button, input, select, a, [role=button], [tabindex]) { pointer-events: auto; }
+      #boot { position: fixed; inset: 0; display: grid; place-content: center; gap: 18px; justify-items: center; z-index: 1000;
+        background: radial-gradient(ellipse at 50% 120%, #c8642a 0%, #3a2238 40%, #0b0e14 75%); color: #f4ece2;
+        font: 500 14px system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; transition: opacity .8s; }
+      #boot h1 { margin: 0; font-size: clamp(28px, 5vw, 56px); font-weight: 800; letter-spacing: .06em; }
+      #boot .track { width: min(360px, 70vw); height: 3px; background: rgba(255,255,255,.15); }
+      #boot .fill { height: 100%; width: 0; background: #ffb35c; transition: width .3s; }
+      #boot .label { opacity: .7; font-size: 12px; max-width: 80vw; text-align: center; }
+      #boot.done { opacity: 0; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="ui"></div>
+    <div id="boot"><h1>Superhuman</h1><div class="track"><div class="fill"></div></div><div class="label">Loading</div></div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
