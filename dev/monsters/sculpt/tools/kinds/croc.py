@@ -6,7 +6,7 @@ from kinds._mid import *
 STYLE = 'cinderborn'
 BUDGET = 'medium'
 FIT = 0.92
-META = dict(stance=dict(crouch=0.0, rear=0.15), stride=1.1, jawMax=0.4, roll=True)
+META = dict(leanAmt=0.2, stance=dict(crouch=0.0, rear=0.15), stride=1.1, jawMax=0.4, roll=True)
 O = dict(mat='obs', k=0.012)
 PARTS = dict(tooth=grad_part(0x5a2a18, 0x8a7a68, 0xd8ccb8, 0.3, 'bone', amt=0.3, emi=lambda u, v, t: heat(ss(0.25, 0, v) * 0.4)))
 

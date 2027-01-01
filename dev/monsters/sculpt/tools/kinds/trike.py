@@ -6,7 +6,7 @@ STYLE = 'carapace'
 BUDGET = 'large'
 VOXEL = 0.008
 FIT = 0.55
-META = dict(stance=dict(crouch=0.05, rear=0.08), stride=1.7, jawMax=0.35)
+META = dict(leanAmt=0.6, stance=dict(crouch=0.05, rear=0.08), stride=1.7, jawMax=0.35)
 GLOW = 0xb8f040
 PARTS = dict(horn=grad_part(0x0a1a2a, 0x14505a, 0xb0b090, 0.32, 'chitin', amt=0.5, bump=0.6, metal=0.2, rings=18),
              ram=grad_part(0x1a2a2a, 0x8a8a70, 0xe0dcc0, 0.35, 'chitin', amt=0.5, bump=0.8, rings=22))

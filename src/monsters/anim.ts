@@ -26,7 +26,20 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _qp = new THREE.Quaternion();
 interface Leg { up: THREE.Bone; lo: THREE.Bone; end: THREE.Bone; l1: number; l2: number; rest: THREE.Vector3; pole: THREE.Vector3; d1: THREE.Vector3; d2: THREE.Vector3; off: number; sx: number; front: boolean }
 
-interface Chain { bones: THREE.Bone[]; kind: string; ph: number }
+interface Chain { bones: THREE.Bone[]; kind: string; ph: number; arm?: Arm }
+/** Frame of one tentacle: `lift` raises its tip, `fore` is 1 when it points forward, `low` is how far it may dip. */
+interface Arm { lift: THREE.Vector3; fore: number; low: number; root: number }
+const UP = new THREE.Vector3(0, 1, 0);
+
+function armFrame(bones: THREE.Bone[], hipY: number): Arm | undefined {
+  if (bones.length < 2) return;
+  const a: THREE.Vector3 = bones[0].userData.bind, e: THREE.Vector3 = bones[bones.length - 1].userData.bind;
+  const out = new THREE.Vector3(e.x - a.x, 0, e.z - a.z); const len = out.length();
+  if (len < a.distanceTo(e) * 0.4) return; // hanging tendrils swing freely
+  out.divideScalar(len);
+  const low = clamp(Math.asin(clamp(e.y / len)) * 0.6, 0, 0.6);
+  return { lift: out.clone().cross(UP), fore: clamp(-out.z, -1, 1), low, root: bones[0].parent?.name === 'hips' && e.y < hipY ? 0.4 : 1 };
+}
 
 export class Animator {
   t = Math.random() * 10;
@@ -70,7 +83,7 @@ export class Animator {
       else if ((r = n.match(/^xarm(\d)([LR])$/))) this.extraArms.push({ a: bone, f: m.map[`xfore${r[1]}${r[2]}`], sx: r[2] === 'L' ? -1 : 1, k: +r[1] });
     }
     let i = 0;
-    for (const k in groups) this.chains.push({ bones: groups[k], kind: k.replace(/[A-Z].*$/, ''), ph: i++ * 1.7 });
+    for (const k in groups) { const kind = k.replace(/[A-Z].*$/, ''); this.chains.push({ bones: groups[k], kind, ph: i++ * 1.7, arm: kind === 'tent' ? armFrame(groups[k], this.hipY) : undefined }); }
     for (const l of m.asset.meta.legs || []) this.legs.push({ a: m.map[l.n + 'a'], b: m.map[l.n + 'b'], c: m.map[l.n + 'c'], i: l.i, sx: l.sd });
     for (const bone of m.bones) bone.rotation.order = 'YXZ';
     const meta = m.asset.meta; this.st = meta.stance || {};
@@ -141,6 +154,8 @@ export class Animator {
     const breath = sin(t * 2.2);
     let jaw = 0.08 + 0.06 * sin(t * 1.7) + I.enraged * 0.15 + this.jawOpen;
     if (A === 'roar' || A === 'breath' || A === 'cast' || A === 'summon' || A === 'nova') jaw += hold * 0.35 + hit * 0.25;
+    if (A === 'roar' && m.asset.meta.thero) jaw += hit * 0.3;
+    if (A === 'charge') jaw *= m.asset.meta.leanAmt ?? 1;
     if (A === 'bite' || A === 'leap' || A === 'grab') jaw += wind * 0.7 - hit * 0.15;
     if (A === 'slam' || A === 'swipe' || A === 'swipe2' || A === 'charge') jaw += hit * 0.4 + wind * 0.2;
     jaw += W.stun * 0.3 + W.held * 0.5 + W.fear * 0.4 + abs(this.hitX) * 1.5;
@@ -172,6 +187,7 @@ export class Animator {
       }
       case 'channel': lean = -0.15 * hold; rise = 0.04 * hold + sin(t * 30) * 0.005 * hold; break;
     }
+    const leanAmt = m.asset.meta.leanAmt ?? 1; lean *= leanAmt; crouch *= 0.5 + 0.5 * leanAmt; // long, low bodies would drive their heads into the ground
     const S = this.st; const alive = 1 - W.down; const thero = !!m.asset.meta.thero;
     lean += (S.lean ?? 0) * alive; crouch += (S.crouch ?? 0) * alive;
     lean += W.stun * 0.25 + W.fear * -0.2 + W.cower * 0.4 + W.held * -0.2;
@@ -192,6 +208,7 @@ export class Animator {
         this.R('hips', -lean * 0.25 - mv * 0.08 - run * 0.08, sin(ph) * 0.08 * mv + twist * 0.3, cos(ph) * 0.04 * mv);
         this.R('spine', -lean * 0.2 + hx * 0.4 + breath * 0.01, twist * 0.35 + this.lookY * 0.15, hz * 0.4);
         this.R('chest', -lean * 0.25 + hx * 0.4 + breath * 0.02, twist * 0.4 + this.lookY * 0.2, hz * 0.4);
+        if (A === 'roar') { this.R('hips', hit * 0.06); this.R('spine', hit * 0.06); this.R('chest', hit * 0.08); }
       } else if (!quad) {
         this.R('hips', -lean * 0.3 - mv * 0.12 - run * 0.1, sin(ph) * 0.12 * mv + twist * 0.3, cos(ph) * 0.05 * mv);
         this.R('spine', -lean * 0.4 + hx * 0.6 + breath * 0.015, twist * 0.35 + this.lookY * 0.15, hz * 0.5 + W.stun * sin(t * 2) * 0.12);
@@ -206,6 +223,8 @@ export class Animator {
       for (const n of ['neck', 'neck2']) this.R(n, (this.lookP * 0.4 - headDown * 0.5 + (quad || thero ? lean * 0.3 : lean * 0.55) + hx * 0.5 + (A === 'roar' ? hit * 0.1 : 0)) * nk, (this.lookY * 0.3 + (S.headYaw ?? 0) * 0.4) * nk + tw, 0);
       this.R('head', this.lookP * 0.5 + (quad || thero ? 0 : lean * 0.3) - headDown * 0.5 + hx * 0.6 + (A === 'cast' || A === 'breath' ? wind * 0.3 : 0) + sin(ph * 2) * 0.03 * mv, this.lookY * 0.35 + (S.headYaw ?? 0) * 0.6 + sin(t * 0.7) * 0.12 * (1 - mv) + (A === 'roar' ? sin(t * 25) * 0.06 * hit : 0), W.stun * sin(t * 3) * 0.3 + tw);
 
+      if (leanAmt < 1) { const up = max(0, lean - (S.lean ?? 0)) * (1 - leanAmt); this.R('neck', up * 0.6); this.R('head', up * 0.6); }
+      if (thero && A === 'roar') { this.R('neck', hit * 0.25 - wind * 0.1); this.R('head', hit * 0.2, sin(t * 9) * 0.12 * hit); }
       if (this.b.head2) {
         this.R('neckB', (this.lookP * 0.4 - headDown * 0.5 + lean * 0.5 + hx * 0.5), this.lookY * 0.3 - tw, 0);
         this.R('head2', this.lookP * 0.5 + lean * 0.3 - headDown * 0.5 + hx * 0.6, this.lookY * 0.35 + sin(t * 0.9 + 2) * 0.2 * (1 - mv), W.stun * sin(t * 3 + 1) * 0.3 - tw);
@@ -252,12 +271,12 @@ export class Animator {
       }
     } else if (this.rig === 'crawler') {
       if (hips) { hips.position.y += sin(ph * 2) * 0.02 * H * mv + breath * 0.015 * H - crouch * H * 0.5 + rise * H * 2; hips.position.z -= lunge * H * 0.6; }
-      const rear = (A === 'roar' || A === 'cast' || A === 'summon' || A === 'nova' ? hold * 0.25 : 0) + wind * 0.25;
+      const rear = ((A === 'roar' || A === 'cast' || A === 'summon' || A === 'nova' ? hold * 0.25 : 0) + wind * 0.25) * (this.legs.length ? 1 : 0.35);
       if (this.air > 0.001 && hips) { hips.position.y += this.air * (m.asset.meta.lift ?? H); this.R('hips', -0.15 * this.air); }
       this.R('hips', rear - hit * lean * 0.5 + this.hitX * 0.5, twist * 0.4, this.hitZ * 0.5 + sin(ph) * 0.04 * mv);
       this.R('chest', this.hitX * 0.4 - lean * 0.3, twist * 0.4 + this.lookY * 0.3, 0);
       this.R('head', this.lookP * 0.5 + wind * 0.3, this.lookY * 0.4 + tw, 0);
-      this.R('abdomen', sin(t * 2.2) * 0.04 + sin(ph * 2) * 0.05 * mv + (A === 'cast' || A === 'summon' ? hold * 0.4 : 0) - wind * 0.1, sin(t * 1.3) * 0.06, 0);
+      this.R('abdomen', sin(t * 2.2) * 0.04 + sin(ph * 2) * 0.05 * mv + -(A === 'cast' || A === 'summon' ? hold * 0.3 : 0) - rear * 0.8, sin(t * 1.3) * 0.06, 0);
       for (let s = 0; s < 2; s++) {
         const N = s ? 'R' : 'L', sx = s ? 1 : -1; const main = !((A === 'swipe' && s === 0) || (A === 'swipe2' && s === 1));
         const k = main ? 1 : 0.3; const fl = sin(t * 14 + s * 2) * flail;
@@ -340,7 +359,18 @@ export class Animator {
       const n = c.bones.length;
       c.bones.forEach((b, i) => {
         const f = (i + 1) / n;
-        if (c.kind === 'tail') this.R(b, sin(t * 1.5 - i * 0.6) * 0.03 + wind * 0.08 - hit * 0.05 + (this.rig === 'flyer' ? -0.05 : 0), sin(t * 1.8 - i * 0.7 + c.ph) * (0.08 + 0.08 * f) * (1 + mv * 0.5) - clamp(I.turn, -3, 3) * 0.06 + twist * 0.3, 0);
+        if (c.kind === 'tail') this.R(b, sin(t * 1.5 - i * 0.6) * 0.03 + (wind * 0.08 - hit * 0.05) * leanAmt + (this.rig === 'flyer' ? -0.05 : 0), sin(t * 1.8 - i * 0.7 + c.ph) * (0.08 + 0.08 * f) * (1 + mv * 0.5) - clamp(I.turn, -3, 3) * 0.06 + twist * 0.3, 0);
+        else if (c.arm) {
+          const { lift, fore, low, root } = c.arm; const amp = m.asset.meta.tentAmp ?? 1;
+          const k = amp * (1 + (wind + hit) * 0.8 + mv * 0.6) * (D >= 0 ? 0.2 : 1) * (i ? 1 : root);
+          // arms draw up while winding up; on the strike the front ones lash forward and down, the rest brace outward
+          const front = max(0, fore);
+          let up = (0.5 + 0.5 * sin(t * 2.2 + c.ph - i * 0.8)) * 0.22 * k - 0.06 * k + max(0, sin(ph - i + c.ph)) * 0.15 * mv * amp;
+          up += (wind * 0.22 + hit * (0.12 - 0.4 * front)) * amp * (i ? 1 : root) * (D >= 0 ? 0 : 1);
+          up = max(up, -low / n) + flail * sin(t * 12 + i) * 0.2;
+          const side = (sin(t * 1.7 + c.ph * 2 - i * 0.7) * 0.16 + sin(ph - i + c.ph) * 0.12 * mv) * k;
+          b.quaternion.setFromAxisAngle(UP, side).multiply(_q.setFromAxisAngle(lift, up));
+        }
         else if (c.kind === 'ant') this.R(b, sin(t * 5 + c.ph - i) * 0.08 + wind * 0.2, sin(t * 3.3 + c.ph) * 0.1, 0);
         else {
           const k = (m.asset.meta.tentAmp ?? 1) * (1 + (wind + hit) * 0.8 + mv * 0.6) * (D >= 0 ? 0.2 : 1);
@@ -371,7 +401,8 @@ export class Animator {
       const duty = 0.62 - run * 0.2;
       for (const l of this.ik) {
         let lw = w;
-        if (l.front && (A === 'slam' || A === 'roar' || A === 'summon' || A === 'grab' || (A === 'swipe' && l.sx > 0) || (A === 'swipe2' && l.sx < 0))) lw *= 1 - hold;
+        if (l.front && (A === 'slam' || A === 'roar' || A === 'summon')) lw *= 1 - (A === 'slam' ? wind : hit); // planted until the body rears
+        else if (l.front && (A === 'grab' || (A === 'swipe' && l.sx > 0) || (A === 'swipe2' && l.sx < 0))) lw *= 1 - hold;
         const off = quad && l.front ? l.off + (l.sx < 0 ? -0.2 : 0.1) * run : quad && l.sx > 0 ? 0.5 - 0.3 * run : l.off;
         const u = (((cyc + off) % 1) + 1) % 1; let z: number, y = 0, pitch = 0;
         if (u < duty) { z = (u / duty - 0.5) * 2; }
@@ -432,16 +463,29 @@ export class Animator {
       for (const N of ['L', 'R']) { const s = N === 'L' ? -1 : 1; this.R('thigh' + N, buckle * 0.9 + f * (N === 'L' ? 0.12 : 0.0), 0, s * f * 0.2); this.R('shin' + N, -buckle * 1.5 - f * (N === 'L' ? 0.25 : 0.05)); this.R('arm' + N, f * (back ? -0.1 : 2.4), 0, s * f * 0.9); this.R('fore' + N, -f * 0.2); }
       this.R('head', (back ? 0.3 : -0.2) * f, side * 0.8 * f, 0); this.R('spine', -buckle * 0.4);
       body.rotation.x = (back ? 1 : -1) * f * 1.45; body.rotation.z = side * f * 0.15; body.position.y = f * thick;
+    } else if (this.rig === 'quad' && meta.roll) {
+      body.rotation.z = side * f * PI * 0.95; body.position.y = f * H * 2.4 + sin(clamp(f) * PI) * H * 0.5; body.position.x = side * f * H * 0.3;
+      this.R('thighL', 0.3 * f, 0, 0.5 * f); this.R('thighR', -0.3 * f, 0, -0.5 * f); this.R('armL', -0.3 * f, 0, 0.5 * f); this.R('armR', 0.3 * f, 0, -0.5 * f);
     } else if (this.rig === 'quad' || meta.thero) {
       body.rotation.z = side * f * 1.45; body.position.y = f * thick; body.position.x = side * f * H * 0.8;
       const kick = D >= 0 ? Math.exp(-D * 1.5) * sin(D * 20) * 0.3 : 0;
       this.R('thighL', 0.4 * f + kick); this.R('thighR', -0.3 * f - kick); this.R('armL', 0.5 * f - kick); this.R('armR', -0.2 * f + kick); this.R('neck', -0.3 * f, 0, 0); this.R('head', 0, 0, 0);
     } else if (this.rig === 'crawler') {
-      if (D >= 0 && this.deathKind === 1) { body.rotation.z = f * PI * 0.95; body.position.y = f * (H + thick) + sin(clamp(f) * PI) * H; }
+      if (!this.legs.length) { body.position.y = -f * H * 0.2; body.rotation.z = side * f * 0.1; }
+      else if (D >= 0 && this.deathKind === 1) { body.rotation.z = f * PI * 0.95; body.position.y = f * (H + thick) + sin(clamp(f) * PI) * H; }
       else { body.position.y = -f * H * 0.55; body.rotation.z = side * f * 0.15; }
-    } else if (this.rig === 'flyer' || this.rig === 'floater') {
-      body.rotation.z = side * f * 1.5; body.rotation.x = f * 0.3 * (this.rig === 'floater' ? 1 : 0.3);
-      if (this.rig === 'floater') { body.rotation.x = -f * 1.3; body.rotation.z = side * f * 0.3; }
+    } else if (this.rig === 'flyer') {
+      // sprawls on its belly with the wings spread on the ground
+      const roll = side * f * 0.12;
+      body.rotation.z = roll; body.rotation.x = 0; body.position.y = f * ((meta.rest ?? 0) - H * 0.3);
+      this.R('neck', 0.05 * f, side * 0.3 * f); this.R('head', 0.05 * f, side * 0.3 * f); this.R('jaw', 0.2 * f);
+      this.R('thighL', -0.3 * f); this.R('thighR', -0.3 * f);
+      for (let s = 0; s < 2; s++) {
+        const N = s ? 'R' : 'L', sx = s ? 1 : -1;
+        this.R('wing' + N, 0, sx * 0.15 * f, -sx * 0.4 * f - roll); this.R('wfore' + N, 0, -sx * 0.2 * f, sx * 0.05 * f); this.R('whand' + N, 0, sx * 0.3 * f, sx * 0.2 * f);
+      }
+    } else if (this.rig === 'floater') {
+      body.rotation.x = -f * 1.3; body.rotation.z = side * f * 0.3;
       body.position.y = f * (meta.rest ?? 0) + f * 0.3;
       this.R('wingL', 0, 0, -0.3 * f); this.R('wingR', 0, 0, 0.3 * f);
     } else {

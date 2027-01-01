@@ -6,7 +6,7 @@ STYLE = 'wildgrowth'
 BUDGET = 'large'
 VOXEL = 0.0075
 FIT = 0.8
-META = dict(stance=dict(crouch=0.05, rear=0.25), stride=1.6, jawMax=0.45)
+META = dict(leanAmt=0.5, stance=dict(crouch=0.05, rear=0.25), stride=1.6, jawMax=0.45)
 GLOW = 0xe040c0
 
 

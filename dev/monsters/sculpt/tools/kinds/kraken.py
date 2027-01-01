@@ -117,7 +117,7 @@ def build(h):
     for i in range(8):
         a = math.pi * (1.05 + 0.9 * i / 7) ; d = V(math.cos(a), math.sin(a), 0); p = mc + d * 0.2 - [0, 0, 0.03]
         s.sweep(spline([p, p + d * 0.08 + [0, -0.05, 0.12], p + d * 0.1 + jit(s, 0.04) + [0, -0.25, 0.18]], 8), [0.025, 0.018, 0.004], 'claw', sides=6, bone='head')
-    r = tentacle_rig(hip, hc, mc + V(0, 0, 0.15), back=SHELL_C + V(0, 0.6, -0.3), thick=0.5, tentAmp=0.3)
+    r = tentacle_rig(hip, hc, mc + V(0, 0, 0.15), back=SHELL_C + V(0, 0.6, -0.3), thick=0.5, tentAmp=0.6)
     r.sock('handL', 'hips', hip + V(0.5, 0.3, 0.8)); r.sock('handR', 'hips', hip + V(-0.5, 0.3, 0.8))
     ground(s); trim(s, 14000)
     return s, add_extra(r, ex)

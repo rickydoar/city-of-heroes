@@ -89,7 +89,7 @@ Builders are in `tools/anatomy.py`. All six sockets (`chest`, `head`, `mouth`, `
 
 Extra bones the animator drives: `jaw`, `jawL`/`jawR` (mandibles), `jawU`, `neck2`, `neckB` + `head2`, `claw*`, `sac*` (pulsing), `abdomen`, `xarm<i>L` + `xfore<i>L`, `shellL`/`shellR` (wing cases that open on leap and charge), chains `tail<n>`, `tent<A><n>`, `ant<A><n>`, `hair<A><n>`, `cape<A><n>`, and `wingL`/`wforeL`/`whandL` via `add_wings`.
 
-`META` keys: `stride`, `thick`, `jawMax`, `tentAmp`, `stance` (`lean`, `crouch`, `rear`, `armOut`, `armFwd`, `elbow`, `stagger`, `wide`, `headYaw`), `digit`, `gait` (crawler step size), `roll` (spin becomes a death roll), `flap`, `flapRate`, `tuck` (wings on a ground creature stay hidden until leap or charge), `lift` (height gained then), `rest` (flyer corpse height), `smooth` (weight smoothing), `lodBias`, `bounds` (half width, height and half length when hidden wings inflate the box).
+`META` keys: `stride`, `thick`, `jawMax`, `tentAmp`, `leanAmt` (scales the forward lean of attacks; lower it for long, low bodies), `stance` (`lean`, `crouch`, `rear`, `armOut`, `armFwd`, `elbow`, `stagger`, `wide`, `headYaw`), `digit`, `gait` (crawler step size), `roll` (spin becomes a death roll), `flap`, `flapRate`, `tuck` (wings on a ground creature stay hidden until leap or charge), `lift` (height gained then), `rest` (flyer corpse height), `smooth` (weight smoothing), `lodBias`, `bounds` (half width, height and half length when hidden wings inflate the box).
 
 ## Runtime entry
 

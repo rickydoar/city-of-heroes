@@ -38,20 +38,49 @@ export async function setup(spot: Partial<typeof SPOT> = {}) {
   return { sun: G.render.sunDirection.toArray(), time: G.render.timeOfDay };
 }
 
+/** Posed silhouette points in the stage frame (r, y, f). */
+function silhouette(m: (typeof live)[number]['m']) {
+  const fx = -Math.sin(SPOT.yaw), fz = -Math.cos(SPOT.yaw), pos = m.asset.geo.attributes.position, v = new THREE.Vector3(), out: THREE.Vector3[] = [];
+  m.root.updateMatrixWorld(true); m.mesh.skeleton.update();
+  for (let i = 0; i < pos.count; i += 23) {
+    m.mesh.getVertexPosition(i, v).applyMatrix4(m.mesh.matrixWorld).sub(O);
+    out.push(new THREE.Vector3(-v.x * fz + v.z * fx - SPOT.lane, v.y, v.x * fx + v.z * fz));
+  }
+  return out;
+}
+
 export async function show(kinds: string[], o: { draft?: boolean; variant?: boolean } = {}) {
   for (const { m } of live) m.dispose();
   live = await Promise.all(kinds.map((k) => spawn(k, o)));
-  const ext = live.map(({ m, def }) => Math.max(m.asset.size.x, m.asset.size.z * 0.8) * def.scale);
   const tall = Math.max(...live.map(({ m, def }) => m.asset.size.y * def.scale));
-  const total = ext.reduce((a, b) => a + b, 0) + 0.6 * (live.length - 1);
-  const dist = Math.max(5, (total * 1.15) / (2 * Math.tan((CAM.fov * Math.PI) / 360) * 1.78), (tall * 1.7) / (2 * Math.tan((CAM.fov * Math.PI) / 360)));
-  CAM.p = [0, tall * 0.65 + 0.3, -dist]; CAM.t = [0, tall * 0.55, 0];
-  let x = -total / 2 - Math.max(0, Math.min(SPOT.lane, total / 2 - 2.5));
-  live.forEach(({ m, an, def }, i) => {
-    const turn = live.length === 1 ? 0.8 : (i < live.length / 2 ? 1 : -1) * (m.asset.meta.rig === 'biped' ? 0.5 : 1.0);
-    m.root.scale.setScalar(def.scale); m.root.position.copy(at(x + ext[i] / 2, def.fly ? 0.5 : 0, 0)); m.root.rotation.y = SPOT.yaw + Math.PI + turn;
-    x += ext[i] + 0.6; c.scene.add(m.root); pose(an, { lookYaw: -turn * 0.5 });
+  const spans = live.map(({ m, an, def }, i) => {
+    const turn = live.length === 1 ? 0.7 : (i < live.length / 2 ? 1 : -1) * (m.asset.meta.rig === 'biped' && !m.asset.meta.thero ? 0.5 : 0.9);
+    m.root.scale.setScalar(def.scale); m.root.position.copy(at(0, def.fly ? 0.6 * def.scale : 0, 0)); m.root.rotation.y = SPOT.yaw + Math.PI + turn;
+    c.scene.add(m.root); pose(an, { lookYaw: -turn * 0.5 });
+    return new THREE.Box3().setFromPoints(silhouette(m));
   });
+  const gap = 0.3 + tall * 0.1, total = spans.reduce((a, b) => a + b.max.x - b.min.x, 0) + gap * (live.length - 1);
+  let x = -total / 2 - Math.max(0, Math.min(SPOT.lane, total / 2 - 2.5));
+  const pts: THREE.Vector3[] = [];
+  live.forEach(({ m, def }, i) => {
+    const b = spans[i]; m.root.position.copy(at(x - b.min.x, def.fly ? 0.6 * def.scale : 0, 0)); x += b.max.x - b.min.x + gap;
+    pts.push(...silhouette(m));
+  });
+  // fit the camera to the posed silhouettes; low, long creatures are seen from a little higher
+  const box = new THREE.Box3().setFromPoints(pts), mid = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+  const tv = Math.tan((CAM.fov * Math.PI) / 360), th = tv * (innerWidth / innerHeight);
+  const pitch = THREE.MathUtils.clamp(0.3 - (size.y / Math.max(size.x, size.z)) * 0.3, 0.04, 0.28) + (live.some(({ def }) => def.fly) ? 0.12 : 0);
+  const sp = Math.sin(pitch), cp = Math.cos(pitch);
+  let dist = 3;
+  for (let k = 0; k < 3; k++) {
+    dist = 3; let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+    const proj = pts.map((p) => { const d = p.clone().sub(mid); return [d.x, d.y * cp + d.z * sp, d.z * cp - d.y * sp]; });
+    for (const [px, py, pz] of proj) dist = Math.max(dist, Math.abs(px) / (th * 0.82) - pz, Math.abs(py) / (tv * 0.78) - pz);
+    for (const [px, py, pz] of proj) { const u = px / (dist + pz), w = py / (dist + pz); x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, w); y1 = Math.max(y1, w); }
+    if (k < 2) { const up = ((y0 + y1) / 2) * dist; mid.x += ((x0 + x1) / 2) * dist; mid.y += up * cp; mid.z += up * sp; }
+  }
+  const gy = at(mid.x, 0, mid.z).y - O.y, gc = at(mid.x, 0, mid.z - dist * cp).y - O.y;
+  CAM.t = [mid.x, mid.y - gy, mid.z]; CAM.p = [mid.x, Math.max(0.8, mid.y + dist * sp - gc), mid.z - dist * cp];
   draw();
 }
 
