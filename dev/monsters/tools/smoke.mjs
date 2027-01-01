@@ -31,6 +31,13 @@ const res = await p.evaluate(() => {
   reset(); const c = G.civ(0, -60); P.position.set(0, 0, 100); const h = G.spawn('hound', 0, -70); h.ambient = true; G.advance(40); ok(c.taken > 0, 'civilian attacked');
   for (const L of [1, 10, 20, 30, 40, 50, 60]) { reset(); const g = S.spawnGroup(new T.Vector3(0, 0, -30), L, 5, { group: 'x' }); out['L' + L] = g.map((e) => e.kind + (e.elite ? '*' : '')).join(' '); ok(S.alive('x').length === g.length, 'group'); }
   reset(); const boss = S.spawnBoss(new T.Vector3(0, 0, -30), 40); ok(boss.tags.has('boss'), 'boss'); G.advance(5); S.despawn(); ok(S.list.length === 0, 'despawn');
+  reset(); const seenTags = []; const off = G.ctx.events.on('entity:damaged', (e) => { if (e.target === P) seenTags.push(e.info.tags); });
+  for (const [k, id] of [['tarantula', 'spit'], ['tarantula', 'grapple'], ['weaver', 'volley'], ['golem', 'lob']]) {
+    reset(); seenTags.length = 0; const sh = G.spawn(k, 0, -20, { level: 50, alert: true }); S.begin(sh, sh.attacks.find((x) => x.id === id), P);
+    for (let i = 0; i < 40 && !seenTags.length; i++) G.advance(0.1);
+    ok(seenTags.length && seenTags[0].includes('projectile'), k + ' ' + id + ' projectile tag');
+  }
+  off?.();
   reset(); S.ambientSpawning = true; G.advance(30); ok(S.alive().length > 0, 'ambient'); out.ambient = S.alive().length;
   return out;
 });

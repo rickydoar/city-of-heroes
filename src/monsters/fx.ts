@@ -169,11 +169,11 @@ export class MonsterFx {
   constructor(low: boolean) {
     this.density = low ? 0.4 : 1; const q = low ? 0.4 : 1;
     const P = (sh: Sheet) => { const p = new Particles({ ...sh, max: Math.ceil(sh.max * q) }, this.light); this.root.add(p.mesh); return p; };
-    this.smoke = P({ tex: 'puffs', grid: 2, mode: 1, gain: 1.6, max: 1200 });
+    this.smoke = P({ tex: 'puffs', grid: 2, mode: 1, gain: 1.3, max: 1200 });
     this.glow = P({ mode: 0, max: 800 });
     this.drops = P({ tex: 'puffs', grid: 2, mode: 1, gain: 2.2, max: 500 });
-    this.dust = P({ tex: 'dust', grid: 8, mode: 1, play: 1, pivot: 0.83, gain: 1.1, max: 24 });
-    this.ring = P({ tex: 'ring', grid: 8, mode: 1, play: 1, pivot: 0.85, gain: 1.0, max: 16 });
+    this.dust = P({ tex: 'dust', grid: 8, mode: 1, play: 1, pivot: 0.83, gain: 0.9, max: 24 });
+    this.ring = P({ tex: 'ring', grid: 8, mode: 1, play: 1, pivot: 0.85, gain: 0.9, max: 16 });
     this.boom = P({ tex: 'boom', grid: 5, mode: 3, play: 1, gain: 4, max: 24 });
     this.fire = P({ tex: 'fire', grid: 8, mode: 2, play: 24, pivot: 0.93, gain: 2.5, max: 120 });
     this.ball = P({ tex: 'fireball', grid: 8, mode: 2, play: 24, gain: 2.2, max: 300 });
@@ -216,8 +216,9 @@ export class MonsterFx {
     e.m.position.set(p.x, p.y + 0.05, p.z); e.m.scale.set(r, 1, r); e.m.rotation.y = Math.random() * 6.28; e.m.visible = true; e.t = 14;
   }
   impact(p: THREE.Vector3, r: number) {
-    this.ring.emit(p.x, p.y, p.z, 0, 0, 0, 1.8, r * 1.5, r * 1.8, 0.9, 0.88, 0.85, 0.9, 0);
-    this.dust.emit(p.x, p.y, p.z, 0, 0, 0, 2.2, r * 1.1, r * 1.3, 0.9, 0.88, 0.85, 0.85, 0);
+    this.ring.emit(p.x, p.y, p.z, 0, 0, 0, 1.6, r * 1.1, r * 1.35, 0.8, 0.78, 0.75, 0.55, 0);
+    const k = Math.min(r, 6);
+    this.dust.emit(p.x, p.y, p.z, 0, 0, 0, 1.8, k * 0.6, k * 0.75, 0.8, 0.78, 0.75, 0.4, 0);
     if (r > 3) this.mark('crack', p, r * 0.8);
   }
   burst(kind: FxKind, p: THREE.Vector3, r: number, n = 10, ground = true) {
@@ -230,7 +231,7 @@ export class MonsterFx {
     const N = this.count(n);
     for (let i = 0; i < N; i++) {
       const a = Math.random() * 6.283, sp = r * (0.8 + Math.random() * 1.6);
-      if (kind !== 'ember') this.smoke.emit(p.x + Math.cos(a) * r * 0.2, p.y + 0.4, p.z + Math.sin(a) * r * 0.2, Math.cos(a) * sp, Math.random() * r * 0.6 + 0.5, Math.sin(a) * sp, 1.0 + Math.random() * 1.2, r * 0.35, r * 0.9, st.smoke[0], st.smoke[1], st.smoke[2], 0.4, 2.5, -0.4);
+      if (kind !== 'ember') this.smoke.emit(p.x + Math.cos(a) * r * 0.2, p.y + 0.4, p.z + Math.sin(a) * r * 0.2, Math.cos(a) * sp, Math.random() * r * 0.6 + 0.5, Math.sin(a) * sp, 1.0 + Math.random() * 1.2, r * 0.3, r * 0.7, st.smoke[0], st.smoke[1], st.smoke[2], 0.3, 2.5, -0.4);
       if (st.glow > 0.5) this.glow.emit(p.x, p.y + 0.3, p.z, Math.cos(a) * sp * 1.5, 3 + Math.random() * 8, Math.sin(a) * sp * 1.5, 0.5 + Math.random() * 0.6, 0.06, 0.03, st.col[0] * 4, st.col[1] * 4, st.col[2] * 4, 1, 1, 12, 0.04);
       else this.drops.emit(p.x, p.y + 0.3, p.z, Math.cos(a) * sp * 1.4, 3 + Math.random() * 6, Math.sin(a) * sp * 1.4, 0.6 + Math.random() * 0.4, 0.15, 0.1, st.col[0], st.col[1], st.col[2], 1, 0.5, 16, 0.03);
     }
@@ -312,6 +313,6 @@ export class MonsterFx {
       t.line.position.copy(t.a); t.line.lookAt(t.b); t.line.scale.set(w, w, t.a.distanceTo(t.b)); mat.opacity = Math.min(1, (t.life / t.max) * 2);
     }
   }
-  clear() { for (const p of this.all) p.clear(); for (const e of this.marks) e.m.visible = false; }
+  clear() { for (const p of this.all) { p.clear(); p.update(0); } this.blobs.count = this.spikes.count = 0; for (const e of this.marks) e.m.visible = false; }
   dispose() { this.root.removeFromParent(); }
 }

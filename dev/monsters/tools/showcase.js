@@ -1,4 +1,4 @@
-// Injected into the running engine page by capture.mjs to stage showcase shots.
+// Injected into the running engine page by a browser driver to stage showcase shots.
 (() => {
   const G = window.__game, c = G.ctx, T = c.THREE, S = c.monsters, W = c.world, P = c.player;
   S.ambientSpawning = false; S.despawn();
@@ -46,24 +46,26 @@
       const force = (m, id) => { const a = m.attacks.find((a) => a.id === id); if (a && m.alive) { S.interrupt(m); S.begin(m, a, P); } };
       const kill = (m, type, kb) => c.combat.damage(m, { amount: m.maxHealth * 3, type, source: P, knockback: kb });
       const once = (s, k, fn) => { if (!s[k]) { s[k] = 1; fn(); } };
-      shots.push({ d: 3.2, init(s) { s.m = fight([['hound', -6, 16], ['hound', 5, 18], ['stalker', -1, 14], ['stalker', 3, 20], ['tarantula', -9, 12]], 5); },
-        run(s, u) { look(-7 + u * 6, 1.6, -6, 0, 1.2, 5, 50); if (u > 0.55) once(s, 'a', () => kill(s.m[2], 'physical', at(0, 1).sub(at(0, 0)).multiplyScalar(12).setY(8))); if (u > 0.75) once(s, 'b', () => kill(s.m[0], 'fire')); } });
-      shots.push({ d: 3.2, init(s) { s.m = fight([['werewolf', 2, 18], ['croc', -8, 14], ['beetle', 8, 16]], 22); },
-        run(s, u) { look(9 - u * 4, 2.2, -5, 0, 1.5, 5, 50); if (u > 0.05) once(s, 'a', () => force(s.m[0], 'leap')); if (u > 0.2) once(s, 'b', () => force(s.m[1], 'charge')); if (u > 0.7) once(s, 'c', () => { s.m[2].addStatus({ id: 'freeze', duration: 3, magnitude: 1, source: P }); }); } });
-      shots.push({ d: 3.2, init(s) { s.m = fight([['brute', 0, 9], ['kraken', -9, 16], ['weaver', 9, 14]], 32); },
-        run(s, u) { look(-6 + u * 5, 2.5, -9, 0, 2.2, 7, 52); if (u > 0.1) once(s, 'a', () => force(s.m[0], 'slam')); if (u > 0.3) once(s, 'b', () => force(s.m[1], 'grapple')); if (u > 0.4) once(s, 'c', () => force(s.m[2], 'brood')); } });
-      shots.push({ d: 3.6, init(s) { s.m = fight([['trike', -4, 30], ['ursine', 10, 14, { elite: true }], ['pteranodon', 0, 25]], 42); },
-        run(s, u) { look(8 - u * 8, 2.5, -11, 0, 3, 8, 55); if (u > 0.05) once(s, 'a', () => force(s.m[0], 'charge')); if (u > 0.15) once(s, 'b', () => force(s.m[1], 'volley')); if (u > 0.35) once(s, 'c', () => force(s.m[2], 'dive')); } });
-      shots.push({ d: 4, init(s) { s.m = fight([['rex', -3, 16], ['golem', 10, 14]], 55); },
-        run(s, u) { look(-10 + u * 8, 1.8, -10, 1, 4, 10, 55); if (u > 0.03) once(s, 'a', () => force(s.m[0], 'roar')); if (u > 0.2) once(s, 'b', () => force(s.m[1], 'lob')); if (u > 0.6) once(s, 'c', () => kill(s.m[1], 'energy')); } });
-      shots.push({ d: 3.2, init() { api.lineup(); }, run(s, u) { look(-8 + u * 12, 2.5 + u, -17 + u * 2, 0, 3.2, 7, 50); } });
+      const kb = (r, f, y) => at(r, f).sub(at(0, 0)).setY(y);
+      shots.push({ d: 3, init(s) { s.m = fight([['hound', -5, 11], ['hound', 4, 12], ['stalker', -1, 8], ['stalker', 3, 10], ['tarantula', -8, 8]], 5); },
+        run(s, u) { look(-5 + u * 3, 1.3, -4.5, -0.5, 1.0, 3.5, 50); if (u > 0.1) once(s, 'l', () => force(s.m[0], 'leap')); if (u > 0.6) once(s, 'a', () => kill(s.m[2], 'physical', kb(0, 10, 7))); if (u > 0.7) once(s, 'b', () => kill(s.m[1], 'fire')); } });
+      shots.push({ d: 3, init(s) { s.m = fight([['werewolf', 3, 13], ['croc', -9, 9], ['beetle', 8, 12]], 20); },
+        run(s, u) { look(6 - u * 3, 1.8, -4.5, 0, 1.6, 4, 52); if (u > 0.05) once(s, 'a', () => force(s.m[0], 'leap')); if (u > 0.25) once(s, 'b', () => force(s.m[1], 'charge')); if (u > 0.1) once(s, 'c', () => force(s.m[2], 'charge')); } });
+      shots.push({ d: 3, init(s) { s.m = fight([['brute', 1, 7], ['kraken', -7, 12], ['weaver', 8, 11]], 32); },
+        run(s, u) { look(-5 + u * 4, 2.2, -7, 0.5, 2.2, 6, 52); if (u > 0.15) once(s, 'a', () => force(s.m[0], 'slam')); if (u > 0.3) once(s, 'b', () => force(s.m[1], 'grapple')); if (u > 0.2) once(s, 'c', () => force(s.m[2], 'brood')); } });
+      shots.push({ d: 3.2, init(s) { s.m = fight([['trike', -16, 10], ['ursine', 9, 11, { elite: true }], ['pteranodon', 0, 20]], 42); },
+        run(s, u) { look(5 - u * 6, 2.4, -9, -1, 3, 6, 58); if (u > 0.05) once(s, 'a', () => force(s.m[0], 'charge')); if (u > 0.15) once(s, 'b', () => force(s.m[1], 'volley')); if (u > 0.35) once(s, 'c', () => force(s.m[2], 'dive')); } });
+      shots.push({ d: 3.6, init(s) { s.m = fight([['rex', -4, 12], ['golem', 8, 12]], 50); },
+        run(s, u) { look(-8 + u * 6, 1.6, -7, 1.5, 3.8, 10, 58); if (u > 0.03) once(s, 'a', () => force(s.m[0], 'roar')); if (u > 0.15) once(s, 'b', () => force(s.m[1], 'lob')); if (u > 0.5) once(s, 'c', () => kill(s.m[1], 'energy')); } });
+      shots.push({ d: 2.6, init() { api.lineup(); }, run(s, u) { look(-6 + u * 9, 2.6 + u * 0.6, -15 + u, 0.5, 3.6, 7, 52); } });
       const total = shots.reduce((a, s) => a + s.d, 0);
-      api.next = (dt) => {
+      api.next = (dt, skip) => {
         let acc = 0, i = 0; while (i < shots.length - 1 && t >= acc + shots[i].d) acc += shots[i++].d;
         const s = shots[i]; if (i !== cur) { cur = i; s.st = {}; s.init(s.st); s.run(s.st, 0); for (let k = 0; k < 3; k++) tick(dt); G.render.pipeline?.cut?.(); }
-        P.health = P.maxHealth; s.run(s.st, Math.min(1, (t - acc) / s.d)); api.draw(1, dt); t += dt;
+        P.health = P.maxHealth; G.render.fx.hurt = 0; P.controlEnabled = false; s.run(s.st, Math.min(1, (t - acc) / s.d)); if (skip) tick(dt); else api.draw(1, dt); t += dt;
       };
       api.seek = (x) => { t = x; };
+      api.skip = (sec) => { for (let i = 0; i < sec * 24; i++) api.next(1 / 24, true); api.next(1 / 24); };
       return total;
     },
   };

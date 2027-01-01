@@ -24,7 +24,7 @@ export function catalog(): MonsterInfo[] {
     const tags = [...d.tags]; if (d.attacks.some((a) => a.air && a.range > 20) && !tags.includes('antiAir')) tags.push('antiAir');
     return { kind: d.kind, name: d.name, description: d.desc, tier: d.tier, minLevel: d.min, maxLevel: d.max,
       weaknesses: r.filter(([, v]) => v > 1.1).sort((x, y) => y[1] - x[1]).map(([k]) => k), resistances: r.filter(([, v]) => v < 0.9).sort((x, y) => x[1] - y[1]).map(([k]) => k),
-      tags, xp: Math.round(10 + d.cost * 10), portrait: assetUrl(`portraits/${d.kind}.webp`) } as MonsterInfo;
+      tags, xp: Math.round(10 + d.cost * 10), family: d.family, cost: d.cost, portrait: assetUrl(`portraits/${d.kind}.webp`) } as MonsterInfo;
   });
 }
 
@@ -96,8 +96,14 @@ export class Monsters implements MonsterSystem, GameModule {
     const group = opts.group ?? `g${++this.groupN}`;
     let pool = (opts.kinds || []).map((k) => DEFS.get(k)).filter((d): d is Def => !!d);
     const forced = pool.length > 0; if (!forced) pool = this.pool(level);
+    // Boss adds should be minions: keep to the lighter creatures, reaching a little below the band if needed.
+    if (!forced && opts.group?.startsWith('boss-')) {
+      const light = ROSTER.filter((d) => d.cost <= 3 && level >= d.min && level <= d.max + 15);
+      if (light.length) pool = light;
+    }
     // `budget` counts basic monsters; heavier kinds cost more, so high tiers field fewer, tougher bodies.
-    let left = Math.max(0.5, budget) * (1 + Math.max(0, level - 8) * 0.035);
+    // Callers that name kinds size the budget from `cost` themselves.
+    let left = Math.max(0.5, budget) * (forced ? 1 : 1 + Math.max(0, level - 8) * 0.035);
     const out: Monster[] = []; const cap = this.low ? 8 : 14;
     const place = (d: Def, elite = false) => {
       const i = out.length, a = i * 2.4 + this.rand(), r = i === 0 ? 0 : 2.5 + d.radius * 2 + Math.sqrt(i) * 2.2;
@@ -172,13 +178,14 @@ export class Monsters implements MonsterSystem, GameModule {
   private near(p: THREE.Vector3) { return this.ctx.player ? p.distanceTo(this.ctx.player.position) : 999; }
   private shake(p: THREE.Vector3, s: number, d = 0.4) { const k = 1 - this.near(p) / 60; if (k > 0) this.ctx.cam?.shake(s * k, d); }
 
-  private hurt(m: Monster, t: Entity, a: Attack, mult = 1, dir?: THREE.Vector3, tag = 'melee') {
+  private hurt(m: Monster, t: Entity, a: Attack, mult = 1, dir?: THREE.Vector3, tag = 'melee', projectile = false) {
     if (!t.alive) return 0;
     if (m.has('blind') && this.rand() < 0.5) return 0;
     let amount = a.dmg * m.dmgMul * mult * (a.dmg > 8 ? 0.8 + 1.6 / a.dmg : 1);
     if (t.team === 'monster') amount *= 1.6; // keep converted allies and infighting relevant
     if (t.team === 'civilian') amount = Math.max(amount, t.maxHealth * 0.5);
     const info: DamageInfo = { amount, type: a.type ?? 'physical', source: m, abilityId: `monster.${m.kind}.${a.id}`, point: t.position.clone().setY(t.position.y + t.height * 0.55), tags: [tag, 'monster'] };
+    if (projectile) info.tags!.push('projectile'); // powers catch and deflect on this tag
     if (a.air) info.tags!.push('antiAir');
     if (a.knock || a.lift) {
       const k = dir ? dir.clone().setY(0) : new THREE.Vector3(t.position.x - m.position.x, 0, t.position.z - m.position.z);
@@ -197,16 +204,16 @@ export class Monsters implements MonsterSystem, GameModule {
     if (t === this.ctx.player && id === 'blind') this.ctx.render?.fx.tint(0x05050a, 0.45, dur);
     this.status(t, { id, duration: dur, magnitude: DOTS.has(id) ? mag * m.dmgMul : mag, source: m });
   }
-  private blast(m: Monster, a: Attack, c: THREE.Vector3, r: number, ground = true) {
+  private blast(m: Monster, a: Attack, c: THREE.Vector3, r: number, ground = true, projectile = false) {
     for (const e of this.victims(m, c, r)) {
       const d = _a.subVectors(e.position, c); const f = 1 - 0.4 * clamp(d.length() / (r + e.radius), 0, 1);
-      this.hurt(m, e, a, f, d.lengthSq() > 0.01 ? d : undefined, 'aoe');
+      this.hurt(m, e, a, f, d.lengthSq() > 0.01 ? d : undefined, 'aoe', projectile);
     }
     const fx = a.fx ?? 'dust'; this.fx.burst(fx, c, r, 12, ground);
     if (a.wreck) this.ctx.destruction?.impact({ point: c.clone(), radius: r, power: a.wreck * (m.elite ? 1.3 : 1), type: a.type ?? 'physical', byPlayer: false });
-    if (r >= 4) { this.ctx.destruction?.debris(c, 'concrete', Math.min(20, r * 2), 8); this.shake(c, clamp(r / 14, 0.15, 0.7)); }
+    if (r >= 4) { if (ground && (fx === 'dust' || fx === 'rock')) this.ctx.destruction?.debris(c, 'concrete', Math.min(14, r * 1.5), 8); this.shake(c, clamp(r / 14, 0.15, 0.7)); }
     const st = STYLES[fx];
-    if (st.glow > 1) this.ctx.render?.light(c.clone().setY(c.y + 1.5), new THREE.Color(...st.col), 3, r * 4, 0.5);
+    if (st.glow > 1) this.ctx.render?.light(c.clone().setY(c.y + 1.5), new THREE.Color(...st.col), 3, Math.min(30, r * 3), 0.5);
     this.sound(fx === 'ember' ? 'explosion.small' : fx === 'dust' || fx === 'rock' ? 'impact.heavy' : 'monster.splat', c, clamp(r / 6, 0.5, 1.2));
   }
 
@@ -620,7 +627,7 @@ export class Monsters implements MonsterSystem, GameModule {
         if (m.def.tier >= 4 && f < 0.5) { _a.subVectors(r.target.position, m.position).setY(0).normalize(); r.dir.lerp(_a, dt * 1.2).normalize(); }
         m.yaw = yawTo(r.dir.x, r.dir.z); m.velocity.set(r.dir.x * s, 0, r.dir.z * s);
         m.position.addScaledVector(m.velocity, dt); m.position.y = this.floor(m.position.x, m.position.z, m.position.y + 1.5);
-        if (Math.random() < 0.6) this.fx.puff(m.position, m.radius, 'dust', 0.4);
+        if (Math.random() < dt * 14) this.fx.puff(m.position, Math.min(m.radius, 2), 'dust', 0.22);
         for (const e of this.victims(m, m.center(_c), 0.8 + m.radius * 0.5)) if (!r.hitSet.has(e)) { r.hitSet.add(e); this.hurt(m, e, a, 1, r.dir, 'charge'); this.sound('impact.heavy', e.position); }
         if ((r.tick -= dt) <= 0 && a.wreck) { r.tick = 0.25; _c.copy(m.position).addScaledVector(r.dir, m.radius + 1); _c.y += 1; this.ctx.destruction?.impact({ point: _c.clone(), radius: m.radius + 1.5, power: a.wreck, type: 'physical', dir: r.dir.clone(), byPlayer: false }); }
         _c.copy(m.position); _c.y += 0.6;
@@ -694,8 +701,8 @@ export class Monsters implements MonsterSystem, GameModule {
       case 'roar': {
         const [id, dur, mag] = a.buff!;
         for (const o of this.list) if (o.alive && o.team === m.team && flat(o.position, m.position) < (a.radius ?? 18)) this.status(o, { id, duration: dur, magnitude: id === 'regen' ? (o.maxHealth * mag) / 100 : mag, source: m });
-        if (a.dmg > 0) { for (const e of this.victims(m, m.center(_c), a.radius!)) this.hurt(m, e, a, 1, undefined, 'aoe'); this.ctx.render?.fx.shockwave(m.socket('mouth', V()), 0.6, 0.6, a.radius); this.shake(m.position, 0.6, 0.8); }
-        this.fx.burst(id === 'regen' ? 'spore' : 'dust', m.position, 4, 8, id !== 'regen');
+        if (a.dmg > 0) { for (const e of this.victims(m, m.center(_c), a.radius!)) this.hurt(m, e, a, 1, undefined, 'aoe'); this.ctx.render?.fx.shockwave(m.socket('mouth', V()), 0.4, 0.6, a.radius); this.shake(m.position, 0.6, 0.8); }
+        if (id === 'regen') this.fx.burst('spore', m.position, 4, 8, false); else for (let i = 0; i < 6; i++) this.fx.puff(m.position, 2 + m.radius, 'dust', 0.25);
         break;
       }
       case 'summon':
@@ -732,7 +739,7 @@ export class Monsters implements MonsterSystem, GameModule {
       } else if (end) { p.p.copy(p.end!); ground = true; }
       if (!end) { this.fx.body(fx, p.p, p.v, p.scale); this.fx.trail(fx, p.p, p.scale); continue; }
       p.decal?.release(); this.projs.splice(i, 1);
-      if (a.kind === 'lob') { if (hit || ground || p.end || p.t < p.life) this.blast(p.m, a, p.p.clone(), a.radius ?? 4, ground); continue; }
+      if (a.kind === 'lob') { if (hit || ground || p.end || p.t < p.life) this.blast(p.m, a, p.p.clone(), a.radius ?? 4, ground, true); continue; }
       if (hit) {
         const dealt = this.hurt(p.m, hit, a, 1, p.v, 'projectile');
         if (a.kind === 'grapple' && dealt > 0 && p.m.alive) {
