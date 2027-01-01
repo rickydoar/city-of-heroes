@@ -11,8 +11,8 @@ import { PRESETS, type QualityPreset } from './quality';
 import { createSun } from './shadows';
 import { createSky, createSkyUniforms } from './sky';
 import { Rain } from './weather';
+import { WeatherStack, type Weather } from './weatherStack';
 
-type Weather = { fog?: number; overcast?: number; storm?: number; tint?: THREE.ColorRepresentation };
 
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 
@@ -20,7 +20,7 @@ export class Renderer implements RenderSystem {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   fx = new Fx();
-  timeOfDay = eveningHour(6);
+  timeOfDay = eveningHour(22);
   /** Game hours per real second. 0 freezes the clock. */
   daySpeed = 1 / 150;
   sunDirection = new THREE.Vector3(0, 1, 0);
@@ -41,8 +41,11 @@ export class Renderer implements RenderSystem {
   preset: QualityPreset;
   pipeline: Pipeline;
   sun: ReturnType<typeof createSun>;
-  /** Where the default marine layer sits. Tuned for real-scale San Francisco. */
-  fogLayout = { frontX: -4200, coverX: 4000, top: 260, tongueZ: -3300, tongueWidth: 1100, tongueReach: 3200 };
+  /**
+   * Where the marine layer sits, tuned for real-scale San Francisco. By default the bank waits
+   * offshore and a low tongue drifts under the Golden Gate deck; heavier fog raises and advances it.
+   */
+  fogLayout = { frontX: -10500, coverX: 4000, top: 70, topFull: 300, tongueZ: -3500, tongueWidth: 900, tongueReach: 5200 };
   exposureBias = 1;
   autoResolution = true;
   underwater = false;
@@ -66,7 +69,7 @@ export class Renderer implements RenderSystem {
   private w = { fog: 0.15, overcast: 0, storm: 0, tint: C(1, 1, 1) };
   private wFrom = { fog: 0.15, overcast: 0, storm: 0, tint: C(1, 1, 1) };
   private wTo = { fog: 0.15, overcast: 0, storm: 0, tint: C(1, 1, 1) };
-  private tintIn = C(1, 1, 1);
+  private wx = new WeatherStack();
   private wT = 1;
   private wDur = 1;
   private lightDir = new THREE.Vector3(0, 1, 0);
@@ -148,9 +151,9 @@ export class Renderer implements RenderSystem {
     this.sunBearingOffset = bearing - bearingOf(solarDirection(this.timeOfDay, new THREE.Vector3()));
     this.setTimeOfDay(this.timeOfDay);
   }
-  /** Jump to a named look: golden, midday, twilight, midnight. */
+  /** Jump to a named look: golden, sunset, midday, twilight, midnight. */
   setPreset(name: string) {
-    const e = ({ golden: 6, midday: 65, twilight: -5, midnight: -25 } as Record<string, number>)[name];
+    const e = ({ golden: 20, sunset: 6, midday: 65, twilight: -5, midnight: -25 } as Record<string, number>)[name];
     if (e !== undefined) this.setTimeOfDay(eveningHour(e));
   }
 
@@ -162,19 +165,30 @@ export class Renderer implements RenderSystem {
   }
 
   setWeather(w: Weather, transition = 3) {
+    this.wx.apply(w);
+    this.retarget(transition);
+  }
+  /** Layer a temporary change over the current weather. Call the result to remove it. */
+  pushWeather(w: Weather, transition = 1.5) {
+    const off = this.wx.push(w);
+    this.retarget(transition);
+    return (back = transition) => { off(); this.retarget(back); };
+  }
+  /** Weather underneath all temporary changes. */
+  setBaseWeather(w: Weather) { this.wx.setBase(w); this.retarget(0); }
+  /** The weather currently requested. Passing a saved copy back to setWeather ends the change made after saving it. */
+  get weather() { return this.wx.snapshot(); }
+
+  private retarget(transition: number) {
     Object.assign(this.wFrom, { fog: this.w.fog, overcast: this.w.overcast, storm: this.w.storm });
     this.wFrom.tint.copy(this.w.tint);
-    if (w.fog !== undefined) this.wTo.fog = clamp(w.fog, 0, 1);
-    if (w.overcast !== undefined) this.wTo.overcast = clamp(w.overcast, 0, 1);
-    if (w.storm !== undefined) this.wTo.storm = clamp(w.storm, 0, 1);
-    if (w.tint !== undefined && w.tint !== null) {
-      // Keep the hue and drop most of the darkening a mid-grey tint would cause.
-      const t = this.wTo.tint.set(this.tintIn.set(w.tint));
-      t.multiplyScalar(1 / Math.max(t.r, t.g, t.b, 0.05)).lerp(this.tmp.setRGB(1, 1, 1), 0.4);
-    } else if (w.tint === null || Object.keys(w).length === 0 || (w.fog === 0 && w.overcast === 0 && w.storm === 0)) { this.wTo.tint.setRGB(1, 1, 1); this.tintIn.setRGB(1, 1, 1); }
-    if (Object.keys(w).length === 0) Object.assign(this.wTo, { fog: 0.15, overcast: 0, storm: 0 });
+    const n = this.wx.current;
+    Object.assign(this.wTo, { fog: n.fog, overcast: n.overcast, storm: n.storm });
+    // Keep the hue and drop most of the darkening a mid-grey tint would cause.
+    const t = this.wTo.tint.copy(n.tint);
+    t.multiplyScalar(1 / Math.max(t.r, t.g, t.b, 0.05)).lerp(this.tmp.setRGB(1, 1, 1), 0.4);
     this.onWeather?.(this.wTo);
-        this.wT = 0;
+    this.wT = 0;
     this.wDur = Math.max(0, transition);
     if (this.wDur === 0) {
       this.stepWeather(1);
@@ -183,10 +197,6 @@ export class Renderer implements RenderSystem {
       this.envAge = 1e9;
       this.applySky(0);
     }
-  }
-  /** The weather last requested. Passing it back to setWeather restores it exactly. */
-  get weather() {
-    return { fog: this.wTo.fog, overcast: this.wTo.overcast, storm: this.wTo.storm, tint: this.tintIn.clone() };
   }
   /** Remember a quality choice. Resolution follows at once; effect passes change on the next load. */
   setQuality(q: Quality) {
@@ -286,13 +296,13 @@ export class Renderer implements RenderSystem {
     const p = this.pipeline, F = this.fogLayout;
     const adv = smoothstep(0.1, 1, fog);
     p.fog.uLightDir.value.copy(this.lightDir);
-    p.fog.uBank.value.set(lerp(F.frontX, F.coverX, adv), F.top * (1 + adv * 0.3), 0.01 + adv * 0.004, smoothstep(0.6, 1, fog) * 0.8);
+    p.fog.uBank.value.set(lerp(F.frontX, F.coverX, adv), lerp(F.top, F.topFull, adv), lerp(0.004, 0.014, adv), smoothstep(0.6, 1, fog) * 0.8);
     p.fog.uTongue.value.set(F.tongueZ, F.tongueWidth, F.tongueReach, 0);
     p.fog.uWind.value.x -= dt * (12 + storm * 30);
     p.fog.uWind.value.y -= dt * 3;
     p.fog.uFogLit.value.copy(L.lightColor).multiplyScalar(direct * 0.3);
     p.fog.uFogAmb.value.copy(L.hemiSky).multiplyScalar(L.hemiIntensity * 0.45).lerp(haze, 0.4);
-    p.atmos.uFog.value.set(L.fogDensity, 900, heavy * heavy * 0.006 + storm * 0.0018 + over * 0.0002, 160);
+    p.atmos.uFog.value.set(L.fogDensity * 0.6, 900, heavy * heavy * 0.006 + storm * 0.0018 + over * 0.0002, 160);
     p.atmos.uUnder.value = this.underwater ? 1 : 0;
     p.atmos.uAirGlow.value = (L.haze + heavy * 0.006 + storm * 0.002) * 0.6;
 
@@ -345,7 +355,9 @@ export class Renderer implements RenderSystem {
     this.sky.position.setFromMatrixPosition(cam.matrixWorld);
     // Shadow reach grows with altitude.
     const base = this.preset.shadowFar, alt = Math.max(0, cam.position.y - this.groundLevel);
-    this.sun.shadow.camera.far = Math.round(clamp(base + Math.max(0, alt - 40) * 1.5, base, base * 2.2) / 10) * 10;
+    this.sun.shadow.camera.far = Math.round(clamp(base + Math.max(0, alt - 30) * 3, base, base * 4) / 10) * 10;
+    const near = alt > 150 ? 1.2 : 0.3;
+    if (cam.near !== near && (cam.near === 0.3 || cam.near === 1.2)) { cam.near = near; cam.updateProjectionMatrix(); }
     this.lights.update(dt, cam.position, lerp(1.6, 1.0, this.uniforms.night.value));
     this.pipeline.atmos.uLights.value = this.lights.export(this.pipeline.atmos.uLightPos.value, this.pipeline.atmos.uLightCol.value);
     this.rain.update(this.clock, cam.position, smoothstep(0.2, 0.9, this.w.storm), this.tmp.copy(this.uniforms.fogColor.value).multiplyScalar(1.8).addScalar(0.03));

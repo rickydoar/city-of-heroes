@@ -156,7 +156,8 @@ export class Sparks {
     u.uAmb.value.copy(amb).multiplyScalar(0.9);
   }
 
-  hit(p: Vec3, dir: Vec3, color: THREE.ColorRepresentation, power = 1, sparks = true) {
+  /** `dust` scales the cloud kicked off the body; below 1 it becomes a brief wisp, and 0 skips it. */
+  hit(p: Vec3, dir: Vec3, color: THREE.ColorRepresentation, power = 1, sparks = true, dust = 1) {
     const R = () => Math.random() - 0.5;
     if (sparks) {
       this.c.set(color).multiplyScalar(5);
@@ -166,20 +167,24 @@ export class Sparks {
         this.glow.emit(p, (dir.x * 0.6 + R() * 2) * s, (dir.y + R() * 1.6 + 0.3) * s, (dir.z * 0.6 + R() * 2) * s, this.c, 0.008 + Math.random() * 0.01, 0.15 + Math.random() * 0.35);
       }
     }
+    if (dust <= 0) return;
     // Impact dust kicked off the body.
     this.c.set(0x8c847a);
-    const m = Math.ceil(1 + 2 * power);
+    const m = Math.ceil((1 + 2 * power) * Math.min(1, 0.4 + dust * 0.6));
+    const life = 0.3 + 0.7 * Math.min(1, dust * dust);
     for (let i = 0; i < m; i++) {
       const s = 1.5 + Math.random() * 3 * power;
-      this.dust.emit(p, (dir.x + R() * 1.5) * s, (R() + 0.2) * s, (dir.z + R() * 1.5) * s, this.c, (0.18 + Math.random() * 0.2) * power, 0.5 + Math.random() * 0.5, 0.4);
+      this.dust.emit(p, (dir.x + R() * 1.5) * s, (R() + 0.2) * s, (dir.z + R() * 1.5) * s, this.c,
+        (0.18 + Math.random() * 0.2) * power * dust, (0.5 + Math.random() * 0.5) * life, 0.4);
     }
   }
-  puff(p: Vec3, count: number, speed: number, color: THREE.ColorRepresentation = 0x8c847a, size = 0.6) {
+  /** `weight` below 1 gives a thinner, shorter-lived puff that stays near the ground. */
+  puff(p: Vec3, count: number, speed: number, color: THREE.ColorRepresentation = 0x8c847a, size = 0.6, weight = 1) {
     this.c.set(color);
     count = Math.ceil(count * 0.6);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2, s = speed * (0.4 + Math.random() * 0.6);
-      this.dust.emit(p, Math.cos(a) * s, Math.random() * s * 0.35 + 0.3, Math.sin(a) * s, this.c, size * (0.6 + Math.random() * 0.8), 1.0 + Math.random() * 1.0, 0.5);
+      this.dust.emit(p, Math.cos(a) * s, (Math.random() * s * 0.35 + 0.3) * weight, Math.sin(a) * s, this.c, size * (0.6 + Math.random() * 0.8), (1.0 + Math.random() * 1.0) * (0.4 + 0.6 * weight), 0.5 * weight);
     }
   }
   debris = (p: Vec3, kind: SurfaceKind, amount: number, speed: number, dir?: Vec3) => {
