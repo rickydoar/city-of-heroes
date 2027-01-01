@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { GameContext } from '@/contracts';
 import { getFx, type Fx, type Handle, type ShapeOpts } from './fx';
 
@@ -22,6 +23,8 @@ function scopedFx(fx: Fx) {
       return h;
     };
   }
+  s.simGroup = (p, life, parts, drive, fo) => { const h = fx.simGroup(p, life, parts, drive, fo); live.add(h); return h; };
+  s.pillar = (...a) => { const h = fx.pillar(...a); live.add(h); return h; };
   s.ribbon = (...a) => { const off = fx.ribbon(...a); offs.add(off); return off; };
   s.light = (p, c, str = 1, range = 15, life = 0.3) => {
     const l = fx.light(p, c, Math.min(str, 2), Math.min(range, 14), life);
@@ -48,5 +51,9 @@ export function openPreview(ctx: GameContext) {
   root.quiet = true; root.autoClock = true;
   const { fx, kill } = scopedFx(root);
   let done = false;
-  return { fx, end: () => { if (done) return; done = true; kill(); if (--st.n === 0) { root.quiet = st.q; root.autoClock = st.a; previews.delete(root); } } };
+  // The select camera can sit on any side; lay the scene out across its view.
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(ctx.camera.quaternion).setY(0);
+  if (right.lengthSq() < 1e-3) right.set(1, 0, 0); right.normalize();
+  const place = (at: THREE.Vector3) => (x: number, y: number, z: number) => new THREE.Vector3(at.x + right.x * x - right.z * z, at.y + y, at.z + right.z * x + right.x * z);
+  return { fx, place, end: () => { if (done) return; done = true; kill(); if (--st.n === 0) { root.quiet = st.q; root.autoClock = st.a; previews.delete(root); } } };
 }

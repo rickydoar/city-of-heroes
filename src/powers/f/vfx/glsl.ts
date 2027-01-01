@@ -57,6 +57,11 @@ export function makeNoiseTexture(size = 256): THREE.DataTexture {
 export const NOISE = /* glsl */`
 uniform sampler2D uNoise;
 uniform float uTime;
+uniform float uGain; // compensates for scene exposure
+uniform sampler2D uDepth; uniform vec4 uDepthP; // 1/w, 1/h, near, far (far 0 = unavailable)
+float linZ(float d){ return uDepthP.z*uDepthP.w/(uDepthP.w-d*(uDepthP.w-uDepthP.z)); }
+/** Fade where a sprite meets scene geometry. */
+float softZ(float range){ if (uDepthP.w<=0.0) return 1.0; float s = linZ(texture2D(uDepth, gl_FragCoord.xy*uDepthP.xy).r); return clamp((s-linZ(gl_FragCoord.z))/range, 0.0, 1.0); }
 float h11(float p){ p = fract(p*.1031); p *= p+33.33; p *= p+p; return fract(p); }
 float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
 vec4 nz(vec2 uv){ return texture2D(uNoise, uv); }
@@ -64,7 +69,8 @@ vec4 tri(vec3 p){ return (texture2D(uNoise, p.xy) + texture2D(uNoise, p.zy+0.37)
 `;
 
 export function additive(m: THREE.ShaderMaterial) {
-  m.transparent = true; m.depthWrite = false; m.blending = THREE.AdditiveBlending;
+  m.transparent = true; m.depthWrite = false; m.blending = THREE.CustomBlending;
+  m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor;
   return m;
 }
 /** Premultiplied alpha: rgb adds, alpha occludes. Lets one shader both glow and darken. */
@@ -72,6 +78,7 @@ export function premul(m: THREE.ShaderMaterial) {
   m.transparent = true; m.depthWrite = false;
   m.blending = THREE.CustomBlending;
   m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor;
-  m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+  // Leave destination alpha alone: the engine keeps material data there.
+  m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor;
   return m;
 }

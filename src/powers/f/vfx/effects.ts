@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Vec3 } from '@/contracts';
+import { SIM, type Sim } from './sims';
 import { Fx, V, col, randDir, rnd, setBeam, type Col, type Handle } from './fx';
 
 export interface Palette { main: Col; hot: Col; deep: Col; smoke: Col }
@@ -42,7 +43,7 @@ export function skyStrike(fx: Fx, g: Vec3, s = 1, pal: Palette = VOLT, height = 
     fx.rubble(g, 8 * s, 8 + 3 * s, 0.1 + 0.06 * s);
     fx.after(0.2, () => fx.smokePuff(c, 1.3 * s, 5, pal.smoke, 3.5));
     fx.haze(V(g.x, g.y + 2, g.z), 3 * s, 0.5, 2);
-    fx.light(V(g.x, g.y + 5, g.z), pal.main, 5 * s, 40 + 10 * s, 0.45);
+    fx.light(V(g.x, g.y + 6, g.z), pal.main, 2 + s, 30 + 6 * s, 0.4);
     fx.sfx?.shockwave(c, 0.25 * s, 0.4, 8 * s);
   });
   fx.sound('thunder', g, Math.min(1, 0.5 + s * 0.2), rnd(0.9, 1.15));
@@ -71,48 +72,136 @@ export function explosion(fx: Fx, p: Vec3, r: number, pal: Palette = GAMMA, grou
   fx.sound(r > 8 ? 'explosion.large' : 'explosion.small', c);
 }
 
-/** Mushroom cloud. r ~ cap radius. */
+/** Nuclear detonation and mushroom cloud. r ~ cap radius. `pal` only tints the selective inner glow. */
 export function mushroom(fx: Fx, g: Vec3, r: number, pal: Palette = GAMMA, life = 10) {
-  const H = r * 1.9;
-  const c = V(g.x, g.y + r * 0.3, g.z);
-  fx.flash(c, 0xffffff, r * 5, 1, 6);
-  fx.flash(c, pal.main, r * 4, 1.5, 1);
-  fx.shell('fireball', c, r * 0.35, { color: pal.main, color2: pal.hot, grow: 2, life: 1.1, power: 2.2 });
-  fx.distort(c, r * 5, 1.6, 1.4);
-  fx.decal('ring', g, r * 4, { color: pal.main, color2: pal.hot, life: 1.8, power: 1.2 });
-  fx.decal('molten', g, r * 1.1, { color: pal.deep, color2: pal.main, life: life + 6, power: 1.4, fadeOut: 4 });
-  fx.decal('scorch', g, r * 2.6, { color: pal.main, color2: pal.hot, life: life + 8, power: 3, fadeOut: 5 });
-  const rise = (t: number) => 1 - Math.pow(1 - Math.min(1, t / (life * 0.6)), 3);
-  const heat = (t: number) => 0.45 + 2.4 * Math.exp(-t / (life * 0.25));
-  const ease = (t: number) => Math.min(1, 0.3 + t / 1.0);
-  const capY = (t: number) => g.y + r * 0.4 + H * rise(t);
-  const capS = (t: number) => r * (0.4 + 0.6 * rise(t)) * ease(t);
-  const smoke = new THREE.Color(pal.smoke).lerp(new THREE.Color(0x5a5048), 0.6);
-  fx.cloud(g, r * 0.7, { torus: true, color: pal.main, color2: smoke, life, fadeIn: 0.3, fadeOut: 3.5, dark: 1, spin: 0.15,
-    update: (h) => { const s = capS(h.t) * 1.05; h.pos.y = capY(h.t); h.obj.scale.set(s, s * 0.85, s); h.u.uPower.value = heat(h.t); } });
-  const puffs = Math.round(8 + 8 * fx.scale);
-  for (let i = 0; i < puffs; i++) {
-    const a = (i / puffs) * Math.PI * 2 * 2.4, f = i / puffs, off = 0.15 + f * 0.95, yo = 0.5 - f * f * 0.6 + rnd(-0.08, 0.08), sz = rnd(0.42, 0.58);
-    fx.cloud(g, 1, { color: pal.main, color2: smoke, life: life * rnd(0.92, 1.05), fadeIn: 0.4, fadeOut: 3.5, dark: 1,
-      update: (h) => { const s = capS(h.t), aa = a + h.t * 0.08; h.pos.set(g.x + Math.cos(aa) * s * off, capY(h.t) + yo * s, g.z + Math.sin(aa) * s * off); h.obj.scale.setScalar(s * sz); h.u.uPower.value = heat(h.t) * (f > 0.6 ? 0.8 : 0.25); } });
+  const H = r * 2.4, c = V(g.x, g.y + r * 0.35, g.z);
+  const accent = col(pal.main).clone(); { const m = Math.max(accent.r, accent.g, accent.b, 1e-3); accent.multiplyScalar(1 / m); accent.lerp(accent.clone().multiply(accent), 0.5); }
+  const T = Math.min(1, r / 8) * 0.6 + 0.4; // small previews play faster
+  const q = Math.max(0.45, fx.scale);
+
+  // flash and blinding core
+  fx.flash(c, 0xffffff, r * 6, 0.7 * T, 10);
+  fx.emit({ kind: 'glow', p: c, life: 0.7 * T, size: r * 2.5, size1: r * 3.2, color: col(0xfff0d8), intensity: 5 });
+  fx.emit({ kind: 'flare', p: c, life: 0.5 * T, size: r * 4, size1: r * 5, color: col(0xfff4e0), intensity: 3 });
+  fx.light(V(g.x, g.y + r * 0.8, g.z), 0xfff0dc, 5, r * 8, 1.0);
+  fx.light(V(g.x, g.y + r, g.z), 0xff8a40, 3, r * 5, 3 * T);
+  fx.after(1.5 * T, () => fx.light(V(g.x, g.y + r * 0.4, g.z), accent, 2.5, r * 4, life * 0.6));
+
+  // pressure wave
+  fx.distort(c, r * 6, 2.2, 1.3 * T);
+  fx.after(0.25 * T, () => fx.distort(c, r * 4, 1.2, 1.2 * T));
+  fx.sfx?.shockwave(c, 2, 1.4, r * 5);
+  // dust kicked up by the advancing front
+  for (let i = 0; i < 6; i++) fx.after((0.1 + i * 0.12) * T, () => {
+    const d = r * (1 + i * 0.7), n = Math.round(10 + i * 3);
+    for (let j = 0; j < n; j++) { const a = (j / n) * 6.283 + rnd(0, 0.3); fx.emit({ kind: 'smoke', p: V(g.x + Math.cos(a) * d, g.y + r * 0.1, g.z + Math.sin(a) * d), v: V(Math.cos(a) * r * 1.5, r * 0.3, Math.sin(a) * r * 1.5), drag: 2.5, life: rnd(1.2, 2.2), size: r * 0.2, size1: r * 0.5, color: col(0x8a7c6c), alpha: 0.4, floor: g.y }); }
+  });
+  fx.decal('ring', g, r * 6, { color: 0xffc890, color2: 0xffffff, life: 1.5 * T, power: 1.5 });
+  fx.decal('scorch', g, r * 2.6, { color: 0xff7a30, color2: 0xffd090, life: life + 8, power: 3, fadeOut: 5 });
+
+  const rise = (t: number) => { const x = Math.min(1, t / (life * 0.5)); return 1 - Math.pow(1 - x, 2.4); };
+  const capY = (t: number) => g.y + r * 0.45 + H * rise(t);
+  const capS = (t: number) => r * (0.45 + 0.55 * (1 - Math.exp(-t / (life * 0.22))));
+  const pop = (t: number) => 0.25 + 0.75 * (1 - Math.exp(-t * 7 / T));
+
+  type Part = { s: Partial<Sim> & { pos: Vec3 }; f: (s: Sim, t: number) => void };
+  const parts: Part[] = [];
+  const add = (s: Partial<Sim>, f: Part['f']) => parts.push({ s: { pos: g.clone(), fire: accent, ...s }, f });
+  const soot = (k = 1) => new THREE.Color(0.13 * k, 0.115 * k, 0.105 * k);
+  const dustC = new THREE.Color(0.2, 0.175, 0.15);
+
+  // initial fireball
+  for (let i = 0; i < 7; i++) {
+    const d = randDir(); d.y = Math.abs(d.y) * 0.8; const k = i ? rnd(0.5, 0.8) : 1, dl = i * 0.03;
+    add({ sheet: i % 2 ? SIM.blast2 : SIM.blast, tint: soot(), mix: i === 3 ? 0.8 : 0.12, heat: 1.6 }, (s, t) => {
+      const u = Math.max(0, t - dl) / (2.6 * T);
+      s.pos.copy(c).addScaledVector(d, r * 0.55 * pop(t) * (i ? 1 : 0)); s.pos.y += r * 0.8 * u;
+      s.size = r * 1.1 * k * pop(t) * (1 + u * 0.4); s.frame = 1 + u * 22; s.alpha = u < 1 ? 1 - Math.max(0, u - 0.7) / 0.3 : 0;
+    });
   }
-  const stems = 9;
-  for (let i = 0; i < stems; i++) {
-    const f = i / stems, jx = rnd(-0.06, 0.06), jz = rnd(-0.06, 0.06);
-    fx.cloud(g, 1, { color: pal.main, color2: smoke, life, fadeIn: 0.8, fadeOut: 3.5, dark: 1,
-      update: (h) => { const k = rise(h.t); h.pos.set(g.x + jx * r, g.y + (capY(h.t) - g.y) * f, g.z + jz * r); const w = r * (0.55 - Math.sin(Math.min(1, f * 1.1) * 3.14) * 0.27) * (0.6 + 0.4 * k); h.obj.scale.set(w, w * 1.1, w); h.u.uPower.value = heat(h.t) * (1.0 - f * 0.8); } });
+  // rolling toroidal cap
+  const ring = Math.round(26 * q) + 6;
+  for (let i = 0; i < ring; i++) {
+    const a = (i / ring) * Math.PI * 2 + rnd(-0.1, 0.1), ph = rnd(0, 6.28), sz = rnd(0.5, 0.7), hot = i % 9 === 0, dl = rnd(0, 0.25);
+    const cool = rnd(1.6, 3.4);
+    add({ sheet: hot ? SIM.blast2 : SIM.blast, tint: soot(rnd(0.7, 1.3)), mix: hot ? 1 : 0, heat: hot ? 0.8 : 1.2 }, (s, t) => {
+      const S = capS(t) * pop(t), roll = ph + t * 0.9, aa = a + t * 0.05;
+      const rad = S * (1.0 + 0.28 * Math.cos(roll));
+      s.pos.set(g.x + Math.cos(aa) * rad, capY(t) + S * 0.25 * Math.sin(roll), g.z + Math.sin(aa) * rad);
+      s.size = S * sz * 1.1;
+      s.frame = hot ? 5 + 4 * Math.min(1, t / life) + Math.sin(t * 2 + ph) : 2 + 17 * (1 - Math.exp(-t / (cool * T)));
+      s.alpha = Math.min(1, Math.max(0, (t - dl) * 4));
+      s.rot += 0.002;
+    });
   }
-  // condensation collar
-  fx.after(0.8, () => fx.cloud(V(g.x, g.y + H * 0.55, g.z), r * 0.6, { torus: true, color: pal.hot, color2: 0x8a8a88, life: 3, grow: 1.8, dark: 0.22, fadeIn: 0.5, fadeOut: 2.5, update: (h) => { h.obj.scale.y = h.obj.scale.x * 0.35; } }));
-  for (let i = 0; i < 2; i++) fx.after(0.4 + i * 0.5, () => fx.dust(g, r * (1.4 + i * 0.6), 18, 0x6a6258, 0.4));
-  fx.burst(c, { kind: 'streak', count: 90, color: 0xffc890, speed: [r * 3, r * 8], life: [0.5, 1.5], size: r * 0.006 + 0.05, intensity: 8, drag: 1.5, gravity: 9, up: 0.5 });
-  fx.burst(c, { kind: 'ember', count: 120, color: pal.main, speed: [r, r * 4], life: [2, 5], size: 0.15, intensity: 6, gravity: -2, spread: r, up: 0.5 });
-  fx.rubble(g, 50, 20 + r, 0.2 + r * 0.015);
-  fx.haze(V(g.x, g.y + r, g.z), r * 2.5, 0.8, 5);
-  fx.light(V(g.x, g.y + r, g.z), pal.main, 8, r * 6, 4);
+  // dome
+  const dome = Math.round(12 * q) + 4;
+  for (let i = 0; i < dome; i++) {
+    const a = i * 2.4, f = (i + 0.5) / dome, sz = rnd(0.6, 0.85), cool = rnd(1.2, 2.4);
+    add({ sheet: SIM.blast, tint: soot(rnd(0.9, 1.4)), mix: 0, heat: 1.1 }, (s, t) => {
+      const S = capS(t) * pop(t), rad = S * f * 0.95;
+      s.pos.set(g.x + Math.cos(a) * rad, capY(t) + S * (0.5 - f * f * 0.4), g.z + Math.sin(a) * rad);
+      s.size = S * sz; s.frame = 2 + 17 * (1 - Math.exp(-t / (cool * T))); s.alpha = Math.min(1, t * 3);
+    });
+  }
+  // glowing heart under the cap
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.57;
+    add({ sheet: SIM.blast2, tint: soot(0.8), mix: 1, heat: 1.0 }, (s, t) => {
+      const S = capS(t) * pop(t);
+      s.pos.set(g.x + Math.cos(a) * S * 0.3, capY(t) - S * 0.28, g.z + Math.sin(a) * S * 0.3);
+      s.size = S * 0.7; s.frame = 4 + 5 * Math.min(1, t / life); s.alpha = Math.min(1, t * 2) * 0.95;
+    });
+  }
+  // stem: smoke drawn upward
+  const stem = Math.round(30 * q) + 12;
+  for (let i = 0; i < stem; i++) {
+    const f0 = i / stem, a = rnd(0, 6.28), hot = f0 < 0.25 && i % 3 === 0, j = rnd(0.85, 1.2);
+    add({ sheet: hot ? SIM.blast : SIM.smoke, tint: soot(hot ? 1 : rnd(1, 1.6)), mix: hot ? 0.85 : 0, stretch: 1.25, rot: rnd(-0.4, 0.4) }, (s, t) => {
+      const f = (f0 + t * 0.06) % 1, top = capY(t) - g.y;
+      const w = r * (0.55 - 0.3 * Math.sin(Math.min(1, f * 1.05) * Math.PI)) * j * (0.6 + 0.4 * rise(t));
+      s.pos.set(g.x + Math.cos(a + t * 0.3) * w * 0.35, g.y + top * f * 0.95, g.z + Math.sin(a + t * 0.3) * w * 0.35);
+      s.size = w * 1.8;
+      s.frame = hot ? 8 + 4 * Math.min(1, t / life) : 8 + 8 * Math.min(1, t / life);
+      s.alpha = Math.min(1, Math.max(0, t - 0.3 * T) * 1.5) * Math.min(1, f * 8, (1 - f) * 6);
+    });
+  }
+  // base surge racing outward
+  const surge = Math.round(34 * q) + 8;
+  for (let i = 0; i < surge; i++) {
+    const a = (i / surge) * Math.PI * 2 + rnd(-0.08, 0.08), reach = rnd(2.4, 3.8), sz = rnd(0.35, 0.55), inner = i % 3 === 0;
+    add({ sheet: SIM.dusty, heat: 0, tint: dustC.clone().multiplyScalar(rnd(0.8, 1.3)), stretch: 0.55, rot: rnd(-0.5, 0.5) }, (s, t) => {
+      const u = 1 - Math.exp(-t / (0.9 * T + (inner ? 1 : 0)));
+      const d = r * (0.4 + (inner ? 0.9 : reach) * u);
+      s.size = r * sz * (0.6 + u * 1.2);
+      s.pos.set(g.x + Math.cos(a) * d, g.y + s.size * 0.2, g.z + Math.sin(a) * d);
+      s.frame = 10 + 10 * Math.min(1, t / (life * 0.7)); s.alpha = Math.min(1, t * 5) * (inner ? 0.85 : 0.6 * (1 - Math.min(1, t / (life * 0.5))));
+    });
+  }
+  // condensation skirt
+  for (let i = 0; i < 14 * q + 4; i++) {
+    const a = (i / (14 * q + 4)) * Math.PI * 2;
+    add({ sheet: SIM.dusty, heat: 0, tint: new THREE.Color(0.7, 0.7, 0.72), stretch: 0.4, rot: 0 }, (s, t) => {
+      const u = (t - 0.5 * T) / (2.5 * T), d = r * (0.8 + 1.6 * Math.max(0, u));
+      s.pos.set(g.x + Math.cos(a) * d, g.y + H * 0.55, g.z + Math.sin(a) * d); s.size = r * (0.5 + Math.max(0, u) * 0.5);
+      s.frame = 12 + 8 * Math.max(0, Math.min(1, u)); s.alpha = u > 0 && u < 1 ? Math.sin(u * Math.PI) * 0.35 : 0;
+    });
+  }
+  fx.simGroup(g, life, parts.map((p) => p.s), (s, i, t) => parts[i].f(s, t), Math.min(3.5, life * 0.35));
+
+  // ejecta
+  const sc = Math.max(0.15, r / 12);
+  fx.burst(c, { kind: 'streak', count: 120, color: 0xffc890, speed: [r * 3, r * 9], life: [0.5, 1.6], size: 0.1 * sc + 0.02, intensity: 10, drag: 1.2, gravity: 9 * sc, up: 0.5 });
+  fx.burst(c, { kind: 'ember', count: 80, color: accent, speed: [r * 0.5, r * 2.5], life: [2, 5], size: 0.12 * sc + 0.02, intensity: 7, gravity: -1.5 * sc, spread: r, up: 0.6 });
+  fx.rubble(g, 60, (18 + r * 0.6) * Math.min(1, sc * 1.5), 0.1 + r * 0.012);
+  fx.haze(V(g.x, g.y + r, g.z), r * 2.5, 1, 5);
   fx.run((dt, t) => {
-    if (t > life * 0.5) return false;
-    if (Math.random() < dt * 6) { const s = capS(t), o = V(g.x, capY(t), g.z); const a = randDir().multiplyScalar(s); a.y *= 0.4; const b = randDir().multiplyScalar(s * 1.2); b.y = -Math.abs(b.y); fx.bolt(o.clone().add(a), o.clone().add(b), { color: pal.hot, width: r * 0.03, life: 0.2 }); }
+    if (t > life * 0.55) return false;
+    if (t > 0.6 && Math.random() < dt * 5) {
+      const S = capS(t), o = V(g.x, capY(t), g.z), a = randDir().multiplyScalar(S); a.y *= 0.4;
+      const b = randDir().multiplyScalar(S * 1.15); b.y = -Math.abs(b.y) * 0.8;
+      fx.bolt(o.clone().add(a), o.clone().add(b), { color: accent, width: r * 0.035, life: 0.18, branches: 4 });
+    }
   });
   fx.sound('explosion.large', g, 1, 0.6);
 }
@@ -125,7 +214,7 @@ export function stormCloud(fx: Fx, center: Vec3, r: number, life: number, pal: P
   for (let i = 0; i < n; i++) {
     const a = rnd(0, 6.28), d = Math.sqrt(Math.random()) * r, s = r * rnd(0.32, 0.5) * (1.15 - (d / r) * 0.4);
     const p = V(center.x + Math.cos(a) * d, center.y + rnd(-0.08, 0.1) * r + (1 - d / r) * r * 0.25, center.z + Math.sin(a) * d);
-    puffs.push(fx.cloud(p, s, { color: pal.main, color2: i % 3 ? 0x3a3d44 : 0x4a4d55, life, fadeIn: 1.5, fadeOut: 2, dark: 0.95, power: 0,
+    puffs.push(fx.cloud(p, s, { color: pal.main, color2: i % 3 ? 0x6a6e78 : 0x80848e, life, fadeIn: 1.5, fadeOut: 2, dark: 0.85, power: 0,
       update: (h, dt) => {
         h.u.uT.value = Math.max(0, h.u.uT.value - dt * 5); const k = 0.6 + 0.4 * Math.min(1, h.t / 2);
         h.obj.scale.set(s * 1.2 * k, s * 0.75 * k, s * 1.2 * k); h.obj.rotation.y += dt * 0.05;
@@ -145,9 +234,9 @@ export function stormCloud(fx: Fx, center: Vec3, r: number, life: number, pal: P
 export function radZone(fx: Fx, g: Vec3, r: number, life: number, pal: Palette = GAMMA, follow?: Vec3) {
   const at = follow ?? g.clone();
   const upd = follow ? (h: Handle) => { h.pos.set(at.x, at.y + 0.07, at.z); } : undefined;
-  const hs = [fx.decal('zone', at, r, { color: pal.main, color2: pal.hot, life, power: r > 12 ? 1.1 : 1.8, fadeIn: 0.5, fadeOut: 1.5, update: upd })];
+  const hs = [fx.decal('zone', at, r, { color: pal.main, color2: pal.hot, life, power: r > 12 ? 1.4 : 3, fadeIn: 0.5, fadeOut: 1.5, update: upd })];
   const l = fx.light(V(at.x, at.y + 3, at.z), pal.main, 1.2, r * 2.5, Infinity);
-  let dead = false; const c1 = col(pal.main), c2 = col(pal.smoke).clone().lerp(new THREE.Color(0.3, 0.3, 0.3), 0.5), glow = c1.clone().multiplyScalar(0.9);
+  let dead = false; const c1 = col(pal.main), c2 = col(pal.smoke).clone().lerp(new THREE.Color(0.3, 0.3, 0.3), 0.5), glow = c1.clone().multiplyScalar(1.8);
   let hz = 0;
   fx.run((dt, t) => {
     if (dead || t > life) { l?.release(); return false; }
@@ -158,8 +247,8 @@ export function radZone(fx: Fx, g: Vec3, r: number, life: number, pal: Palette =
       const p = V(at.x + Math.cos(a) * d, at.y + 0.2, at.z + Math.sin(a) * d);
       const roll = Math.random();
       if (roll < 0.6) fx.emit({ kind: 'ember', p, v: V(rnd(-0.3, 0.3), rnd(0.6, 2.2), rnd(-0.3, 0.3)), life: rnd(1.5, 3), size: rnd(0.025, 0.06), color: c1, intensity: 7 });
-      else if (roll < 0.8) fx.emit({ kind: 'wisp', p: p.setY(p.y + 0.5), v: V(0, rnd(0.4, 1.2), 0), life: rnd(1.5, 2.5), size: r * 0.15 + 0.4, size1: r * 0.3 + 0.8, color: c1, intensity: 0.8 });
-      else fx.emit({ kind: 'smoke', p: p.setY(p.y + 0.4), v: V(rnd(-0.4, 0.4), rnd(0.3, 0.8), rnd(-0.4, 0.4)), life: rnd(2.5, 4), size: r * 0.18 + 0.5, size1: r * 0.35 + 1, color: c2, alpha: 0.22, glow, floor: at.y });
+      else if (roll < 0.8) fx.emit({ kind: 'wisp', p: p.setY(p.y + 0.5), v: V(0, rnd(0.4, 1.2), 0), life: rnd(1.5, 2.5), size: r * 0.15 + 0.4, size1: r * 0.3 + 0.8, color: c1, intensity: 1.4 });
+      else fx.emit({ kind: 'smoke', p: p.setY(p.y + 0.4), v: V(rnd(-0.4, 0.4), rnd(0.3, 0.8), rnd(-0.4, 0.4)), life: rnd(2.5, 4), size: r * 0.18 + 0.5, size1: r * 0.35 + 1, color: c2, alpha: 0.3, glow, floor: at.y });
     }
   });
   return { stop: () => { dead = true; hs.forEach((h) => h.stop(0.6)); } };
@@ -189,10 +278,10 @@ export interface Orb { pos: Vec3; stop(): void }
 export function orb(fx: Fx, p: Vec3, r: number, pal: Palette = GAMMA, style: 'plasma' | 'rad' | 'dark' = 'rad'): Orb {
   const pos = p.clone(); let alive = true;
   const f = (h: Handle) => { h.pos.copy(pos); };
-  const hs = [fx.shell(style === 'dark' ? 'dark' : 'orb', pos, r, { color: pal.main, color2: pal.hot, life: Infinity, power: style === 'dark' ? 1.5 : 2.4, update: f, spin: 3 })];
+  const hs = [fx.shell(style === 'dark' ? 'dark' : 'orb', pos, r, { color: pal.main, color2: pal.hot, life: Infinity, power: style === 'dark' ? 1.5 : 3.2, update: f, spin: 3 })];
   if (style !== 'plasma') hs.push(fx.shell('aura', pos, r * 1.7, { color: pal.deep, color2: pal.main, life: Infinity, power: 1.6, update: f, spin: -2, disp: 0.25 }));
   const tr = fx.trail(() => (alive ? pos : null), pal.main, r * 0.9, 20, 2);
-  const l = fx.light(pos, pal.main, 1.5 + r, 12 + r * 8, Infinity);
+  const l = fx.light(pos, pal.main, 1 + r, 10 + r * 6, Infinity);
   const c = col(pal.main), sm = col(pal.smoke), gl = c.clone().multiplyScalar(1.2);
   if (style === 'plasma') fx.crackle(() => (alive ? pos : null), r * 1.7, Infinity, pal.main, 40, 0.05 + r * 0.07);
   let hz = 0;
@@ -200,7 +289,7 @@ export function orb(fx: Fx, p: Vec3, r: number, pal: Palette = GAMMA, style: 'pl
     if (!alive) return false;
     l?.position.copy(pos);
     if ((hz -= dt) <= 0) { hz = 0.4; fx.haze(pos, r * 3, 0.5, 0.8, pos); }
-    fx.emit({ kind: 'glow', p: pos, life: Math.max(0.034, dt * 1.01), size: r * (style === 'dark' ? 3 : 4.5), color: c, intensity: style === 'dark' ? 0.4 : 1 });
+    fx.emit({ kind: 'glow', p: pos, life: Math.max(0.034, dt * 1.01), size: r * (style === 'dark' ? 3 : 4.5), color: c, intensity: style === 'dark' ? 0.4 : 1.5 });
     for (let i = fx.n(dt * 50); i > 0; i--) {
       const q = randDir().multiplyScalar(r * 0.8).add(pos);
       if (style === 'plasma') fx.emit({ kind: 'spark', p: q, v: randDir().multiplyScalar(7), life: rnd(0.2, 0.5), size: 0.025, color: c, intensity: 8, drag: 2, gravity: 6 });
@@ -214,14 +303,14 @@ export function orb(fx: Fx, p: Vec3, r: number, pal: Palette = GAMMA, style: 'pl
 /** Sustained layered beam. */
 export function beamFx(fx: Fx, a: Vec3, b: Vec3, r: number, pal: Palette = GAMMA, electric = false) {
   const A = a.clone(), B = b.clone(); let alive = true; let t = 0;
-  const k0 = 0.8;
+  const k0 = 1.1;
   const layers: [Handle, number][] = electric ? [] : [
-    [fx.beam(A, B, r * 0.5, { color: pal.hot, color2: 0xffffff, life: Infinity, power: 3 * k0 }), 0.5],
-    [fx.beam(A, B, r * 1.1, { color: pal.main, color2: pal.hot, life: Infinity, power: 2 * k0 }), 1.1],
+    [fx.beam(A, B, r * 0.35, { color: pal.hot, color2: 0xffffff, life: Infinity, power: 2.2 * k0 }), 0.35],
+    [fx.beam(A, B, r * 1.1, { color: pal.deep, color2: pal.main, life: Infinity, power: 1.8 * k0 }), 1.1],
     [fx.beam(A, B, r * 2.2, { color: pal.deep, color2: pal.main, life: Infinity, power: 0.3 * k0 }), 2.2],
   ];
   const l = fx.light(B, pal.main, 3 + r * 2, 15 + r * 10, Infinity);
-  const l2 = fx.light(A, pal.main, 0.6, 8, Infinity);
+  const l2 = fx.light(A, pal.main, 0.2, 6, Infinity);
   if (electric) for (let i = 0; i < 3; i++) fx.bolt(A, B, { color: i ? pal.main : pal.hot, width: Math.min(0.8, r * (i ? 0.3 : 0.7)), life: Infinity, jag: i ? 0.04 + i * 0.015 : 0.015, branches: i ? 2 : 4, intensity: 3, restrike: 0.05, follow: () => (alive ? [A, B] : null) });
   const c = col(pal.main), hot = col(pal.hot);
   let tick = 0;
@@ -274,8 +363,8 @@ export function nova(fx: Fx, g: Vec3, r: number, pal: Palette = GAMMA) {
     fx.emit({ kind: 'smoke', p: g.clone().addScaledVector(d, 1).setY(g.y + 0.6), v: d.multiplyScalar(r * rnd(2, 3)), drag: 2.6, life: rnd(1.2, 2.2), size: r * 0.06 + 0.4, size1: r * 0.2 + 1, color: dustC, alpha: 0.45, glow: i % 4 === 0 ? gl : undefined, floor: g.y });
   }
   if (pal === VOLT || col(pal.main).b > col(pal.main).r) for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283 + rnd(0, 0.4); fx.bolt(V(g.x, g.y + 0.3, g.z), V(g.x + Math.cos(a) * r, g.y + 0.1, g.z + Math.sin(a) * r), { color: pal.main, width: 0.25, life: 0.4, flat: true, grow: 0.15, branches: 3, jag: 0.15 }); }
-  fx.rubble(g, 10 + r, 10 + r * 0.5, 0.15);
-  fx.light(c, pal.main, 4, r * 3, 0.6);
+  fx.rubble(g, 6 + r * 0.5, 8 + r * 0.3, 0.12);
+  fx.light(V(g.x, g.y + 3, g.z), pal.main, 2, Math.min(25, r * 2), 0.5);
   fx.sfx?.shockwave(c, 0.6, 0.6, r);
 }
 

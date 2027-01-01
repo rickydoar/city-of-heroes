@@ -12,6 +12,12 @@ export const icon = (d: string) => `<svg xmlns="http://www.w3.org/2000/svg" view
 export interface HitOpts { kb?: number; up?: number; from?: Vec3; tags?: string[]; type?: DamageType; id?: string; status?: [StatusId, number, number?] }
 export interface AoeOpts extends HitOpts { destr?: number; falloff?: number }
 
+type Weather = Parameters<GameContext['render']['setWeather']>[0];
+/** One shared record so overlapping weather effects restore what was there before the first. */
+const weatherHold = new WeakMap<GameContext, { prior: Weather; n: number }>();
+type KitEvent = BaseMoveEvent & { available?: boolean; speed?: number };
+type EnginePlayer = PowerRuntime['player'] & { iframes?: number; sprinting?: boolean; drive?: unknown; activeOverride?: unknown };
+
 const DOT = new Set<StatusId>(['burn', 'irradiated', 'regen', 'shield']);
 
 export class Kit {
@@ -61,10 +67,21 @@ export class Kit {
     if (this.owned.size > 400) { const first = this.owned.values().next().value!; first.stop(); this.owned.delete(first); }
     this.owned.add(h); return h;
   }
-  weather(w: Parameters<GameContext['render']['setWeather']>[0], dur: number) {
-    this.ctx.render.setWeather(w, 1.5);
-    const reset = () => { if (this.s.__w) { this.s.__w = false; this.ctx.render.setWeather({ fog: 0, overcast: 0, storm: 0 }, 3); } };
-    this.s.__w = true; this.cleanup(reset); this.after(dur, reset);
+  /** Override the weather for `dur` seconds, then put back what was there. */
+  weather(w: Weather, dur: number) {
+    const r = this.ctx.render;
+    let hold = weatherHold.get(this.ctx);
+    if (!hold) {
+      const cur = r.weather;
+      const prior: Weather = cur ? { fog: cur.fog, overcast: cur.overcast, storm: cur.storm } : {};
+      if (cur) prior.tint = cur.tint !== undefined ? new THREE.Color(cur.tint) : (null as unknown as undefined);
+      weatherHold.set(this.ctx, (hold = { prior, n: 0 }));
+    }
+    const h = hold; h.n++;
+    r.setWeather(w, 1.5);
+    let done = false;
+    const reset = () => { if (done) return; done = true; if (--h.n === 0) { weatherHold.delete(this.ctx); r.setWeather(h.prior, 3); } };
+    this.cleanup(reset); this.after(dur, reset);
   }
 
   // ---------- geometry
@@ -72,7 +89,7 @@ export class Kit {
   sock(s: HeroSocket = 'handR') { return this.p.avatar.socketWorld(s, V()); }
   chest(e: Entity = this.p) { return V(e.position.x, e.position.y + e.height * 0.6, e.position.z); }
   floor(x: number, z: number, y = this.pos.y + 2) {
-    const w = this.ctx.world; const f = w.floorHeight(x, z, y);
+    const w = this.ctx.world; let f = w.floorHeight(x, z, y); if (!Number.isFinite(f)) f = w.groundHeight(x, z);
     return w.isWater(x, z) ? Math.max(f, w.seaLevel) : f;
   }
   ground(p: Vec3) { return V(p.x, this.floor(p.x, p.z, p.y + 2), p.z); }
@@ -112,7 +129,23 @@ export class Kit {
 
   // ---------- combat
   st(id: StatusId, duration: number, mag = 1): StatusEffect { return { id, duration, magnitude: DOT.has(id) ? this.dmg(mag) : mag, source: this.p, powerId: this.pid }; }
-  status(e: Entity, id: StatusId, dur: number, mag = 1) { if (e.alive) e.addStatus(this.st(id, dur, mag)); }
+  status(e: Entity, id: StatusId, dur: number, mag = 1) {
+    if (!e.alive) return;
+    // The engine adds shields together, so top up instead of stacking.
+    if (id === 'shield') { const cur = e.statuses.get('shield'); if (cur) { const s = this.st(id, dur, mag); cur.magnitude = Math.max(cur.magnitude, s.magnitude); cur.duration = Math.max(cur.duration, dur); return; } }
+    this.apply(e, this.st(id, dur, mag));
+    if (id === 'shock') this.jolt(e, dur);
+  }
+  private apply(e: Entity, s: StatusEffect) {
+    const c = this.ctx.combat as GameContext['combat'] & { applyStatus?: (t: Entity, s: StatusEffect) => void };
+    if (c.applyStatus) c.applyStatus(e, s); else e.addStatus(s);
+  }
+  /** The engine gives 'shock' no effect of its own: short jolts slow, long ones lock muscles. */
+  private jolt(e: Entity, dur: number) {
+    if (!e.alive || e === this.p) return;
+    if (dur >= 0.8 && !this.heavy(e)) this.apply(e, this.st('stun', dur * 0.7));
+    else this.apply(e, this.st('slow', dur + 0.3, 0.5));
+  }
   info(base: number, o: HitOpts = {}): DamageInfo { return { amount: this.dmg(base), type: o.type ?? this.type, source: this.p, powerId: this.pid, abilityId: o.id ?? `${this.pid}.proc`, tags: o.tags ?? ['proc'] }; }
   hit(e: Entity, base: number, o: HitOpts = {}) {
     if (!e.alive) return 0;
@@ -122,7 +155,9 @@ export class Kit {
     return this.ctx.combat.damage(e, i);
   }
   aoe(c: Vec3, r: number, base: number, o: AoeOpts = {}) {
-    return this.ctx.combat.damageArea({ ...this.info(base, { tags: ['aoe'], ...o }), center: c.clone(), radius: r, knockback: o.kb, lift: o.up, falloff: o.falloff ?? 0.3, destruction: o.destr, status: o.status ? this.st(...o.status) : undefined });
+    const hits = this.ctx.combat.damageArea({ ...this.info(base, { tags: ['aoe'], ...o }), center: c.clone(), radius: r, knockback: o.kb, lift: o.up, falloff: o.falloff ?? 0.3, destruction: o.destr, status: o.status ? this.st(...o.status) : undefined });
+    if (o.status?.[0] === 'shock') for (const e of hits) this.jolt(e, o.status[1]);
+    return hits;
   }
   /** Damage over time tick without destruction or procs. */
   dot(c: Vec3, r: number, base: number, o: AoeOpts = {}) { return this.aoe(c, r, base, { destr: 0, falloff: 0, tags: ['dot', 'aoe'], ...o }); }
@@ -135,28 +170,48 @@ export class Kit {
     this.on('entity:damaged', (ev) => { const i = ev.info; if (i.source === this.p && ev.target !== this.p && !this.isProc(i) && (anyType || i.powerId === this.pid)) fn(ev.target, i, ev.dealt); });
   }
   onKill(fn: (e: Entity, i: DamageInfo) => void) { this.on('entity:killed', (ev) => { if (ev.target.team === 'monster' && (ev.info.source === this.p || ev.target.position.distanceTo(this.pos) < 40)) fn(ev.target, ev.info); }); }
-  onHurt(fn: (src: Entity | undefined, i: DamageInfo, dealt: number) => void) { this.on('entity:damaged', (ev) => { if (ev.target === this.p) fn(ev.info.source, ev.info, ev.dealt); }); }
+  onHurt(fn: (src: Entity | undefined, i: DamageInfo, dealt: number) => void) { this.on('entity:damaged', (ev) => { if (ev.target === this.p && ev.dealt > 0) fn(ev.info.source, ev.info, ev.dealt); }); }
   /** Modify incoming damage before it lands. */
-  guard(fn: (i: DamageInfo) => DamageInfo | null) { this.rt.onDispose(this.ctx.combat.addModifier((t, i) => (t === this.p ? fn(i) : i))); }
+  guard(fn: (i: DamageInfo) => DamageInfo | null) {
+    // Modifiers run before the player's own invulnerability, so skip hits that would be ignored anyway.
+    const pl = this.p as EnginePlayer;
+    this.rt.onDispose(this.ctx.combat.addModifier((t, i) => (t === this.p && !pl.invulnerable && !pl.statuses.has('invulnerable') && !((pl.iframes ?? 0) > 0 && !i.tags?.includes('dot')) ? fn(i) : i)));
+  }
   /** Modify outgoing damage. */
   amp(fn: (t: Entity, i: DamageInfo) => DamageInfo | null) { this.rt.onDispose(this.ctx.combat.addModifier((t, i) => (i.source === this.p && t !== this.p ? fn(t, i) : i))); }
 
   // ---------- base kit
-  mod(id: string, m: Omit<BaseKitModifier, 'id'>) { this.rt.onDispose(this.ctx.kit.addModifier({ id: `${this.pid}.${id}`, ...m })); }
-  move(id: string, moves: BaseMove | BaseMove[], fn: (e: BaseMoveEvent) => void, phase: 'after' | 'before' = 'after') {
+  private modN = 0;
+  /** The engine replaces modifiers that share an id. */
+  mod(id: string, m: Omit<BaseKitModifier, 'id'>) { this.rt.onDispose(this.ctx.kit.addModifier({ id: `${this.pid}.${id}.${this.modN++}`, ...m })); }
+  move(id: string, moves: BaseMove | BaseMove[], fn: (e: KitEvent) => void, phase: 'after' | 'before' = 'after') {
     const set = new Set(Array.isArray(moves) ? moves : [moves]);
-    this.mod(id + phase, { [phase]: (e: BaseMoveEvent) => { if (set.has(e.move)) fn(e); } });
+    // `after` also runs for moves another power replaced; leave those alone.
+    this.mod(id, { [phase]: (e: KitEvent) => { if (set.has(e.move) && !e.cancelled && e.available !== false) fn(e); } });
   }
   melee(id: string, fn: (e: BaseMoveEvent) => void, phase: 'after' | 'before' = 'after') { this.move(id, MELEE, fn, phase); }
   override(o: LocomotionOverride) { this.rt.onDispose(this.p.addOverride(o)); }
   anim(a: HeroAnim, duration = 0.5) { this.p.avatar.play(a, { duration }); }
+  get sprinting() { const pl = this.p as EnginePlayer; return pl.sprinting ?? (this.ctx.input.down('sprint') && (pl.wishDir().lengthSq() > 0.01 || Math.hypot(pl.velocity.x, pl.velocity.z) > 6)); }
+  /** True while the base kit or another power is driving the player (dives, dashes). */
+  get driven() { const pl = this.p as EnginePlayer; return !!(pl.drive || pl.activeOverride); }
+  /** Call fn where a thrown enemy lands. */
+  trackThrown(e: Entity, fn: (p: Vec3) => void) {
+    let done = false;
+    const fire = (p: Vec3) => { if (done) return; done = true; off(); fn(p.clone()); };
+    const off = this.ctx.events.onAny('kit:throwImpact', (ev: { entity?: Entity; point?: Vec3 }) => { if (ev?.entity === e) fire(ev.point ?? this.chest(e)); });
+    this.cleanup(() => { done = true; off(); });
+    this.after((this.p as EnginePlayer).iframes === undefined ? 0.7 : 4.1, () => fire(this.chest(e)));
+  }
   /** Follow a thrown prop until it lands or hits, then call fn. */
   trackProp(prop: Prop, fn: (p: Vec3) => void, tick?: (p: Vec3, dt: number) => void, maxT = 4) {
-    const last = prop.position.clone();
+    const last = prop.position.clone(); let peak = 0; const attached = !!prop.object?.parent;
     this.run((dt, t) => {
       const p = prop.position; last.copy(p);
       tick?.(p, dt);
-      const landed = t > 0.15 && (p.y - this.floor(p.x, p.z, p.y + 1) < prop.radius + 0.4 || prop.velocity.lengthSq() < 4 || this.foes(p, prop.radius + 0.8).length > 0);
+      const sp = prop.velocity.length(); peak = Math.max(peak, sp);
+      const gone = prop.health <= 0 || (attached && !prop.object.parent);
+      const landed = gone || t > 0.1 && (p.y - this.floor(p.x, p.z, p.y + 1) < Math.min(prop.radius, 0.6) + 0.3 || sp < Math.max(2, peak * 0.45) || this.foes(p, prop.radius + 0.8).length > 0);
       if (landed || t > maxT) { fn(last.clone()); return false; }
     });
   }
@@ -191,6 +246,7 @@ export class Kit {
       t += dt; const k = Math.min(1, t / dur);
       const target = V().lerpVectors(from, dest, k);
       pl.velocity.subVectors(target, pl.position).divideScalar(Math.max(dt, 1e-3));
+      if (k >= 1 && Math.abs(dest.y - this.floor(dest.x, dest.z, dest.y + 1)) < 0.1) pl.velocity.y -= 1;
       pl.moveAndCollide(dt); tick?.(pl.position);
       if (k >= 1) { end(); onEnd?.(); }
       return true;

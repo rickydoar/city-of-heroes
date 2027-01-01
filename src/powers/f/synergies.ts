@@ -114,10 +114,11 @@ function fulgurite(k: SynKit, c: Cast) {
       fx.bolt(up(prev, 0.15), up(p, 0.15), { color: P.main, width: 0.35, life: 0.6, flat: true, branches: 3, grow: 0.1 });
       fx.decal('scorch', p, 3, { color: P.deep, life: 8, power: 2 });
       grow(p, k.L(2.5, 5) * (1.3 - (s / steps) * 0.6));
-      k.impact(p, 3, k.L(12, 25));
       prev = p;
     });
   }
+  // One impact per ring of spires, so debris doesn't bury them.
+  for (let s = 1; s <= steps; s++) c.after(s * 0.12, () => k.impact(g, (R * s) / steps, k.L(12, 25)));
   for (const e of k.near(g, R, 8)) c.after(0.3, () => { if (e.alive) grow(k.ground(e.position), Math.max(2, e.height * 0.9)); });
   c.light(up(g, 6), P.main, 0.8, R * 2);
 
@@ -181,7 +182,7 @@ function meltdown(k: SynKit, c: Cast) {
 
   c.after(heat, () => {
     c.stop();
-    mushroom(fx, g, k.L(8, 16), P, 8);
+    mushroom(fx, g, k.L(8, 16), { ...P, main: P.deep }, 8);
     c.boom(g, R * 0.5);
     fx.sfx?.slowMo(0.5, 0.4);
     k.punch(up(g, 4), 1);
@@ -199,9 +200,9 @@ function shroud(k: SynKit, c: Cast) {
   const puffs = k.n(8, 16);
   for (let i = 0; i < puffs; i++) {
     const a = (i / puffs) * TAU, d = R * rnd(0.45, 0.85), s = R * rnd(0.18, 0.28);
-    const h = c.own(fx.cloud(at, s, { color: i % 3 ? P.deep : P.main, color2: P.smoke, life: Infinity, power: 0.25, dark: 0.7, disp: 0.5, fadeIn: 0.6,
-      update: (h) => { const aa = a + h.t * 0.35; h.pos.set(at.x + Math.cos(aa) * d, at.y + s * 0.3, at.z + Math.sin(aa) * d); } }));
-    h.obj.scale.set(s, s * 0.5, s);
+    const h = c.own(fx.cloud(at, s, { color: i % 3 ? P.deep : P.main, color2: P.smoke, life: Infinity, power: 0.9, dark: 0.6, disp: 0.5, fadeIn: 0.6,
+      update: (h) => { const aa = a + h.t * 0.35; h.pos.set(at.x + Math.cos(aa) * d, at.y + s * 0.6, at.z + Math.sin(aa) * d); } }));
+    h.obj.scale.set(s, s * 0.8, s);
   }
   const l = c.light(mid, P.main, 1.2, R * 2);
   c.emit(k.L(40, 90), () => {
@@ -506,7 +507,7 @@ export const synergies: SynergyDef[] = [
     pal: pal(0xe08a48, 0xf5e2b8, 0xa8c070, 0x3e3832), icon: 'M12 3c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 3 3 5M12 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4',
     desc: 'Pour fire and radiation into one spot until the ground melts. Molten geysers erupt for 4 seconds before the spot detonates and leaves irradiated ground.' }),
   syn({ id: 'falloutShroud', name: 'Fallout Shroud', powers: ['radiation', 'shadow'], cd: 35, cost: 40, anim: 'roar', dmg: [125, 160], life: 8, cast: shroud, range: 18,
-    pal: pal(0x8fb48a, 0xd8e4d0, 0x7a6c94, 0x1c1a20), icon: 'M12 3c4 0 6 4 6 8v10l-3-2-3 2-3-2-3 2V11c0-4 2-8 6-8zM10 10h.01M14 10h.01',
+    pal: pal(0x8fb48a, 0xd8e4d0, 0x7a6c94, 0x34303c), icon: 'M12 3c4 0 6 4 6 8v10l-3-2-3 2-3-2-3 2V11c0-4 2-8 6-8zM10 10h.01M14 10h.01',
     desc: 'Surround yourself with a cloud of irradiated darkness for 6 seconds. It blinds and weakens enemies inside, pulls them closer, and reduces the damage you take before bursting outward.' }),
   syn({ id: 'isotopeSwarm', name: 'Isotope Swarm', powers: ['radiation', 'telekinesis'], cd: 35, cost: 45, anim: 'lift', dmg: [130, 170], life: 7, cast: swarm,
     pal: pal(0x9cc27c, 0xe4ecd4, 0xa898c0, 0x4a4a44), icon: 'M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4M5 6h.01M19 7h.01M18 18h.01M6 17h.01M8 4a9 9 0 0 1 9 1M20 11a9 9 0 0 1-1 5M14 21a9 9 0 0 1-6-2M3 13a9 9 0 0 1 1-4',
