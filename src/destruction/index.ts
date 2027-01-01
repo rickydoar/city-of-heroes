@@ -758,7 +758,7 @@ class Destruction implements Host {
     let pick: Building | null = null;
     for (const b of this.buildings.values()) {
       if (b.busy || b.state === 'rebuilding') continue;
-      const d = Math.hypot(b.m.ox - pl.x, b.m.oz - pl.z) - b.m.radius;
+      const d = Math.max(0, Math.hypot(b.m.ox - pl.x, b.m.oz - pl.z) - b.m.radius);
       const need = rebuildDistance > 0 ? rebuildDistance + Math.min(300, b.m.height * 1.5) : 0;
       b.far = d >= need ? b.far + 1 : 0;
       const wait = rebuildDelay * (b.state === 'collapsed' || b.stump ? 1.5 : b.damage < 0.05 ? 0.5 : 1);

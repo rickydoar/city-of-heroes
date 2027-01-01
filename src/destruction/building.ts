@@ -776,11 +776,11 @@ export class Building {
         this.ringBurst(C.y0 + 1, 0.3, dust);
         // dust streaming off the leaning mass
         U.pivot.updateMatrixWorld(true);
-        for (let i = 0; i < fx.n(4, U.pivot.position); i++) {
+        for (let i = 0; i < fx.n(2, U.pivot.position); i++) {
           const a = m.ring[(R() * m.ring.length) | 0];
-          _v.set(a[0] * 0.9, C.y0 + R() * C.len, a[1] * 0.9); U.shell.group.localToWorld(_v);
+          _v.set(a[0] * 0.9, C.y0 + R() * R() * C.len * 0.6, a[1] * 0.9); U.shell.group.localToWorld(_v);
           const s = clamp(m.radius * 0.3, 4, 12);
-          fx.smoke.add({ x: _v.x, y: _v.y, z: _v.z, vx: rr(-2, 2), vy: rr(-2, 1), vz: rr(-2, 2), s0: s * 0.5, s1: s * 1.6, life: rr(4, 7), color: dust, alpha: 0.7, drag: 1, mass: true, cloud: fx.smoke.cloud(m.ox, m.oy + C.y0, m.oz, m.radius + 25, m.height * 0.5).id });
+          fx.smoke.add({ x: _v.x, y: _v.y, z: _v.z, vx: rr(-2, 2), vy: rr(-2, 1), vz: rr(-2, 2), s0: s * 0.6, s1: s * 1.8, life: rr(4, 7), color: dust, alpha: 0.6, drag: 1, mass: true, cloud: fx.smoke.cloud(m.ox, m.oy + C.y0, m.oz, m.radius + 25, m.height * 0.5).id });
           if (i === 0) fx.chunks.burst(m.fabric, _v, 3, 3, C.dir, 5, 0.8, this.face, this.core, { char: this.char });
         }
       }
