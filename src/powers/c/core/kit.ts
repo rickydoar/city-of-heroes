@@ -299,6 +299,13 @@ export class K {
     if (d.length() > range) p.copy(this.pos).addScaledVector(d.normalize(), range);
     return this.ground(p);
   }
+  /** Ground target kept at least `min` meters away, for large blasts. */
+  aimFar(range: number, min: number) {
+    const g = this.aimGround(range), d = g.clone().sub(this.pos).setY(0);
+    if (d.length() >= min) return g;
+    const q = this.pos.clone().addScaledVector(d.lengthSq() > 0.5 ? d.normalize() : this.fwd(), min);
+    return this.ground(q.setY(this.pos.y + 2));
+  }
   ground(p: Vec3) { return this.hub.ground(p); }
   foes(p: Vec3, r: number) { return this.ctx.entities.hostiles('player', p, r).filter((e) => e.alive); }
   nearest(p: Vec3, r: number, not?: Entity | Set<Entity> | Entity[]) {

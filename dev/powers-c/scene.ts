@@ -11,6 +11,8 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import type { Quality, RenderSystem, ScreenFx } from '@/contracts';
 
 let seed = 11;
+/** Cheaper capture settings for software rendering. */
+const FAST = new URLSearchParams(location.search).has('fast');
 export const srnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 export const WATER_X = 30;
 export const GRASS = { x0: -44, x1: -16, z0: -40, z1: 10 };
@@ -73,7 +75,7 @@ export function buildRender(quality: Quality, w: number, h: number, A: Assets) {
   scene.add(sun, sun.target);
   const fog = new THREE.FogExp2(hor.clone(), 0.0022); scene.fog = fog;
 
-  const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: quality === 'low' ? 0 : 4 });
+  const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: quality === 'low' || FAST ? 0 : 4 });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   const pre = new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -178,7 +180,7 @@ export function buildEnv(scene: THREE.Scene, A: Assets, quality: Quality, w: num
   const water = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshStandardMaterial({ color: 0x0a1418, roughness: 0.08, metalness: 0.6 }));
   water.rotation.x = -Math.PI / 2; water.position.set(WATER_X + 1500, -0.05, 0); scene.add(water);
   if (quality === 'high' || quality === 'ultra') {
-    refl = new Reflector(new THREE.PlaneGeometry(1200, 1200), { textureWidth: w / 2, textureHeight: h / 2, clipBias: 0.003, multisample: 0 });
+    refl = new Reflector(new THREE.PlaneGeometry(1200, 1200), { textureWidth: w / (FAST ? 3 : 2), textureHeight: h / (FAST ? 3 : 2), clipBias: 0.003, multisample: 0 });
     const m = refl.material as THREE.ShaderMaterial;
     const sm = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,

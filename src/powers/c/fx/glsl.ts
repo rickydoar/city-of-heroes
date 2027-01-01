@@ -4,6 +4,9 @@ export const COMMON = /* glsl */`
 uniform sampler2D uNoise;
 uniform float uTime;
 uniform float uExposure;
+uniform float uSat;
+// Pre-compensate for desaturating tone mappers (AgX).
+vec3 punch(vec3 c){ float y=dot(c,vec3(0.3,0.6,0.1)); return max(mix(vec3(y),c,uSat),vec3(0.)); }
 vec3 nz(vec2 uv){ return texture2D(uNoise, uv).rgb; }
 // Blackbody-like emission. t in 0..1 maps roughly 900K..2600K.
 vec3 fireRamp(float t){
@@ -12,7 +15,7 @@ vec3 fireRamp(float t){
   c = mix(c, vec3(1.0,0.22,0.02), smoothstep(0.1,0.4,t));
   c = mix(c, vec3(1.0,0.36,0.05), smoothstep(0.35,0.7,t));
   c = mix(c, vec3(1.0,0.62,0.25), smoothstep(0.7,1.15,t));
-  return c*(t*t*t*2.4+t*t*0.7+t*0.2)*uExposure;
+  return punch(c)*(t*t*t*2.4+t*t*0.7+t*0.2)*uExposure;
 }
 `;
 
@@ -120,7 +123,7 @@ void main(){
   mv.xy += off;
   float c=cos(-rot), s=sin(-rot);
   vec2 l2 = mat2(c,s,-s,c)*sunV.xy;
-  vL = vec4(l2, smoothstep(0.3, 1.0+size*0.8, -mv.z), age);
+  vL = vec4(l2, smoothstep(0.6+min(size,4.)*0.4, 2.0+size*1.3, -mv.z), age);
   // world height of this corner for soft ground contact
   vec3 upW = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   vH = vec2(p.y + dot(upW.xy, off) - aEx.x, max(0.15, size*0.45));
@@ -137,7 +140,7 @@ varying vec4 vL;
 varying vec2 vH;
 vec3 toLin(vec3 c){ return c*c*(c*0.3+0.7); }
 // Emissive boost for baked fire colour (straight, display-referred).
-vec3 fireHDR(vec3 c, float k){ vec3 l = toLin(c); float y = dot(l, vec3(0.4,0.5,0.1)); return l*(0.8+y*1.6)*k*uExposure; }
+vec3 fireHDR(vec3 c, float k){ vec3 l = toLin(c); float y = dot(l, vec3(0.4,0.5,0.1)); return punch(l)*(0.8+y*1.6)*k*uExposure; }
 vec3 smokeLight(float shade){
   // baked top light, re-oriented loosely toward the sun
   vec2 c = vUv*2.-1.;
@@ -219,7 +222,7 @@ void main(){
     float l = smoothstep(0.75,0.97,n)*smoothstep(1.,0.3,r);
     o = vec4(vCol.rgb*l*2.5*(1.-t)*vCol.a*uExposure, 0.);
   } else if(kind<11.5){ // explosion: fireball rolling into black smoke
-    float ff = 1.5+pow(t,1.1)*22.5;
+    float ff = 2.5+pow(t,1.1)*21.5;
     vec4 f; if(fract(sd*3.7)>0.75) f = seq(S_BLAST2, ff, uv, false, lod+0.6); else f = seq(S_BLAST, ff, uv, false, lod+1.);
     vec3 col = f.rgb/max(f.a,1e-3);
     float hot = smoothstep(0.05,0.35,col.r-col.b);
@@ -322,7 +325,7 @@ void main(){
   float rr = r+(n.r-0.5)*0.6+(n2.r-0.5)*0.25;
   float lim = smoothstep(1.,0.8,r);
   vec3 V = normalize(cameraPosition-vW);
-  vec3 light = uAmb*0.8+uSunCol*max(uSun.y,0.)*1.6;
+  vec3 light = uAmb*0.8+uSunCol*max(uSun.y,0.)*1.2;
   vec4 o = vec4(0.);
   if(mode<0.5){ // scorch: charred ground with dying embers
     vec3 m = texture2D(uScorchM, wp*0.28).rgb;
@@ -332,14 +335,14 @@ void main(){
     float fl = 0.6+0.4*nz(wp*0.2+uTime*0.05).r;
     float em = smoothstep(0.25,0.9,m.r)*smoothstep(0.35,0.7,n2.r+n.r*0.4);
     vec3 glow = fireRamp(em*heat*fl*1.1)*vCol.a;
-    o = vec4(alb*0.12*light*a*0.9+glow, a*0.9);
+    o = vec4(alb*0.25*light*a*0.75+glow, a*0.75);
   } else if(mode<1.5){ // ice sheet with rime
     vec3 m = texture2D(uIceMask, wp*0.22).rgb;
     vec3 m2 = texture2D(uIceMask, wp*0.61+0.3).rgb;
     vec3 nm = texture2D(uIceN, wp*0.22).xyz*2.-1.;
     vec3 sn = texture2D(uSnowN, wp*0.5).xyz*2.-1.;
     float cover = smoothstep(0.95,0.6,rr+(m2.g-0.5)*0.35)*lim;
-    float rime = smoothstep(0.35,0.8,n.r*0.6+n2.r*0.5+smoothstep(0.4,0.9,rr)*0.35+m.r*0.3);
+    float rime = smoothstep(0.5,0.95,n.r*0.6+n2.r*0.5+smoothstep(0.5,0.9,rr)*0.3+m.r*0.3);
     vec3 N = normalize(vNw + vec3(nm.x+sn.x*rime, 0., nm.y+sn.y*rime)*0.6);
     float ndv = max(dot(N,V),0.);
     float fres = 0.02+0.98*pow(1.-ndv,5.);
@@ -347,9 +350,9 @@ void main(){
     float spec = pow(max(dot(N,H),0.),mix(400.,40.,rime))*mix(12.,0.6,rime);
     vec3 sky = uAmb*vec3(0.75,0.88,1.05)*1.3;
     vec3 deep = vec3(0.10,0.17,0.22)*light + vec3(0.55,0.68,0.78)*(m.r*0.7+m2.g*0.25)*light;
-    vec3 snow = vec3(0.78,0.84,0.9)*(uAmb*0.8+uSunCol*max(dot(N,uSun),0.)*1.5);
+    vec3 snow = vec3(0.7,0.78,0.86)*(uAmb*0.8+uSunCol*max(dot(N,uSun),0.)*1.1);
     vec3 col = mix(mix(deep, sky, fres), snow, rime*0.85) + uSunCol*spec;
-    float a = cover*mix(0.72,0.95,max(rime,fres));
+    float a = cover*mix(0.55,0.9,max(rime,fres*0.8));
     o = vec4(col*a, a);
   } else if(mode<3.5 && mode>2.5){ // crawling current
     float fr = floor(uTime*14.);
@@ -358,14 +361,11 @@ void main(){
     float l = smoothstep(0.8,0.98,m.b)+smoothstep(0.85,0.99,nz(wp*0.3+fr*0.07).b)*0.7;
     o = vec4(vCol.rgb*l*3.*e*vCol.a*uExposure, 0.);
   } else if(mode<4.5){ // fractured, glowing ground
-    vec3 m = texture2D(uScorchM, vUv*0.5+0.5+sd*0.0).rgb;
     vec3 alb = texture2D(uScorchC, wp*0.3).rgb;
-    float ang = atan(vUv.y,vUv.x);
-    float fis = abs(sin(ang*4.+sd*10.+n.r*4.+n2.r));
-    float cr = smoothstep(0.10,0.0,fis*(0.3+r))*smoothstep(1.,0.2,r);
-    cr = max(cr, smoothstep(0.4,1.,m.r)*smoothstep(0.8,0.1,rr));
+    vec3 m3 = texture2D(uScorchM, wp*0.17+sd).rgb;
+    float cr = smoothstep(0.45,1.,m3.r)*smoothstep(0.75,0.1,rr)*smoothstep(0.3,0.7,n.r+0.1)*0.8;
     float heat = 1.-smoothstep(life*0.1,life*0.8,age);
-    float a = smoothstep(0.95,0.4,rr)*lim*0.85;
+    float a = smoothstep(0.95,0.4,rr)*lim*0.7;
     vec3 g = vCol.r>vCol.b*1.5 ? fireRamp(cr*heat) : vCol.rgb*cr*heat*2.*uExposure;
     o = vec4(alb*0.3*light*a+g*vCol.a, a);
   } else if(mode<5.5){ // bounce light pool

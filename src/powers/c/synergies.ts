@@ -17,9 +17,10 @@ const CLOUD: Col = new THREE.Color(0.13, 0.135, 0.15);
 function thermalBurst(k: K, p: Vec3, r: number, dmg: number, o: { proc?: boolean; destr?: number } = {}) {
   const g = k.ground(p), c = above(g, 1);
   shatter(k.fx, c, 10 + r * 2, 8 + r, 0.08 + r * 0.02, g.y);
-  k.fx.at(P.blast, above(g, r * 0.4), { vy: 3, s0: r * 1.1, s1: r * 1.5, life: 1.4 + r * 0.05, a: 1, floor: g.y });
-  steam(k.fx, above(g, r * 0.3), r * 0.8, 10 + r);
-  k.fx.burst(P.smoke, above(g, 1), 6 + r, r * 1.5, { s0: r * 0.4, s1: r * 1.1, life: 3, col: STEAM, a: 0.5, drag: 1.8, g: -3, up: 0.6, spread: r * 0.4, delay: 0.15 });
+  k.fx.at(P.blast, above(g, r * 0.45), { vy: 3, s0: r * 1.3, s1: r * 1.7, life: 1.6 + r * 0.06, a: 1, floor: g.y });
+  fireSparks(k.fx, c, 20 + r * 3, 10 + r);
+  k.fx.burst(P.wisp, above(g, 1), 8 + r, r * 1.6, { s0: r * 0.3, s1: r * 0.8, life: 2.4, col: STEAM, a: 0.6, drag: 1.8, g: -3, up: 0.4, spread: r * 0.5, delay: 0.35 });
+  k.fx.burst(P.smoke, above(g, 1), 4 + r * 0.5, r * 1.4, { s0: r * 0.3, s1: r * 0.8, life: 3, col: STEAM, a: 0.35, drag: 1.8, g: -3, up: 0.6, spread: r * 0.5, delay: 0.5 });
   lens(k.fx, c, r * 2, 0.6, 1.4); shockRing(k.fx, g, 'ice', r * 1.4, 0.7);
   k.fx.light(above(g, 3), F.hex, 4, r * 4, 0.8);
   k.fx.debris('rubble', c, 6 + r, 10, 0.15, { floor: g.y });
@@ -38,21 +39,21 @@ const thermalShock = makeSynergy({
       const wasCold = cold(e) || k.now - (m.cold ?? -9) < 1, wasHot = e.statuses.has('burn') || k.now - (m.hot ?? -9) < 1;
       if (info.type === 'cold') m.cold = k.now;
       if (info.type === 'fire') m.hot = k.now;
-      if (((info.type === 'fire' && wasCold) || (info.type === 'cold' && wasHot)) && k.cd('ts', 0.8)) {
+      if (((info.type === 'fire' && wasCold) || (info.type === 'cold' && wasHot)) && k.now > (k.st.quietT ?? 0) && k.cd('ts', 1.2)) {
         m.cold = m.hot = -9; e.removeStatus('freeze'); e.removeStatus('chill'); e.removeStatus('burn');
         const p = e.position.clone();
-        k.after(0.05, () => thermalBurst(k, p, 4.5, 22, { proc: true, destr: 12 }));
+        k.after(0.05, () => thermalBurst(k, p, 3.5, 22, { proc: true, destr: 12 }));
       }
     });
   },
   ab: { cd: 20, cost: 40, range: 60, anim: 'castTwo', cast(k) {
-    const g = k.aimGround(60), r = 9 + k.m * 5, src = k.ground(k.pos), d = g.clone().sub(src), dist = d.length();
-    k.sound('ice.freeze', g, 1, 0.8);
-    if (dist > 3) k.wave(src, d, dist, 1.5, 0, { el: 'ice', speed: 60, gap: 2, destr: 0, step: (p) => { k.fx.decal(D.frost, p, 2.5, 3); crystals(k.fx, p, 1, 3, 1, 1.2); } });
+    const r = 9 + k.m * 5, g = k.aimFar(60, r + 6), src = k.ground(k.pos), d = g.clone().sub(src), dist = d.length();
+    k.st.quietT = k.now + 3; k.sound('ice.freeze', g, 1, 0.8);
+    if (dist > 3) k.wave(src, d, dist, 1.5, 0, { el: 'ice', speed: 60, gap: 2, destr: 0, step: (p) => { k.fx.decal(D.frost, p, 1.8, 3); crystals(k.fx, p, 0.8, 3, 0.7, 1.2); } });
     const t0 = Math.min(0.6, dist / 60);
     k.after(t0, () => {
       k.hub.freeze(g, r, 4); k.fx.decal(D.frost, g, r * 1.2, 2.5);
-      crystals(k.fx, g, r * 0.85, 34, 3.5, 1.6); mist(k.fx, above(g, 1), r, 14); shockRing(k.fx, g, 'ice', r);
+      crystals(k.fx, g, r * 0.85, 40, 5, 1.6); mist(k.fx, above(g, 1), r * 0.6, 8); shockRing(k.fx, g, 'ice', r);
       k.sound('ice.burst', g, 1);
       for (const e of k.foes(g, r)) { k.dmg(e, 15, { type: 'cold', proc: true }); k.status(e, 'freeze', 2); }
       k.after(0.6, () => {
@@ -61,7 +62,7 @@ const thermalShock = makeSynergy({
         k.proj({ from, to, speed: from.distanceTo(to) / T, life: T, noWorld: true, size: 1.8, onHit: () => {
           thermalBurst(k, g, r * 1.15, 80, { proc: true, destr: 55 });
           k.fx.sfx?.hitStop(0.06); k.fx.shake(0.7, 0.6);
-          k.zone(g, { r, life: 4, dps: 8, fx: 0, decal: false, status: ['blind', 1.5, 1], tick: (z) => steam(k.fx, above(z.p, 1.5), r * 0.6, 5) });
+          k.zone(g, { r, life: 4, dps: 8, fx: 0, decal: false, status: ['blind', 1.5, 1], tick: (z) => { if (z.t > 0.8) steam(k.fx, above(z.p, 1.5), r * 0.4, 3); } });
         } });
       });
     });
@@ -116,7 +117,7 @@ const phoenixWings = makeSynergy({
         else want.y = k.air < 5 ? Math.max(want.y, 0.25) : Math.max(-0.15, Math.min(0.4, want.y));
         dir.lerp(want.normalize(), Math.min(1, dt * 3.5)).normalize();
         k.pl.yaw = Math.atan2(-dir.x, -dir.z);
-        wings(k, dt, 6); trailFx(k.fx, k.chest, 'fire', 2.5, dt, vel);
+        wings(k, dt, 6); trailFx(k.fx, k.chest.addScaledVector(dir, -2), 'fire', 1.6, dt, vel);
         light?.position.copy(k.chest);
         for (const e of k.foes(k.chest, 7)) if (!hit.has(e)) { hit.add(e); k.dmg(e, 45, { kb: 14, up: 8, dir, tags: ['ultimate'] }); k.afflict(e, 2); hitFx(k.fx, center(e), 'fire', 2); }
         if ((acc += dt) > 0.15) {
@@ -174,14 +175,14 @@ const infernoOrbit = makeSynergy({
     const launch = (b: Body, e: Entity | null, to: Vec3) => {
       b.gone = true;
       const from = b.p.clone();
-      const boom = (p: Vec3) => { for (const h of k.aoe(p, 6 + b.r, 30, { kb: 12, up: 8, world: true, destr: 25, proc: false, ab: 'syn.infernoOrbit' })) k.afflict(h, 1.5); k.fx.debris('rubble', p, 10, 10, 0.2, { floor: k.ground(p).y }); };
+      const boom = (p: Vec3) => { for (const h of k.aoe(p, 5 + Math.min(2, b.r), 30, { kb: 12, up: 8, world: true, destr: 25, proc: false, ab: 'syn.infernoOrbit' })) k.afflict(h, 1.5); k.fx.debris('rubble', p, 10, 10, 0.2, { floor: k.ground(p).y }); };
       if (b.prop) {
         const pr = b.prop, d = to.clone().sub(from), T = Math.max(0.25, d.length() / 45);
         pr.setHeld(false); pr.launch(d.divideScalar(T).setY(d.y + 4.9 * T), k.pl, { amount: k.rt.dmg(20), type: 'fire', source: k.pl, powerId: 'fire', abilityId: 'syn.infernoOrbit', tags: ['thrown', 'proc'] });
-        k.follow(pr, (p, dt) => trailFx(k.fx, p, 'fire', 1 + b.r, dt), boom);
+        k.follow(pr, (p, dt) => trailFx(k.fx, p, 'fire', 0.8 + Math.min(1.5, b.r) * 0.5, dt), boom);
       } else {
         k.fx.root.remove(b.o);
-        k.proj({ from, to, target: e, home: 4, speed: 50, obj: b.o, size: b.r * 1.4, life: 2, data: { expire: true }, onHit: (p) => boom(p) });
+        k.proj({ from, to, target: e, home: 4, speed: 50, obj: b.o, size: b.r, life: 2, data: { expire: true }, onHit: (p) => boom(p) });
       }
     };
     k.run((dt, t) => {
@@ -193,7 +194,7 @@ const infernoOrbit = makeSynergy({
         goal.set(k.pos.x + Math.cos(b.a) * R0, k.pos.y + 1.8 + Math.sin(t * 2 + b.a * 3) * 0.8, k.pos.z + Math.sin(b.a) * R0);
         b.p.lerp(goal, Math.min(1, dt * (t < 1 ? 4 : 12)));
         b.o.rotation.x += dt * 2; b.o.rotation.z += dt * 1.3;
-        trailFx(k.fx, b.p, 'fire', 0.8 + b.r * 0.6, dt * 0.6);
+        trailFx(k.fx, b.p, 'fire', 0.6 + Math.min(1.2, b.r) * 0.4, dt * 0.4);
         for (const e of k.foes(b.p, b.r + 0.8)) { const m = k.of(e); if ((m.orb ?? 0) > k.now) continue; m.orb = k.now + 0.6; k.dmg(e, 14, { kb: 12, up: 5, proc: true }); k.afflict(e); hitFx(k.fx, center(e), 'fire', 1.2); }
       }
       if (t > next && t < life) {
@@ -225,7 +226,7 @@ const primalCataclysm = makeSynergy({
     });
   },
   ab: { cd: 75, cost: 80, range: 90, anim: 'castUp', cast(k) {
-    const g = k.aimGround(90), r = 22 + k.m * 8, top = above(g, 45), dur = 6;
+    const r = 22 + k.m * 8, g = k.aimFar(90, r + 10), top = above(g, 45), dur = 6;
     const spot = (f = 1) => { const a = rnd(0, 6.283), d = Math.sqrt(Math.random()) * r * f; return k.ground(V(g.x + Math.cos(a) * d, g.y + 6, g.z + Math.sin(a) * d)); };
     const pick = () => { const f = k.foes(g, r); return f.length && Math.random() < 0.6 ? k.ground(f[(Math.random() * f.length) | 0].position) : spot(); };
     k.weather({ overcast: 0.8, storm: 0.5 }, dur + 2);
@@ -244,7 +245,7 @@ const primalCataclysm = makeSynergy({
     for (let i = 0; i < 18; i++) { const a = rnd(0, 6.283), d = rnd(0, 1.2) * r; k.fx.emit(P.smoke, top.x + Math.cos(a) * d, top.y + rnd(-3, 5), top.z + Math.sin(a) * d, { vx: -Math.sin(a) * 6, vz: Math.cos(a) * 6, s0: r * 0.3, s1: r * 0.8, life: dur + 2, col: CLOUD, a: 0.7, floor: -1e4 }); }
     // Phase 1: ice.
     k.nova(g, r, 30, { el: 'ice', dur: 1, h: 5, destr: 30, proc: true, tags: ['ultimate'], each: (e) => k.status(e, 'freeze', 3) });
-    k.fx.decal(D.frost, g, r * 1.2, dur + 3); k.hub.freeze(g, 14, dur); crystals(k.fx, g, r * 0.8, 50, 6, dur);
+    k.fx.decal(D.frost, g, r * 1.2, dur + 3); k.hub.freeze(g, 14, dur); crystals(k.fx, g, r * 0.8, 45, 4.5, dur);
     for (let i = 0; i < 7; i++) { const a = (i / 7) * 6.283, h = rnd(12, 20); k.fx.spike('crystal', V(g.x + Math.cos(a) * r * 0.7, g.y - 1, g.z + Math.sin(a) * r * 0.7), h, h * 0.2, { dir: V(-Math.cos(a) * 0.4, 1, -Math.sin(a) * 0.4), life: dur, grow: 0.6, delay: 0.4 + i * 0.08 }); }
     k.sound('ice.ultimate', g, 1);
     // Phase 2: lightning.
@@ -273,7 +274,7 @@ const primalCataclysm = makeSynergy({
       k.sound('explosion.huge', g, 1);
       cataclysm(k.fx, g, 'elec', r * 0.8);
       shatter(k.fx, above(g, 6), 80, 30, 0.8, g.y);
-      steam(k.fx, above(g, 6), r * 0.7, 24);
+      steam(k.fx, above(g, 6), r * 0.4, 10);
       k.aoe(g, r * 1.3, 220, { big: true, kb: 30, up: 18, destr: 100, proc: true, tags: ['ultimate'] });
       k.aoe(g, r * 1.3, 60, { el: 'elec', fx: false, destr: 0, proc: true, tags: ['ultimate'] });
       k.aoe(g, r * 1.3, 60, { el: 'ice', fx: false, destr: 0, proc: true, tags: ['ultimate'] });

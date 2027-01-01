@@ -4,7 +4,7 @@ import { K, center, flat, type Proj, type Zone } from './core/kit';
 import { arc, cheatDeath, crescent, dive, glide, healFx, imbueThrow, sheath, shield, sprintTrail, trample, whileHeld, handGlow } from './core/moves';
 import { Hub } from './core/world';
 import { D, P, R, V, WHITE, easeOut, rnd } from './fx/fx';
-import { PAL, SMOKE, SOOT, curtain, embers, fireSparks, fireball, flames, flash, groundFx, haze, hitFx, lens, orb, pillar, shockRing, smoke, steam, trailFx } from './fx/recipes';
+import { PAL, SMOKE, SOOT, curtain, embers, fireSparks, fireball, flames, flash, groundFx, haze, hitFx, lens, pillar, shockRing, smoke, steam, trailFx } from './fx/recipes';
 import { emitAround } from './fx/models';
 import { firePreview } from './preview';
 
@@ -66,27 +66,30 @@ export function whirl(k: K, p: Vec3, r: number, h: number, life: number, dps: nu
       d.applyAxisAngle(UPV, Math.sin(z.t * 0.9) * dt * 0.8);
       z.p.addScaledVector(d, 4 * dt); z.p.y = k.hub.floor(z.p.x, z.p.z, z.p.y + 3);
       const g = easeOut(z.t * 1.5) * Math.min(1, (z.life - z.t) * 1.5);
-      z.shapes.forEach((s, i) => { s.mesh.position.copy(z.p); const w = r * (0.9 - i * 0.35) * g + 0.01; s.mesh.scale.set(w, h * g + 0.01, w); s.mesh.rotation.y += dt * (4 + i * 3); });
-      for (let i = k.fx.n((50 + r * 10) * dt * g); i > 0; i--) {
-        const a = rnd(0, 6.28), u = Math.pow(Math.random(), 1.5), y = u * h * g, rr = r * (0.25 + 0.6 * u * u) * g, c = Math.cos(a), s = Math.sin(a), sp = 8 + r * 2;
+      z.shapes.forEach((s, i) => { s.mesh.position.copy(z.p); const w = r * (0.8 - i * 0.3) * g + 0.01; s.mesh.scale.set(w, h * g + 0.01, w); s.mesh.rotation.y += dt * (4 + i * 3); });
+      for (let i = k.fx.n((110 + h * 4) * dt * g); i > 0; i--) {
+        const u = Math.pow(Math.random(), 1.4), y = u * h * g, a = (i % 3) * 2.09 + u * 7 - z.t * 6 + rnd(-0.5, 0.5);
+        const rr = r * (0.3 - 0.15 * Math.sin(u * 3) + 0.4 * u * u) * g, c = Math.cos(a), s = Math.sin(a), sp = 6 + r * 1.5;
+        const sway = Math.sin(u * 4 + z.t * 1.5) * r * 0.3 * u, x = z.p.x + c * rr + sway, zz = z.p.z + s * rr, sz = r * (0.32 + u * 0.25);
         const q = Math.random();
-        if (q < 0.6) k.fx.emit(P.puff, z.p.x + c * rr, z.p.y + y, z.p.z + s * rr, { vx: -s * sp - c * 3, vy: 10, vz: c * sp - s * 3, drag: 1, s0: r * 0.35, s1: r * 0.55, life: 0.7, spin: 3 });
-        else if (q < 0.85) k.fx.emit(P.spark, z.p.x + c * rr, z.p.y + y, z.p.z + s * rr, { vx: -s * sp * 1.5, vy: 12, vz: c * sp * 1.5, s0: 0.03, life: 1, col: F.b, a: 7 });
-        else k.fx.emit(P.smoke, z.p.x + c * rr, z.p.y + h * g * rnd(0.7, 1), z.p.z + s * rr, { vx: -s * 6, vy: 8, vz: c * 6, drag: 0.8, s0: r * 0.6, s1: r * 1.6, life: 3.5, col: SOOT, a: 0.7, heat: 1 });
+        if (q < 0.7) k.fx.emit(P.streak, x, z.p.y + y, zz, { vx: -s * sp - c * 2, vy: h * 0.5, vz: c * sp - s * 2, drag: 1, s0: sz, s1: sz * 1.4, life: rnd(0.5, 0.8), spin: 0.06, a: 0.75, heat: 1.05 - u * 0.3 });
+        else if (q < 0.8) k.fx.emit(P.puff, x, z.p.y + y, zz, { vx: -s * sp, vy: h * 0.4, vz: c * sp, drag: 1, s0: sz, s1: sz * 1.6, life: 0.9, spin: 3, a: 0.6 });
+        else if (q < 0.93) k.fx.emit(P.spark, x, z.p.y + y, zz, { vx: -s * sp * 1.5, vy: 12, vz: c * sp * 1.5, s0: 0.04, life: 1, col: F.b, a: 7 });
+        else k.fx.emit(P.smoke, x, z.p.y + h * g * rnd(0.75, 1), zz, { vx: -s * 6, vy: 8, vz: c * 6, drag: 0.8, s0: r * 0.6, s1: r * 1.6, life: 3.5, col: SOOT, a: 0.6, heat: 1 });
       }
     } });
-  for (let i = 0; i < 2; i++) z.shapes.push(k.fx.shape('column', 'fire', p, { geo: 'funnel', life: Infinity, disp: 0.3, flow: [1.0 + i * 0.5, -0.9], i: 0.9 + i * 0.3 }));
+  for (let i = 0; i < 2; i++) z.shapes.push(k.fx.shape('column', 'fire', p, { geo: 'funnel', life: Infinity, disp: 0.3, flow: [1.0 + i * 0.5, -0.9], i: 1.1 + i * 0.3 }));
   k.fx.light(above(p, h * 0.3), F.hex, 6, h * 2.5, life);
   k.sound('fire.loop', p, 1, 0.6);
   return z;
 }
 
 /** A front of flame racing along the ground. */
-export function fireFront(k: K, from: Vec3, dir: Vec3, len: number, w: number, dmg: number, o: { speed?: number; destr?: number } = {}) {
-  k.wave(from, dir, len, w, dmg, { el: 'fire', speed: o.speed ?? 30, gap: 2.5, world: true, destr: o.destr ?? 8 + dmg * 0.4, up: 7, kb: 6, each: (e) => k.afflict(e, 1.5),
+export function fireFront(k: K, from: Vec3, dir: Vec3, len: number, w: number, dmg: number, o: { speed?: number; destr?: number; world?: boolean } = {}) {
+  k.wave(from, dir, len, w, dmg, { el: 'fire', speed: o.speed ?? 30, gap: 2.5, world: o.world ?? true, destr: o.destr ?? 8 + dmg * 0.4, up: 7, kb: 6, each: (e) => k.afflict(e, 1.5),
     step: (p, j) => {
-      flames(k.fx, above(p, w * 0.4), 5, w * 0.6, 3, 1.1, w * 0.6);
-      fireball(k.fx, above(p, 1), 3, w * 0.7, 5, 0.9);
+      flames(k.fx, above(p, w * 0.4), 4, w * 0.5, 3, 1.1, w * 0.6);
+      if (j % 2 === 0) fireball(k.fx, above(p, 1), 2, w * 0.6, 4, 0.9);
       if (j % 2 === 0) { k.fx.decal(D.scorch, p, w * 1.3, 8, WHITE, 1.2); smoke(k.fx, above(p, w), 1, w, SOOT, 2, 3, 0.6, 1); }
       if (j % 4 === 0) fireSparks(k.fx, above(p, 1), 10, 12);
     } });
@@ -118,7 +121,7 @@ export const fire = makePower({
     { id: 'jet', name: 'Flame Jet', desc: 'Hold to pour a continuous jet of fire from both hands, setting alight everything in its path.', icon: 'breath', kind: 'hold', cd: 6, cost: 20, range: 18, max: 3, maxCap: 5, anim: 'castForward', slot: 'slot1',
       cast(k, s) { s.acc = 1; s.snd = k.ctx.audio?.play('fire.loop', { at: k.pos, loop: true, volume: 0.8 }); s.light = k.fx.light(k.chest, F.hex, 3, 25, Infinity); if (k.has('pressure')) s.max = 5; },
       hold(k, dt, t, s) {
-        k.pl.faceAim(); k.st.jetT = k.now; k.st.jetHeld = t;
+        k.pl.faceAim(); k.st.jetHeld = t;
         const from = k.muzzle(), dir = k.aimDir(from, 40), range = 14 + k.m * 14, wide = k.has('fan');
         s.dir = dir; s.range = range;
         if (wide) for (const j of [-0.4, 0, 0.4]) jet(k, from, dir.clone().applyAxisAngle(UPV, j), range, dt, 1, 32);
@@ -136,14 +139,14 @@ export const fire = makePower({
           for (const pr of k.hub.props(end, 5)) k.hub.igniteProp(pr);
         }
       },
-      stop(k, t, s) { s.snd?.stop(0.3); s.light?.release(); if (s.end && t > 0.4 && !k.disposed) k.fire('end', { ab: 'fire.jet', p: s.end }); } },
+      stop(k, t, s) { k.st.jetHeld = 0; s.snd?.stop(0.3); s.light?.release(); if (s.end && t > 0.4 && !k.disposed) k.fire('end', { ab: 'fire.jet', p: s.end }); } },
     { id: 'ring', name: 'Ring of Fire', desc: 'Send fire racing along the ground to enclose your target in a wall of flame. Enemies that try to cross it are burned and driven back.', icon: 'ring', cd: 12, cost: 20, range: 45, anim: 'castGround', slot: 'slot2',
       cast(k) {
         const g = k.aimGround(45), r = 6 + k.m * 6, life = 7, h = 2.5 + k.m * 3.5;
         k.sound('fire.ignite', g, 1, 0.8);
         const src = k.ground(k.pos), dist = src.distanceTo(g);
         if (dist > 4) k.wave(src, g.clone().sub(src), dist, 1.2, 6, { speed: 70, gap: 2, destr: 0, step: (p) => flames(k.fx, above(p, 0.5), 2, 0.8, 2, 0.6) });
-        const z = k.zone(g, { r, life, ab: 'fire.ring', dps: 5, fx: 0.35,
+        const z = k.zone(g, { r, life, ab: 'fire.ring', dps: 5, fx: 0.12,
           tick: (z, ins) => { for (const e of ins) { k.afflict(e); if (e.position.distanceTo(z.p) > z.r * 0.72) { k.status(e, 'root', 1); k.pull(e, z.p, 6); k.dmg(e, 5, { ab: 'fire.ring', proc: true }); flames(k.fx, center(e), 5, 0.9); } } },
           frame: (z, dt) => curtain(k.fx, z.p, 'fire', z.r, h * easeOut(z.t * 2.5) * Math.min(1, (z.life - z.t) * 1.2), dt) });
         for (const e of k.foes(g, r)) { k.status(e, 'root', 1.5); k.dmg(e, 12, { ab: 'fire.ring' }); k.afflict(e); }
@@ -152,9 +155,9 @@ export const fire = makePower({
       } },
     { id: 'storm', name: 'Firestorm', desc: 'Vent everything you have into the sky ahead. Dozens of fireballs arc out from your hands and rain down across the target area.', icon: 'rain', cd: 45, cost: 60, range: 80, anim: 'castUp', slot: 'slot3',
       cast(k) {
-        const g = k.aimGround(80), R0 = 12 + k.m * 14, n = 12 + Math.round(k.m * 16);
+        const R0 = 12 + k.m * 14, g = k.aimFar(80, R0 + 8), n = 12 + Math.round(k.m * 16);
         k.fx.sfx?.tint(0xff7030, 0.15, 4); k.sound('fire.ultimate', k.pos, 1);
-        pillar(k.fx, k.ground(k.pos), 'fire', 1.5, 14, 1.2);
+        pillar(k.fx, k.ground(k.pos), 'fire', 1, 10, 0.8);
         k.fx.light(above(g, 10), F.hex, 8, R0 * 4, 5);
         for (let i = 0; i < n; i++) k.after(0.2 + i * (3 / n), () => {
           const foes = k.foes(g, R0), a = rnd(0, 6.28), d = Math.sqrt(Math.random()) * R0;
@@ -180,7 +183,7 @@ export const fire = makePower({
       ['cookoff', 'Chain Ignition', 'Enemies that die while burning burst apart and throw fire onto those around them.', (k) => k.on('kill', ({ e }) => { if (burning(e)) { const c = center(e); k.after(0.15, () => k.aoe(c, 6, 24, { kb: 8, up: 6, status: ['burn', 4, 4], world: true })); } }), 'burst'],
       ['blowtorch', 'Solar Lance', 'Capstone: after a second of Flame Jet you compress the stream into a blinding lance of plasma 80 m long that slices through enemies and buildings alike.', (k) => {
         let acc = 0; const a = V(), b = V();
-        const live = () => k.now - (k.st.jetT ?? -9) < 0.1 && k.st.jetHeld > 0.8;
+        const live = () => k.st.jetHeld > 0.8;
         k.drawer((fx) => { if (live()) { fx.strip([a, b], 1.4, F.a, 1.2, R.beam); fx.strip([a, b], 3, WHITE, 1.2, R.fire); } });
         k.on('frame', ({ dt }) => {
           if (!live()) return;
@@ -238,7 +241,7 @@ export const fire = makePower({
       ['asphalt', 'Thermite', 'Your fire burns hot enough to spread over asphalt and concrete, and climbs any wall it hits.', (k) => { k.hub.mods.burnAny = true; k.on('world', ({ kind }) => { if (kind === 'spread') k.proc(); }); k.on('impact', ({ p, e }) => { if (e) return; const g = k.ground(p); if (p.y - g.y > 3 && k.cd('g', 1)) k.zone(p, { r: 3, life: 5, dps: 6, decal: false, fx: 0, frame: (z, dt) => { z.p.y += dt * 1.5; groundFx(k.fx, z.p, 'fire', 2.5, dt, 2); }, tick: (z) => k.impact(z.p, 3, 8) }); }); }],
       ['scald', 'Flash Steam', 'When your fire hits water, ice or a chilled enemy it flashes into scalding steam that burns and blinds.', (k) => { const burst = (p: Vec3) => { if (!k.cd('s', 1)) return; const g = k.ground(p); steam(k.fx, above(g, 1), 5, 14); k.zone(g, { r: 6, life: 4, dps: 8, status: ['blind', 2, 1], fx: 0, decal: false, tick: (z) => steam(k.fx, above(z.p, 1), 4, 4) }); }; k.on('world', ({ kind, p }) => { if (kind === 'steam') burst(p); }); k.on('hit', ({ e }) => { if (k.hub.isWater(e.position.x, e.position.z) || k.is(e, 'freeze') || k.is(e, 'chill')) burst(e.position); }); }, 'cloud'],
       ['whirl', 'Fire Whirl', 'Large fires twist into a roaming fire whirl. One forms when a Ring of Fire ends or when enough ground nearby is burning, dragging enemies in and up.', (k) => { k.onAb('end', 'ring', ({ p }) => { if (k.cd('t', 6)) whirl(k, p, 5, 20, 8, 14, p.clone().sub(k.pos)); }); k.on('world', ({ kind, p }) => { if (kind === 'spread' && k.hub.near(p, 10, (c) => c.fire > 0).length > 8 && k.cd('t', 12)) whirl(k, p, 5, 20, 8, 14); }); }, 'vortex'],
-      ['conflagration', 'Conflagration', 'Capstone: casting Ring of Fire also drives six fronts of fire 60 m outward along the ground, burning out the whole block.', (k) => k.onAb('cast', 'ring', () => { const c = (k.st.ring as Zone).p; for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283 + rnd(0.3); fireFront(k, c, V(Math.cos(a), 0, Math.sin(a)), 60, 4, 35, { speed: 26, destr: 25 }); } k.after(1, () => whirl(k, c, 8, 34, 9, 20)); }), 'star'],
+      ['conflagration', 'Conflagration', 'Capstone: casting Ring of Fire also drives six fronts of fire 60 m outward along the ground, burning out the whole block.', (k) => k.onAb('cast', 'ring', () => { const c = (k.st.ring as Zone).p; for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283 + rnd(0.3); fireFront(k, c, V(Math.cos(a), 0, Math.sin(a)), 60, 4, 35, { speed: 26, destr: 25, world: i % 2 === 0 }); } k.after(1, () => whirl(k, c, 8, 34, 9, 20)); }), 'star'],
     ] },
     { id: 'heart', name: 'Inner Furnace', desc: 'Endure heat, use smoke, and unleash everything at once.', icon: 'shield', nodes: [
       ['stoke', 'Stoke', 'Each burning enemy you kill feeds heat back to you, restoring energy and a little health and rekindling Flame Jet and Ring of Fire sooner.', (k) => k.on('kill', ({ e, mine }) => { if (!mine && !burning(e)) return; k.heal(0.04); k.drain(12); k.refund('jet', 1.5); k.refund('ring', 1.5); healFx(k); }), 'heart'],
@@ -251,10 +254,10 @@ export const fire = makePower({
       ['choke', 'Choke', 'Smoke from your larger fires hangs in the air, slowing and weakening enemies caught in it.', (k) => k.on('cast', ({ ab, p, target }) => { if (ab === 'fire.bolt') return; const g = k.ground(ab === 'fire.jet' ? (target?.position ?? k.pos.clone().addScaledVector(k.fwd(), 10)) : p); k.zone(g, { r: 9, life: 8, fx: 0, decal: false, status: ['slow', 1, 0.35], tick: (z, ins) => { ins.forEach((e) => k.status(e, 'weaken', 1.5, 0.25)); smoke(k.fx, above(z.p, 2), 2, 5, SMOKE, 3, 3, 0.5); } }); }), 'cloud'],
       ['lastFlare', 'Last Flare', 'Once every two minutes, a blow that would kill you instead sets off every reserve of heat you have. The blast clears the area and you recover half your health.', (k) => cheatDeath(k, 120, () => { k.heal(0.5); k.aoe(k.chest, 14, 60, { kb: 18, up: 10, world: true }); pillar(k.fx, k.ground(k.pos), 'fire', 3, 26, 1.2); }), 'burst'],
       ['groundZero', 'Ground Zero', 'Capstone: Firestorm ends with one enormous compressed fireball hurled from your hands. The detonation flattens the block and leaves the crater burning.', (k) => k.onAb('cast', 'storm', () => {
-        const g: Vec3 = k.st.stormAt.clone(); const core = k.keep(orb(k.fx, k.chest, 'fire', 0.1)); const hold = above(k.pos, 6);
-        k.run((dt, t) => { hold.copy(k.pos).y += 7; core.mesh.position.copy(hold); core.mesh.scale.setScalar(0.5 + easeOut(t / 3) * 4); fireball(k.fx, hold, 2, 2 + t, 6, 0.6); if (t < 3) return true;
-          core.kill(); k.play('castTwo', 0.8); const T = 1.1;
-          k.proj({ from: hold.clone(), to: g, speed: hold.distanceTo(g) / T, grav: 30, noWorld: true, life: T, size: 6, onTick: (pr) => fireball(k.fx, pr.p, 2, 5, 4, 0.8),
+        const g: Vec3 = k.st.stormAt.clone(); const hold = above(k.pos, 8);
+        k.run((dt, t) => { hold.copy(k.pos).y += 8; const cr = 0.8 + easeOut(t / 3) * 3.5; for (let i = k.fx.n(70 * dt); i > 0; i--) { const o = V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(cr * 1.6); const q = hold.clone().addScaledVector(o, 0.6); k.fx.at(P.streak, q, { v: V(-o.z, o.y * -0.5 + 2, o.x).addScaledVector(o, -1).multiplyScalar(1.5), s0: cr * 0.45, s1: cr * 0.6, life: 0.45, spin: 0.04, a: 0.7 }); } if (Math.random() < dt * 20) k.fx.at(P.puff, hold, { s0: cr, s1: cr * 1.2, life: 0.5, spin: 2 }); if (t < 3) return true;
+          k.play('castTwo', 0.8); const T = 1.1;
+          k.proj({ from: hold.clone(), to: g, speed: hold.distanceTo(g) / T, grav: 30, noWorld: true, life: T, size: 6, noShape: true, onTick: (pr, dt) => fireball(k.fx, pr.p, 60 * dt, 5, 4, 0.7),
             onHit: () => { k.sound('explosion.huge', g, 1); k.aoe(g, 32, 170, { big: true, kb: 25, up: 15, destr: 100, world: true, tags: ['ultimate'] }); lens(k.fx, above(g, 5), 60, 1.4, 2); patch(k, g, 18, 12, 14); } });
           return false; });
       }), 'burst'],

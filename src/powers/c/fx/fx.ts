@@ -209,7 +209,6 @@ export class Fx {
   private lights = 0; private maxLights: number;
   /** Immediate-mode ribbon callbacks, invoked each frame. */
   drawers = new Set<(fx: Fx) => void>();
-  lastDriven = -1;
   quiet = false; // suppress screen fx (previews)
 
   constructor(readonly ctx: GameContext) {
@@ -217,7 +216,7 @@ export class Fx {
     this.mul = b.mul; this.maxLights = b.lights;
     this.root.name = 'powersC.fx';
     const uRes = { value: new THREE.Vector2(1, 1) };
-    this.shared = { uNoise: T.noise(), uFlip: T.flip(), uTime: { value: 0 }, uExposure: { value: 1 }, uRes, uAmb: { value: new THREE.Color(0.55, 0.6, 0.7) }, uSun: { value: V(0.3, 0.8, 0.2).normalize() }, uSunCol: { value: new THREE.Color(1, 0.95, 0.9) } };
+    this.shared = { uNoise: T.noise(), uFlip: T.flip(), uTime: { value: 0 }, uExposure: { value: 1 }, uSat: { value: 1 }, uRes, uAmb: { value: new THREE.Color(0.55, 0.6, 0.7) }, uSun: { value: V(0.3, 0.8, 0.2).normalize() }, uSunCol: { value: new THREE.Color(1, 0.95, 0.9) } };
     const pm = new THREE.ShaderMaterial({ ...PREMUL, side: THREE.DoubleSide, vertexShader: PARTICLE_VS, fragmentShader: COMMON + FLIP + PARTICLE_FS, uniforms: this.shared });
     const pa: [string, number][] = [['aPos', 4], ['aVel', 4], ['aCol', 4], ['aSize', 4], ['aPhys', 4], ['aEx', 2]];
     this.alpha = new QuadBatch(b.vol, pa, pm);
@@ -451,7 +450,7 @@ export class Fx {
   clear() {
     for (const b of this.batches) { b.arr(1).fill(0); b.wrapped = true; b.mark(0); }
     this.decals.arr(2).fill(0); this.decals.wrapped = true; this.decals.mark(0);
-    this.bolts = []; this.trails = []; this.beams = [];
+    this.bolts = []; this.trails = []; this.beams = []; this.tasks = []; this.lights = 0;
     for (const s of this.shapes) s.dead = true;
     for (const s of Object.values(this.solids)) s.list = [];
   }
@@ -467,10 +466,11 @@ export class Fx {
       const fill = (ru as any).skyFill?.value as Col | undefined;
       if (fill) {
         // Engine convention: sunColor and skyFill are irradiance (sun ~5). Convert to our radiance scale.
-        amb.copy(fill).multiplyScalar(0.75);
-        sun.copy(ru.sunColor.value).multiplyScalar(0.32);
+        amb.copy(fill).multiplyScalar(0.6);
+        sun.copy(ru.sunColor.value).multiplyScalar(0.28);
+        this.shared.uSat.value = 1.35;
         const ex = (this.ctx.render as any).lighting?.exposure ?? 1;
-        this.shared.uExposure.value = Math.min(1.8, Math.max(0.6, 1 / ex)) * (1 - night * 0.3);
+        this.shared.uExposure.value = Math.min(1.8, Math.max(0.6, 1 / ex)) * 0.8 * (1 - night * 0.3);
       } else {
         amb.setRGB(0.55, 0.6, 0.7).multiplyScalar(1 - night * 0.85);
         if (ru.sunColor) sun.copy(ru.sunColor.value).multiplyScalar(1 - night * 0.8);

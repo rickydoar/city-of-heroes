@@ -18,7 +18,7 @@ export function crescent(k: K, dir: Vec3, o: { el?: El; r?: number; speed?: numb
   const s = slash(k.fx, from, d, el, r, o.roll ?? 0, life); k.keep(s);
   s.tick = (sh, t) => { sh.u.uT.value = 0.5; sh.u.uA.value = Math.min(1, (1 - t) * 4); sh.mesh.scale.setScalar(r * (0.7 + t * 0.6)); };
   k.proj({ from, dir: d, speed: o.speed ?? 40, life, el, size: r * 0.5, radius: r * 0.6, pierce: 99, noShape: true, trail: false,
-    onTick: (pr, dt) => { s.mesh.position.copy(pr.p).addScaledVector(d, -r * 0.7); for (let i = k.fx.n(90 * dt); i > 0; i--) { const a = rnd(-1.2, 1.2); const q = V(Math.sin(a) * r, 0, -Math.cos(a) * r).applyQuaternion(s.mesh.quaternion).add(s.mesh.position); trailFx(k.fx, q, el, 0.9, 0.03); } },
+    onTick: (pr, dt) => { s.mesh.position.copy(pr.p).addScaledVector(d, -r * 0.7); for (let i = k.fx.n(60 * dt); i > 0; i--) { const a = rnd(-1.2, 1.2); const q = V(Math.sin(a) * r, 0, -Math.cos(a) * r).applyQuaternion(s.mesh.quaternion).add(s.mesh.position); trailFx(k.fx, q, el, 0.7, 0.025, pr.v); } },
     onHit: (p, e) => { if (e) { k.dmg(e, o.dmg, { type: PAL[el].type, kb: 5, dir: d }); hitFx(k.fx, p, el, 1.2); o.each?.(e); } else { hitFx(k.fx, p, el, 2); k.impact(p, r, 8, PAL[el].type); } } });
   k.after(life, () => s.kill());
 }

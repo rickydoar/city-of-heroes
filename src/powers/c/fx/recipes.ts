@@ -33,11 +33,11 @@ export function lens(fx: Fx, p: Vec3, r: number, life = 0.5, a = 1) { fx.at(P.le
 
 /** Ground-hugging pressure front made of dust, flame or spindrift. */
 export function shockRing(fx: Fx, g: Vec3, el: El, r: number, life = 0.6, a = 2) {
-  const n = Math.min(48, 10 + r * 2.2), sp = (r / 0.45) * 1.1;
+  const n = Math.min(48, 10 + r * 2.2), sp = (r / 0.45) * 1.1, cap = Math.min(r, 14);
   for (let i = 0, N = Math.max(6, fx.n(n)); i < N; i++) {
-    const an = (i / N) * 6.283 + rnd(-0.1, 0.1), c = Math.cos(an), s = Math.sin(an), v = sp * rnd(0.8, 1.1), sz = 0.5 + r * 0.16;
+    const an = (i / N) * 6.283 + rnd(-0.1, 0.1), c = Math.cos(an), s = Math.sin(an), v = sp * rnd(0.8, 1.1), sz = 0.5 + cap * 0.14 + Math.max(0, r - cap) * 0.05;
     const x = g.x + c * r * 0.15, z = g.z + s * r * 0.15;
-    if (el === 'fire' && i % 3 === 0) fx.emit(P.puff, x, g.y + sz * 0.4, z, { vx: c * v, vy: 1, vz: s * v, drag: 2.6, s0: sz * 0.6, s1: sz * 1.3, life: life + 0.5, floor: g.y });
+    if (el === 'fire' && i % 4 === 0) fx.emit(P.streak, x, g.y + sz * 0.5, z, { vx: c * v, vy: 2, vz: s * v, drag: 2.6, s0: sz * 0.5, s1: sz, life: life + 0.2, floor: g.y, spin: 0.04, a: 0.7 });
     else fx.emit(P.smoke, x, g.y + sz * 0.35, z, { vx: c * v, vy: rnd(0.3, 1.5), vz: s * v, drag: 2.6, s0: sz * 0.6, s1: sz * 1.8, life: 1.2 + life + rnd(0, 0.8), col: el === 'ice' ? VAPOR : el === 'fire' ? SMOKE : DUST, a: el === 'ice' ? 0.3 : 0.45, floor: g.y, heat: el === 'fire' ? 1 : 0 });
   }
   if (el === 'elec' || el === 'force') fx.decal(D.shock, g, r, life, PAL[el].a, a);
@@ -51,13 +51,13 @@ export function shell(fx: Fx, p: Vec3, el: El, r: number, life = 0.5, dome = fal
 }
 /** A standing or expanding curtain of flame / frost vapour. */
 export function curtain(fx: Fx, g: Vec3, el: El, r: number, h: number, dt: number, k = 1) {
-  const n = fx.n(Math.min(90, r * 6) * dt * k);
+  const n = fx.n(Math.min(150, r * 12) * dt * k);
   for (let i = 0; i < n; i++) {
     const a = rnd(0, 6.283), x = g.x + Math.cos(a) * r * rnd(0.96, 1.04), z = g.z + Math.sin(a) * r * rnd(0.96, 1.04);
     if (el === 'fire') {
-      const s = h * rnd(0.35, 0.6);
-      fx.emit(P.flame, x, g.y + s * 1.05, z, { vy: h * 0.5, s0: s, s1: s * 0.8, life: rnd(0.6, 1.0) });
-      if (Math.random() < 0.08) fx.emit(P.smoke, x, g.y + h * 1.2, z, { vy: 3, s0: s, s1: s * 2.5, life: 2.5, col: SOOT, a: 0.6, heat: 1, turb: 0.5 });
+      const s = h * rnd(0.28, 0.5);
+      fx.emit(P.flame, x, g.y + s * 1.0, z, { vy: h * 0.4, s0: s, s1: s * 0.9, life: rnd(0.7, 1.1), a: 0.8 });
+      if (Math.random() < 0.06) fx.emit(P.smoke, x, g.y + h * 1.1, z, { vx: 1, vy: 3.5, s0: s * 1.5, s1: s * 4.5, life: 3.5, col: SOOT, a: 0.3, heat: 1, turb: 0.5 });
       if (Math.random() < 0.3) fx.emit(P.ember, x, g.y + h * 0.5, z, { vx: rnd(-1, 1), vy: rnd(3, 7), vz: rnd(-1, 1), s0: 0.05, s1: 0.02, life: 1.6, col: EMBER, a: 8, turb: 1.2 });
     } else fx.emit(P.smoke, x, g.y + h * 0.3, z, { vx: -Math.sin(a) * 3, vy: rnd(0.5, 2), vz: Math.cos(a) * 3, s0: h * 0.4, s1: h, life: 1.4, col: el === 'ice' ? VAPOR : DUST, a: 0.4, floor: g.y });
   }
@@ -95,7 +95,7 @@ export function slash(fx: Fx, p: Vec3, dir: Vec3, el: El, r: number, roll = 0, l
     const u = i / n, a = (u - 0.5) * 2.4;
     const q = V(Math.sin(a) * r * 0.9, 0, -Math.cos(a) * r * 0.9).applyQuaternion(s.mesh.quaternion).add(p);
     const o = { delay: u * life * 0.4, vx: dir.x * 3, vy: 1, vz: dir.z * 3 };
-    if (el === 'fire') fx.at(i % 2 ? P.puff : P.flame, q, { ...o, s0: r * 0.22, s1: r * 0.35, life: 0.45 });
+    if (el === 'fire') fx.at(i % 2 ? P.streak : P.flame, q, { ...o, s0: r * 0.16, s1: r * 0.26, life: 0.4, a: 0.8, spin: 0.1 });
     else if (el === 'ice') fx.at(i % 2 ? P.smoke : P.shard, q, { ...o, vx: dir.x * 6, vz: dir.z * 6, s0: i % 2 ? r * 0.15 : 0.04, s1: i % 2 ? r * 0.4 : 0.02, life: 0.5, col: i % 2 ? VAPOR : WHITE, a: i % 2 ? 0.35 : 1.5 });
   }
   return s;
@@ -129,7 +129,7 @@ export function flames(fx: Fx, p: Vec3, n: number, size: number, speed = 2, life
   fx.burst(P.flame, p, n, speed, { s0: size, s1: size * 0.8, life, a: 1, g: -4, drag: 1.5, up: 0.8, spread, turb: 0.3 });
 }
 export function fireball(fx: Fx, p: Vec3, n: number, size: number, speed: number, life = 1, dir?: Vec3) {
-  fx.burst(P.puff, p, n, speed, { s0: size * 0.6, s1: size * 1.3, life, drag: 3, g: -2.5, spread: size * 0.3, dir, spin: 0.6 });
+  fx.burst(P.puff, p, n, speed, { s0: size * 0.6, s1: size * 1.3, life, drag: 3, g: -2.5, spread: size * 0.3, dir, spin: 0.6, a: 0.75 });
 }
 export function embers(fx: Fx, p: Vec3, n: number, speed = 5, col: Col = EMBER, life = 2) {
   fx.burst(P.ember, p, n, speed, { s0: 0.045, s1: 0.02, life, col, a: 8, g: -1.2, drag: 1.3, turb: 1.4, up: 0.5 });
@@ -178,7 +178,7 @@ export function hitFx(fx: Fx, p: Vec3, el: El, s = 1, dir?: Vec3) {
   switch (el) {
     case 'fire':
       flash(fx, p, pl.a, 1.2 * s, 0.2, 2);
-      fireball(fx, p, 3 + s * 2, 0.7 * s, 3.5 * s, 0.7, dir);
+      fireball(fx, p, 2 + s * 1.5, 0.55 * s, 3 * s, 0.6, dir);
       flames(fx, p, 3 * s, 0.5 * s, 3, 0.5); fireSparks(fx, p, 10 * s, 9, dir); embers(fx, p, 6 * s, 5);
       fx.burst(P.smoke, p, 1.5, 1, { s0: 0.5 * s, s1: 1.4 * s, life: 1.6, col: SOOT, a: 0.5, g: -1.5, delay: 0.2, heat: 0.6 });
       break;
@@ -219,7 +219,7 @@ export function explosion(fx: Fx, p: Vec3, el: El, r: number, g: Vec3 | null, m 
       if (g) {
         fx.decal(D.light, g, r * 2.5, 0.8, pl.a, 1);
         fx.decal(D.scorch, g, r * 1.15, 10 + r, WHITE, 1.2);
-        if (r > 3.5) shockRing(fx, g, 'fire', r * 1.3, 0.6);
+        if (r > 3.5) shockRing(fx, g, 'fire', Math.min(r * 1.3, 16), 0.6);
       }
       break;
     }
@@ -268,7 +268,7 @@ export function cataclysm(fx: Fx, g: Vec3, el: El, r: number) {
   fx.sfx?.flash(el === 'fire' ? 0xffc890 : 0xe0f0ff, 0.35, 0.5); fx.sfx?.chromatic(0.6, 0.8); fx.sfx?.hitStop(0.07); fx.sfx?.shockwave(c, 1, 1.2, r * 3);
   fx.shake(1, 1.6); if (!fx.quiet) fx.ctx.cam?.fovKick(6, 0.8);
   lens(fx, c, r * 2.5, 1.1, 1.6);
-  shockRing(fx, g, el, r * 1.8, 1.2, 3);
+  shockRing(fx, g, el === 'fire' ? 'earth' : el, r * 1.5, 1.2, 3);
   for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283; fx.after(0.08 + i * 0.05, () => { const q = V(g.x + Math.cos(a) * r * 0.55, g.y, g.z + Math.sin(a) * r * 0.55); if (el === 'fire') fx.at(P.blast, up(q, r * 0.25), { vy: 4, vx: Math.cos(a) * 6, vz: Math.sin(a) * 6, drag: 1, s0: r * 0.5, s1: r * 0.8, life: 4.5, col: SOOT, a: 1.3, heat: 1.2, floor: g.y }); }); }
   if (el === 'fire') {
     fx.decal(D.crack, g, r, 14, pl.a, 1.5);
@@ -278,13 +278,13 @@ export function cataclysm(fx: Fx, g: Vec3, el: El, r: number) {
     fx.run((dt, t) => {
       if (t > 3) return false;
       const rise = r * 0.3 + easeOut(t / 3) * H;
-      for (let i = fx.n(40 * dt); i > 0; i--) {
-        const a = rnd(0, 6.28), cr = r * (0.2 + t * 0.12), hot = t < 1.6 && Math.random() < 0.6;
+      for (let i = fx.n(50 * dt); i > 0; i--) {
+        const a = rnd(0, 6.28), cr = r * rnd(0.05, 0.2 + t * 0.12), hot = t < 1.4 && Math.random() < 0.3;
         const x = g.x + Math.cos(a) * cr, z = g.z + Math.sin(a) * cr;
         const o = { vx: Math.cos(a) * r * 0.35, vy: rnd(0, 6), vz: Math.sin(a) * r * 0.35, drag: 1.2, s0: r * 0.25, s1: r * 0.5 };
-        if (hot) fx.emit(P.puff, x, g.y + rise + rnd(-3, 3), z, { ...o, life: 1.6 });
+        if (hot) fx.emit(P.puff, x, g.y + rise + rnd(-3, 3), z, { ...o, s0: r * 0.35, s1: r * 0.6, life: 1.8, a: 0.7, heat: 0.85 });
         else fx.emit(P.smoke, x, g.y + rise + rnd(-3, 3), z, { ...o, life: 5, col: SOOT, a: 0.85, heat: 1 - t / 3 });
-        fx.emit(hot ? P.puff : P.smoke, g.x + rnd(-0.1, 0.1) * r, g.y + rnd(0, rise), g.z + rnd(-0.1, 0.1) * r, { vy: 10, drag: 1, s0: r * 0.15, s1: r * 0.3, life: hot ? 1.2 : 4, col: hot ? WHITE : SOOT, a: hot ? 1 : 0.8, heat: hot ? 1 : 0.7 });
+        fx.emit(hot ? P.streak : P.smoke, g.x + rnd(-0.1, 0.1) * r, g.y + rnd(0, rise), g.z + rnd(-0.1, 0.1) * r, { vy: 14, drag: 1, s0: r * 0.18, s1: r * 0.3, life: hot ? 1.2 : 4, col: hot ? WHITE : SOOT, a: hot ? 0.7 : 0.7, heat: hot ? 1 : 0.7, spin: hot ? 0.06 : 0.3 });
       }
     });
   } else if (el === 'ice') {
@@ -307,9 +307,10 @@ export function trailFx(fx: Fx, p: Vec3, el: El, s: number, dt: number, vel?: Ve
     const x = p.x + rnd(-0.15, 0.15) * s - (vel ? vel.x * j : 0), y = p.y + rnd(-0.15, 0.15) * s - (vel ? vel.y * j : 0), z = p.z + rnd(-0.15, 0.15) * s - (vel ? vel.z * j : 0);
     switch (el) {
       case 'fire':
-        fx.emit(P.puff, x, y, z, { vx: bx, vy: by + 1, vz: bz, drag: 3, s0: 0.55 * s, s1: 0.75 * s, life: rnd(0.3, 0.5), spin: 2 });
+        if (vel && i % 2) fx.emit(P.streak, x, y, z, { vx: -bx * 2, vy: -by * 2 + 1, vz: -bz * 2, drag: 3, s0: 0.45 * s, s1: 0.7 * s, life: rnd(0.3, 0.45), spin: 0.1, a: 0.8 });
+        else fx.emit(P.puff, x, y, z, { vx: bx, vy: by + 1, vz: bz, drag: 3, s0: 0.5 * s, s1: 0.7 * s, life: rnd(0.3, 0.5), spin: 2, a: 0.8 });
         if (Math.random() < 0.5) fx.emit(P.spark, x, y, z, { vx: bx + rnd(-3, 3), vy: by + rnd(-2, 4), vz: bz + rnd(-3, 3), s0: 0.02, s1: 0.01, life: 0.6, col: SPARK, a: 7, g: 4, drag: 1 });
-        if (Math.random() < 0.35) fx.emit(P.smoke, x, y, z, { vy: 1.2, s0: 0.3 * s, s1: 1.1 * s, life: 1.4, col: SOOT, a: 0.45, delay: 0.08, heat: 0.5 });
+        if (Math.random() < 0.25) fx.emit(P.smoke, x, y, z, { vy: 1.2, s0: 0.3 * s, s1: 1.1 * s, life: 1.4, col: SOOT, a: 0.45, delay: 0.08, heat: 0.5 });
         break;
       case 'ice':
         if (Math.random() < 0.6) fx.emit(P.wisp, x, y, z, { vy: -0.4, s0: 0.3 * s, s1: 1 * s, life: 0.9, col: VAPOR, a: 0.5 });
@@ -363,7 +364,7 @@ export function groundDecal(fx: Fx, g: Vec3, el: El, r: number, life: number) {
 /** Core of a projectile or held charge. */
 export function orb(fx: Fx, p: Vec3, el: El, r: number, life = Infinity): Shape {
   const pl = PAL[el];
-  if (el === 'fire') return fx.shape('orb', 'fire', p, { col: WHITE, i: 1.2, scale: r, life, disp: 0.5, flow: [0.4, -1.6] });
+  if (el === 'fire') return fx.shape('orb', 'fire', p, { col: WHITE, i: 1, scale: r, life, disp: 0.5, flow: [0.4, -1.6], a: r > 1.2 ? 0.35 : 0.8 });
   return fx.shape('orb', pl.style, p, { col: pl.a, col2: pl.b, i: 1.5, scale: r, life, disp: 0.1, flow: [0.3, -0.9] });
 }
 export function stormCloud(fx: Fx, p: Vec3, r: number, life: number, glow: Col, dark = 0.16) {

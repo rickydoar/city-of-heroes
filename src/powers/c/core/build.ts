@@ -104,6 +104,13 @@ export function makePower(p: PowerSpec): PowerDef {
       talents.push(n);
     });
   });
+  // An enhancement is only useful once its ability is unlocked.
+  const byId = new Map(talents.map((t) => [t.id, t]));
+  const anc = (t: TalentNode): string[] => (t.requires ?? []).flatMap((r) => [r, ...anc(byId.get(r)!)]);
+  for (const t of talents) {
+    const g = talents.find((x) => x.grants && x.grants === t.enhances);
+    if (g && !anc(t).includes(g.id)) t.requires = [...(t.requires ?? []), g.id];
+  }
   return {
     id: p.id, name: p.name, tagline: p.tagline, description: p.desc, color: p.color, color2: p.color2, damageType: p.type, icon: icon(p.icon),
     branches: p.branches.map((b) => ({ id: b.id, name: b.name, description: b.desc })),
@@ -114,7 +121,7 @@ export function makePower(p: PowerSpec): PowerDef {
       for (const [id, fn] of fns) if (rt.has(id)) { k.cur = id; try { fn(k); } catch (e) { console.error('[powersC] install', id, e); } k.cur = ''; }
       k.start();
     },
-    preview: p.preview, previewDistance: 20, previewHeight: 4,
+    preview: p.preview, previewDistance: 17, previewHeight: 3.5,
   };
 }
 

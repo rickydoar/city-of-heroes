@@ -41,7 +41,7 @@ function stage(ctx: GameContext, at: Vec3, period: number, script: (s: Stage) =>
 export function firePreview(ctx: GameContext, at: Vec3) {
   return stage(ctx, at, 9, (s) => {
     const { fx } = s, src = s.p(-6, 1.5, 3);
-    for (let i = 0; i < 3; i++) s.after(0.2 + i * 0.4, () => { const g = s.p(rnd(-2, 2), 0, rnd(-2, 2)), b = g.clone().setY(g.y + 0.6); flash(fx, src, PAL.fire.a, 1); s.shoot(src, b, 'fire', 0.4, 0.7, 0.4, () => explosion(fx, b, 'fire', 2.6, g, 0.5)); });
+    for (let i = 0; i < 3; i++) s.after(0.2 + i * 0.4, () => { const g = s.p(rnd(-2, 2), 0, rnd(-2, 2)), b = g.clone().setY(g.y + 0.6); flash(fx, src, PAL.fire.a, 1); s.shoot(src, b, 'fire', 0.4, 1.0, 0.4, () => explosion(fx, b, 'fire', 3.5, g, 0.6)); });
     s.after(1.8, () => {
       fx.decal(D.scorch, s.at, 6, 7, WHITE, 1.4); shockRing(fx, s.at, 'fire', 5);
       fx.light(s.p(0, 3, 0), PAL.fire.hex, 5, 25, 6);
