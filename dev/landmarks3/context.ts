@@ -1,5 +1,6 @@
 // Harness-only backdrop: trees at their real positions and inland water. In the game these belong to the nature and world modules.
 import * as THREE from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import context from './assets/context.json';
 
 export async function addContext(scene: THREE.Scene, id: string, O: THREE.Vector3, ground: (x: number, z: number) => number, clear: (x: number, z: number) => boolean, avoid: THREE.Vector3[]) {
@@ -10,8 +11,11 @@ export async function addContext(scene: THREE.Scene, id: string, O: THREE.Vector
     let y = 0;
     for (let i = 0; i < r.length; i += 2) { pts.push(new THREE.Vector2(r[i], -r[i + 1])); y += ground(O.x + r[i], O.z + r[i + 1]); }
     y /= pts.length;
-    const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts)).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x101815, roughness: 0.12, metalness: 0 }));
-    m.position.set(O.x, Math.max(y, 2.1) + 0.05, O.z); m.receiveShadow = true; scene.add(m);
+    const m = new Reflector(new THREE.ShapeGeometry(new THREE.Shape(pts)), { textureWidth: 1024, textureHeight: 512, color: 0x8a9490, clipBias: 0.003 });
+    const mat = m.material as THREE.ShaderMaterial;
+    mat.fragmentShader = mat.fragmentShader.replace('texture2DProj( tDiffuse, vUv )', 'texture2DProj( tDiffuse, vUv + vec4(sin(vUv.y / vUv.w * 900.0) * 0.0025, sin(vUv.x / vUv.w * 160.0) * 0.004, 0.0, 0.0) * vUv.w )');
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(O.x, Math.max(y, 2.1) + 0.05, O.z); scene.add(m);
   }
   const trees = c.t.filter(([x, z]) => !clear(O.x + x, O.z + z) && !avoid.some((a) => Math.hypot(a.x - x, a.z - z) < 30));
   if (!trees.length) return;

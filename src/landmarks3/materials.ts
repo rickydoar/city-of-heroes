@@ -6,7 +6,7 @@ import { LAYERS, type Layer, type P2 } from './builder';
 const LAYER_PARAMS: Record<Layer, [number, number, number, number]> = {
   plaster: [3, 1, 0, 0.8], ashlar: [4, 0.6, 0.45, 1.2], concrete: [4, 1, 0.1, 0.8], worn: [5, 1, 0, 1],
   brick: [1.6, 0.6, 0.5, 1.2], siding: [2.4, 0.9, 0, 1.3], paint: [1.5, 0.9, 0, 0.5], shingle: [5, 1, 0, 1.2],
-  slate: [4, 1, 0.15, 1], clay: [3, 0.9, 0, 1.2], metal: [3, 1, 0.05, 0.6], rust: [3, 1, 0.35, 1],
+  slate: [4, 1, 0.15, 1], clay: [4.5, 0.9, 0, 1.3], metal: [3, 1, 0.05, 0.6], rust: [3, 1, 0.35, 1],
   grass: [4, 0.5, 0.8, 0.8], paving: [4, 1, 0, 1], rubble: [3, 1, 0, 1.4], rock: [6, 1, 0, 1.3],
   wood: [2.5, 1, 0, 1], tar: [6, 1, 0.15, 0.8], corrugated: [2, 0.8, 0, 1.2], rustic: [4, 0.6, 0.45, 1.3],
 };
@@ -355,6 +355,19 @@ if (lmK == 0 || lmK == 2) {
   lmAlb = mix(lmAlb, lmAlb * vec3(0.52, 0.49, 0.44), grime * 0.75);
   lmR = mix(lmR, 0.95, grime * 0.5);
   if (lmWN.y > 0.6) lmAlb *= mix(1.0, 0.7 + 0.4 * lmNz2.g, lmWear);
+  if (lmL == 4) {
+    // aged brickwork: batch-to-batch tone, soot runs, salt bloom. aux 1 on solid = heavily aged
+    float age = lmWear * (lmK == 0 && lmA == 1 ? 1.25 : 0.7) * mix(0.4, 1.0, vert);
+    vec4 big = texture(uNoise, lmP * vec2(0.021, 0.034) + 0.61);
+    float run = texture(uNoise, vec2(lmP.x * 0.11, lmP.y * 0.018) + 0.2).b;
+    float tl = dot(lmAlb, vec3(0.3, 0.6, 0.1));
+    lmAlb *= mix(1.0, 0.72 + 0.56 * big.r, min(age, 1.0));
+    lmAlb = mix(lmAlb, lmAlb * vec3(1.08, 0.97, 0.9), smoothstep(0.4, 0.7, big.g) * min(age, 1.0));
+    float soot = smoothstep(0.5, 0.85, run * 0.7 + big.g * 0.45) * vert * age;
+    lmAlb = mix(lmAlb, vec3(tl) * vec3(0.55, 0.5, 0.48), clamp(soot * 0.6, 0.0, 0.6));
+    float salt = smoothstep(0.72, 1.0, big.g * 0.55 + lmNz.g * 0.5 + lmNz2.a * 0.2) * vert * age;
+    lmAlb = mix(lmAlb, vec3(0.3, 0.27, 0.25) * (0.6 + tl * 2.5), clamp(salt * 0.3, 0.0, 0.25));
+  }
 }
 
 if (lmK == 1) {
@@ -419,14 +432,14 @@ else if (lmK == 2) {
   lmGlow *= 1.0 - m;
 }
 else if (lmK == 3) {
-  // lamp. aux: 0 steady, 1 slow blink, 2 fast blink, 3 always on, 4 flicker
+  // lamp. aux: 0 steady, 1 slow blink, 2 fast blink, 3 always on, 4 flicker, 5 painted sign face
   float I = vLmSrf.z / 60.0; float on = uNight;
   float ph = lmHash(floor(vLmPos.xz * 0.1));
   if (lmA == 1) on = max(uNight, 0.25) * smoothstep(0.3, 0.6, sin(uTime * 3.0) * 0.5 + 0.5);
   else if (lmA == 2) on = max(uNight, 0.3) * step(0.85, fract(uTime * 0.8));
   else if (lmA == 3) on = max(uNight, 0.5);
   else if (lmA == 4) on *= 0.8 + 0.2 * sin(uTime * 13.0 + ph * 40.0) * sin(uTime * 7.3);
-  lmAlb = lmTint * 0.5; lmR = 0.3; lmE = lmTint * I * on * 3.0; lmGlow = 0.0;
+  lmAlb = lmTint * (lmA == 5 ? 0.85 : 0.5); lmR = lmA == 5 ? 0.55 : 0.3; lmE = lmTint * I * on * 3.0; lmGlow = 0.0;
 }
 else if (lmK == 4) {
   lmM = float(lmA) / 255.0;

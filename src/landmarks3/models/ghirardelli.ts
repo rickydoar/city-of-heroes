@@ -3,7 +3,7 @@ import { type Builder, type Surf, type P2, type V3, CUT, toPts, obb, centroid, r
 import { S, metal, lamp, pane, cornice, stairs, gableRoof, flag, roofClutter, decal, balustrade } from '../kit';
 import type { LandmarkDef, Geo } from '../types';
 import {
-  brick, STONE, CONC, STEEL, FRAME, TAR, REDROOF, CLAY, box2, win, winRow, shopRow, flatText, farWall, corbel, dentils,
+  brick, agedWall, STONE, CONC, STEEL, FRAME, TAR, REDROOF, CLAY, box2, win, winRow, shopRow, flatText, farWall, corbel, dentils,
   quoins, stringCourse, masonry, hip, gableX, gableColX, wordmark, globeLamp, pot, bed, bench, cafeTable, rail, festoon, type BlockSpec,
 } from './ghirardelliKit';
 
@@ -575,7 +575,7 @@ function oculus(b: Builder, x: number, y: number, r: number) {
 
 function link(b: Builder, r: R4, bot: number) {
   const [x0, z0, x1, z1] = r;
-  b.set(brick(0xc8b0a4, { ao: 0.8 })); b.aabb(x0, bot, z0, x1, 9, z1);
+  b.walls(box2(x0, z0, x1, z1), 0, (len, i) => agedWall(b, 0, bot, len, 9, brick(0xc8b0a4, { ao: 0.85 }), 0, 30 + i));
   b.set(TAR); b.floor(x0, z0, x1, z1, 9.02);
   b.solid((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, bot, 9);
   if (!b.lo) b.at(x1, 0, z0, Math.PI, () => {
@@ -860,7 +860,7 @@ function powerHouse(b: Builder, r: R4, bot: number, g: (x: number, z: number) =>
   gableX(b, cx, H + 0.4, cz, w - 0.9, d - 0.6, rise, REDROOF, wall, 0);
   gableColX(b, cx, cz, w, d, bot, H + 0.4, rise);
   // low link toward the Woolen Mill
-  b.set(wall); b.aabb(x0, bot, z1, x0 + 6, 6, z1 + 8, 'bk');
+  b.walls(box2(x0, z1, x0 + 6, z1 + 8), 0, (len, i) => agedWall(b, 0, bot, len, 6, wall, 0, 40 + i));
   b.set(REDROOF); b.floor(x0, z1, x0 + 6, z1 + 8, 6.02);
   b.solid(x0 + 3, z1 + 4, 6, 8, bot, 6);
   // lower east wing
@@ -895,7 +895,7 @@ function wurster(b: Builder, r: R4, bot: number, g: (x: number, z: number) => nu
     const north = c[0] < a[0] - 1, west = c[1] > a[1] + 1;
     b.set(wall); b.panel(0, bot, len, 0);
     const n = Math.round(len / 6.4);
-    if (west) { b.set(wall); b.panel(0, 0, len, H); return; }
+    if (west) { agedWall(b, 0, 0, len, H, wall, 0, 7); return; }
     if (b.lo) farWall(b, 0, len, 0, A, wall, 'arcade', n, 1, 5);
     else shopRow(b, 0, len, 0, A, n, { wall, arch: 0.55, ring: brick(0xb89c90), awning: north ? 0x26304a : null, fascia: false, depth: 0.9, seed: 20 + i });
     glazed(b, len, A, H, 3.2, 3);

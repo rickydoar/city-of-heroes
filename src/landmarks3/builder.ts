@@ -186,6 +186,9 @@ export class Builder {
   /** Ground-contact darkening: height in metres over which walls darken toward `aoBase`. */
   aoBase = 0; aoRange = 0; aoMin = 0.6;
 
+  /** True when the surrounding world has its own building at (x, z). */
+  occupied: (x: number, z: number) => boolean = (x, z) => Math.hypot(x, z) > 35;
+
   constructor(readonly lod: number, readonly ground: (x: number, z: number) => number) {
     this.chunks.push({ name: 'root', id: 0, hp: 1e9, surface: 'concrete', color: 0x888888, supports: [], indestructible: true, min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9] });
   }

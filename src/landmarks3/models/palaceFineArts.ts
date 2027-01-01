@@ -1,8 +1,8 @@
 import { type Builder, type Surf, type P2, toPts, centroid, ngon, rect, simplify } from '../builder';
-import { S, shade, column, cornice, band, decal, archRing, urn, statue, balustrade, archPane, metal } from '../kit';
+import { S, shade, column, cornice, band, decal, archRing, urn, statue, archPane, metal } from '../kit';
 import type { LandmarkDef, Geo } from '../types';
 
-const STONE = 0xa8916f, TRIM = 0xb09a7a, ROSE = 0x8a6458, DOME = 0xa89078;
+const STONE = 0xa8916f, TRIM = 0xb09a7a, ROSE = 0x8c6a60, DOME = 0xc4b49c;
 const stone: Surf = S('ashlar', STONE, { wear: 0.7, scale: 1.3 });
 const trim: Surf = S('plaster', TRIM, { wear: 0.65 });
 const dark: Surf = S('ashlar', shade(STONE, 0.82), { wear: 0.8 });
@@ -114,8 +114,7 @@ function rotunda(b: Builder, cx: number, cz: number, y0: number, phase: number) 
           for (const s of [-1, 1]) b.aabb(s * 2.2 - 0.4, ATT, D - 1.6, s * 2.2 + 0.4, TOP, D - 1.2, 'k');
           statue(b, 0, ATT + 0.8, D - 1.0, 5.6, 0, 0.1);
           b.box(0, ATT, D - 1.0, 2.4, 0.8, 1.6);
-          if (!b.lo) { b.box(0, TOP + 0.9, D - 3, 1.6, 0.8, 1.6); urn(b, 0, TOP + 1.7, D - 3, 2.2); }
-          
+          if (!b.lo) for (const s of [-1, 1]) b.box(s * 2.2, TOP + 0.9, D - 2.1, 1.1, 1.1, 1.1);
         });
         // curved exedra wall with garland relief and urns
         {
@@ -127,7 +126,7 @@ function rotunda(b: Builder, cx: number, cz: number, y0: number, phase: number) 
         b.solid(0, 1, W, D + 3, -3, ENT + EH);
         b.solid(0, D + 1, 9, 3.5, -3, 3.4);
       });
-      b.light(Math.cos(fa) * 30, 3, Math.sin(fa) * 30, 0xffb870, { intensity: i % 2 ? 0 : 60, range: 45, glare: 0 });
+      b.light(Math.cos(fa) * 30, 14, Math.sin(fa) * 30, 0xffb870, { intensity: i % 2 ? 0 : 30, range: 45, glare: 0 });
     }
 
     // ---- drum and dome
@@ -141,8 +140,8 @@ function rotunda(b: Builder, cx: number, cz: number, y0: number, phase: number) 
       b.lathe(0, TOP + 2.7, 0, [[DR, 0], [DR + 0.7, 0.4], [DR + 0.8, 0.9], [DR - 0.4, 1.0]], seg);
       if (!b.lo) for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2; b.at(Math.cos(a) * DR, TOP + 1.1, Math.sin(a) * DR, rotTo(a), () => b.aabb(-0.25, 0, -0.1, 0.25, 1.5, 0.18, 'kb')); }
     });
-    const dy = TOP + 3.6, dh = 49.5 - dy;
-    b.with(S('concrete', DOME, { wear: 0.75, scale: 2, glow: 0.25 }), () => b.dome(0, dy, 0, DR - 0.4, dh, seg, b.q(14, 8, 5)));
+    const dy = TOP + 3.6, dh = 10.5;
+    b.with(S('concrete', DOME, { wear: 0.6, scale: 2, glow: 0.3 }), () => b.dome(0, dy, 0, DR - 0.4, dh, seg, b.q(14, 8, 5)));
     if (b.hi) b.with(S('concrete', shade(DOME, 0.9), { wear: 0.8, glow: 0.2 }), () => {
       for (let i = 0; i < 16; i++) {
         const a = i / 16 * Math.PI * 2;
@@ -165,7 +164,7 @@ function rotunda(b: Builder, cx: number, cz: number, y0: number, phase: number) 
       });
     }
     b.light(0, 12, 0, 0xffb060, { intensity: 80, range: 40, glare: 0 });
-    b.solidCyl(0, 0, DR, ENT, 49.5, { gable: dh / DR });
+    b.solidCyl(0, 0, DR, ENT, dy + dh, { gable: dh / DR });
     b.solidCyl(0, 0, A, spring + 6, TOP);
   });
 }
@@ -174,7 +173,7 @@ function rotunda(b: Builder, cx: number, cz: number, y0: number, phase: number) 
 function bez(a: P2, c: P2, d: P2, n: number): P2[] {
   return Array.from({ length: n + 1 }, (_, i) => { const t = i / n, u = 1 - t; return [u * u * a[0] + 2 * u * t * c[0] + t * t * d[0], u * u * a[1] + 2 * u * t * c[1] + t * t * d[1]] as P2; });
 }
-const CH = 13.5, CW = 4.2, CE = 2.6;
+const CH = 14.5, CW = 4.2, CE = 2.6;
 
 /** Four-column pavilion carrying a planter box with weeping figures at its corners. */
 function pavilion(b: Builder, x: number, y: number, z: number, rot: number) {
@@ -222,14 +221,17 @@ function colonnadeRun(b: Builder, path: P2[], y: number) {
     b.edge(a, c, y, (len) => {
       const w = CW / 2 + 0.95;
       b.with(trim, () => {
-        b.aabb(-0.15, CH, -w, len + 0.15, CH + CE, w, '');
+        // open pergola: one beam over each row of columns, tied by cross beams
+        for (const s of [-1, 1]) b.aabb(-0.15, CH, s * CW / 2 - 0.95, len + 0.15, CH + CE, s * CW / 2 + 0.95, '');
+        b.aabb(-0.6, CH + 0.2, -CW / 2, 0.6, CH + CE - 0.6, CW / 2, 'fk');
+        if (b.hi) b.aabb(len / 2 - 0.3, CH + 0.8, -CW / 2, len / 2 + 0.3, CH + CE - 0.8, CW / 2, 'fk');
         for (const s of [1, -1]) {
           const path2: P2[] = s > 0 ? [[-0.15, w], [len + 0.15, w]] : [[len + 0.15, -w], [-0.15, -w]];
           b.sweep(path2, CH + CE - 0.8, cornice(0.7, 0.8, b.lod), false);
           if (!b.lo) b.sweep(path2, CH + 0.5, band(0.1, 0.4), false);
           if (b.hi) for (let x = 0.2; x < len; x += 0.8) b.aabb(x, CH + CE - 0.75, s > 0 ? w : -w - 0.55, x + 0.3, CH + CE - 0.45, s > 0 ? w + 0.55 : -w, '');
         }
-        b.aabb(-0.15, CH + CE, -w + 0.3, len + 0.15, CH + CE + 0.9, w - 0.3);
+        for (const s of [-1, 1]) b.aabb(-0.15, CH + CE, s * CW / 2 - 0.7, len + 0.15, CH + CE + 0.9, s * CW / 2 + 0.7);
       });
       b.solid(len / 2, 0, len + 0.3, w * 2, CH, CH + CE + 0.9);
     });
@@ -331,7 +333,7 @@ export const palaceFineArts: LandmarkDef = {
           const c = w.ctrl[i] ?? [(n[0] + nx[0]) / 2, (n[1] + nx[1]) / 2];
           colonnadeRun(b, bez(n, c, nx, 8), (y + b.ground(nx[0], nx[1])) / 2);
         }
-        if (i % 2 === 1) b.light(n[0] + 8, y + 4, n[1], 0xffb870, { intensity: 40, range: 35, glare: 0 });
+        if (i % 2 === 1) b.light(n[0] + 8, y + 10, n[1], 0xffb870, { intensity: 20, range: 35, glare: 0 });
       });
     }
     b.aoRange = 0; b.glow = 0;

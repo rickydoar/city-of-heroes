@@ -3,14 +3,14 @@ import { type Builder, type Surf, type P2, type V3, type FacadeStyle, CUT, rect,
 import { S, shade, facade, FACADE_BAY, metal, lamp, pane, cornice, textWidth } from '../kit';
 import { GLYPHS } from './ghirardelliGlyphs';
 
-export const brick = (c = 0xf0d2c4, o: Partial<Surf> = {}): Surf => S('brick', c, { wear: 0.62, ...o });
+export const brick = (c = 0xf0d2c4, o: Partial<Surf> = {}): Surf => S('brick', c, { wear: 0.62, aux: 1, scale: 0.8, ...o });
 export const STONE = S('plaster', 0xc4b9a4, { wear: 0.55 });
 export const CONC = S('concrete', 0x948f86, { wear: 0.65 });
 export const STEEL = S('metal', 0x2e3033, { rough: 0.55, wear: 0.45 });
 export const FRAME = S('paint', 0x2c2a28, { rough: 0.45, wear: 0.2 });
 export const TAR = S('tar', 0x77746f, { wear: 0.6, glow: 0 });
 export const REDROOF = S('tar', 0x6e4038, { wear: 0.65, glow: 0 });
-export const CLAY = S('clay', 0xe8d8d0, { wear: 0.6, glow: 0 });
+export const CLAY = S('clay', 0xd8c8c0, { wear: 0.7, glow: 0 });
 export const SOIL = S('worn', 0x4a3a2c, { wear: 0.8, glow: 0 });
 export const AWNINGS = [0x26304a, 0x2f4a3a, 0x6a2a26, 0x3a3634, 0x8a7a5e, 0x4a2c22];
 
@@ -332,6 +332,32 @@ export interface BlockSpec {
   noCollide?: boolean;
 }
 
+/** Plain brick wall in the wall frame with rising damp, runoff under the top edge and patched repairs. */
+export function agedWall(b: Builder, x0: number, y0: number, x1: number, y1: number, wall: Surf, ground = y0, seed = 1) {
+  b.set(wall);
+  if (b.lo || y1 - y0 < 1.5) { b.panel(x0, y0, x1, y1); return; }
+  const r = rng(seed * 131 + Math.round(x1 * 7));
+  const g = Math.max(y0, Math.min(ground, y1 - 1.5));
+  const ys = [y0, g, g + Math.min(2.2, (y1 - g) * 0.4), Math.max(g + Math.min(2.2, (y1 - g) * 0.4), y1 - 2.5), y1];
+  const aos = [0.55, 0.6, 1, 1, 0.72];
+  const n = Math.max(1, Math.round((x1 - x0) / 3));
+  for (let i = 0; i < n; i++) {
+    const a = x0 + (x1 - x0) * i / n, c = x0 + (x1 - x0) * (i + 1) / n;
+    for (let k = 0; k < 4; k++) if (ys[k + 1] - ys[k] > 0.01) b.quad([a, ys[k], 0], [c, ys[k], 0], [c, ys[k + 1], 0], [a, ys[k + 1], 0], undefined, [aos[k], aos[k], aos[k + 1], aos[k + 1]]);
+  }
+  if (!b.hi || wall.tex !== 'brick') return;
+  const W = x1 - x0, H = y1 - g, base = wall.color ?? 0xffffff;
+  // repointed and infilled patches, snapped to brick courses
+  const patches = Math.min(8, Math.floor(W * H / 25));
+  for (let i = 0; i < patches; i++) {
+    const pw = 0.8 + r() * 2.4, ph = 0.4 + r() * 1.8;
+    if (pw > W - 0.4 || ph > H - 0.4) continue;
+    const px = x0 + 0.2 + r() * (W - pw - 0.4), py = Math.round((g + 0.2 + r() * (H - ph - 0.4)) / 0.08) * 0.08;
+    b.set({ ...wall, color: r() < 0.5 ? shade(base, 0.8) : shade(base, 1.12) });
+    b.panel(px, py, px + pw, py + ph * 0.6, 0.008); b.panel(px + pw * 0.15, py + ph * 0.6, px + pw * 0.8, py + ph, 0.008);
+  }
+}
+
 /** Rectangular or polygonal masonry block whose floor is y=0 in the current frame. */
 export function masonry(b: Builder, p: P2[], s: BlockSpec) {
   const trim = s.trim ?? STONE, wall = s.wall;
@@ -370,11 +396,11 @@ export function masonry(b: Builder, p: P2[], s: BlockSpec) {
         }
       }
     }
-    b.set(f.gMin < low - 0.8 && low === 0 ? wall : { ...CONC, color: 0x6e6a64 });
-    b.panel(0, s.bottom, len, low);
+    if (f.gMin < low - 0.8 && low === 0) agedWall(b, 0, s.bottom, len, low, wall, f.gMin, (s.seed ?? 0) + i);
+    else { b.set({ ...CONC, color: 0x6e6a64 }); b.panel(0, s.bottom, len, low); }
     if (!b.lo && hide < 0) { b.set({ ...CONC, color: 0x77736c }); b.aabb(0, Math.max(s.bottom, f.gMin - 0.5), 0, len, low + 0.02, 0.08, 'kb'); }
 
-    if (blank) { b.set(wall); b.panel(0, 0, len, s.h); }
+    if (blank) agedWall(b, 0, 0, len, s.h, wall, Math.max(0, f.gMin), (s.seed ?? 0) + i + 50);
     else if (b.lo) {
       if (shop) farWall(b, 0, len, 0, g0, wall, 'shop', Math.max(1, Math.round(len / 5)), 1, s.seed);
       else farWall(b, 0, len, 0, g0, wall, s.far ?? 'arched', n, 1, s.seed);
@@ -415,14 +441,14 @@ export function masonry(b: Builder, p: P2[], s: BlockSpec) {
   if (!s.noCollide) b.solidPoly(p, s.bottom, s.h);
 }
 
-/** Pitched roof slab with UVs running down the slope (clay channels run along u). */
-export function slope(b: Builder, a: V3, c: V3, d: V3, e: V3, swap = true) {
+/** Pitched roof slab: u along the eave, v up the slope, so tile channels run downhill. */
+export function slope(b: Builder, a: V3, c: V3, d: V3, e: V3) {
   const L = Math.hypot(c[0] - a[0], c[2] - a[2]);
   const ux = (c[0] - a[0]) / L, uz = (c[2] - a[2]) / L;
   const uv = (p: V3): P2 => {
     const along = (p[0] - a[0]) * ux + (p[2] - a[2]) * uz;
     const across = Math.hypot((p[0] - a[0]) * -uz + (p[2] - a[2]) * ux, p[1] - a[1]);
-    return swap ? [across, along] : [along, across];
+    return [along, across];
   };
   if (Math.hypot(d[0] - e[0], d[2] - e[2]) < 1e-3) b.face(a, c, d, [uv(a), uv(c), uv(d)]);
   else b.quad(a, c, d, e, [uv(a), uv(c), uv(d), uv(e)]);
@@ -435,12 +461,12 @@ export function hip(b: Builder, cx: number, y: number, cz: number, w: number, d:
   const B: V3[] = [[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]];
   const T: V3[] = [[x0 + ix, t, z1 - iz], [x1 - ix, t, z1 - iz], [x1 - ix, t, z0 + iz], [x0 + ix, t, z0 + iz]];
   b.set(s);
-  for (let i = 0; i < 4; i++) slope(b, B[i], B[(i + 1) % 4], T[(i + 1) % 4], T[i], s.tex === 'clay');
+  for (let i = 0; i < 4; i++) slope(b, B[i], B[(i + 1) % 4], T[(i + 1) % 4], T[i]);
   if (w - 2 * ix > 0.01 && d - 2 * iz > 0.01) { b.set(deck ?? s); b.floor(x0 + ix, z0 + iz, x1 - ix, z1 - iz, t); }
   if (!b.lo) {
-    b.set({ ...s, ao: 0.5 }); b.quad(B[3], B[2], B[1], B[0]);
-    b.set(s.tex === 'clay' ? S('clay', 0xd8b8a8, { glow: 0 }) : S('metal', 0x55585c, { glow: 0 }));
-    if (b.hi) for (let i = 0; i < 4; i++) b.beam(B[i], T[i], 0.16);
+    b.set(S('wood', 0x5a4a3e, { ao: 0.5, glow: 0 })); b.quad(B[3], B[2], B[1], B[0]);
+    b.set(s.tex === 'clay' ? S('concrete', 0x7a4a38, { glow: 0, wear: 0.7 }) : S('metal', 0x55585c, { glow: 0 }));
+    if (b.hi) for (let i = 0; i < 4; i++) { b.tube(B[i], T[i], 0.13, 6); if (s.tex === 'clay') b.tube(T[i], T[(i + 1) % 4], 0.12, 6); }
   }
 }
 
@@ -448,8 +474,8 @@ export function hip(b: Builder, cx: number, y: number, cz: number, w: number, d:
 export function gableX(b: Builder, cx: number, y: number, cz: number, w: number, d: number, h: number, roof: Surf, wall: Surf, over = 0.3) {
   const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2, k = h / (d / 2), e = y - over * k;
   b.set(roof);
-  slope(b, [x0 - over, e, z1 + over], [x1 + over, e, z1 + over], [x1 + over, y + h, cz], [x0 - over, y + h, cz], roof.tex === 'clay');
-  slope(b, [x1 + over, e, z0 - over], [x0 - over, e, z0 - over], [x0 - over, y + h, cz], [x1 + over, y + h, cz], roof.tex === 'clay');
+  slope(b, [x0 - over, e, z1 + over], [x1 + over, e, z1 + over], [x1 + over, y + h, cz], [x0 - over, y + h, cz]);
+  slope(b, [x1 + over, e, z0 - over], [x0 - over, e, z0 - over], [x0 - over, y + h, cz], [x1 + over, y + h, cz]);
   if (!b.lo) {
     b.set({ ...roof, ao: 0.5 });
     b.quad([x1 + over, e - 0.05, z1 + over], [x0 - over, e - 0.05, z1 + over], [x0 - over, y + h - 0.05, cz], [x1 + over, y + h - 0.05, cz]);

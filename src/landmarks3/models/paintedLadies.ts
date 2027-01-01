@@ -293,7 +293,7 @@ export const paintedLadies: LandmarkDef = {
         b.chunk('house722', { hp: 90, surface: 'wood', color: 0x7d8a5c });
         b.aoBase = y;
         b.at(x, y, z, ROT, () => mansion(b, W, D));
-      } else if (o.g.roof !== 'gabled' && Math.hypot(o.c[0], o.c[1]) < 35) {
+      } else if (o.g.roof !== 'gabled' && !b.occupied(r.cx, r.cz)) {
         b.aoRange = 0;
         {
           const k = Math.round(o.c[0] * 7 + o.c[1]);
