@@ -1,25 +1,26 @@
 // Masonry, shopfront and signage helpers for Ghirardelli Square. Wall parts use the wall frame (x along, y up, +z out).
 import { type Builder, type Surf, type P2, type V3, type FacadeStyle, CUT, rect, rng } from '../builder';
-import { S, shade, facade, FACADE_BAY, metal, lamp, pane, cornice, railing, textWidth, shrub } from '../kit';
+import { S, shade, facade, FACADE_BAY, metal, lamp, pane, cornice, textWidth } from '../kit';
 import { GLYPHS } from './ghirardelliGlyphs';
 
-export const brick = (c = 0xf0d2c4, o: Partial<Surf> = {}): Surf => S('brick', c, { wear: 0.4, ...o });
-export const STONE = S('plaster', 0xcfc4ae, { wear: 0.35 });
-export const CONC = S('concrete', 0x9a958c, { wear: 0.5 });
-export const STEEL = S('metal', 0x2e3033, { rough: 0.5, wear: 0.3 });
+export const brick = (c = 0xf0d2c4, o: Partial<Surf> = {}): Surf => S('brick', c, { wear: 0.62, ...o });
+export const STONE = S('plaster', 0xc4b9a4, { wear: 0.55 });
+export const CONC = S('concrete', 0x948f86, { wear: 0.65 });
+export const STEEL = S('metal', 0x2e3033, { rough: 0.55, wear: 0.45 });
 export const FRAME = S('paint', 0x2c2a28, { rough: 0.45, wear: 0.2 });
 export const TAR = S('tar', 0x77746f, { wear: 0.6, glow: 0 });
-export const REDROOF = S('tar', 0x7a3a32, { wear: 0.45, glow: 0 });
-export const CLAY = S('clay', 0xffe6d8, { wear: 0.4, glow: 0 });
+export const REDROOF = S('tar', 0x6e4038, { wear: 0.65, glow: 0 });
+export const CLAY = S('clay', 0xe8d8d0, { wear: 0.6, glow: 0 });
+export const SOIL = S('worn', 0x4a3a2c, { wear: 0.8, glow: 0 });
 export const AWNINGS = [0x26304a, 0x2f4a3a, 0x6a2a26, 0x3a3634, 0x8a7a5e, 0x4a2c22];
 
 export const box2 = (x0: number, z0: number, x1: number, z1: number): P2[] => rect((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0);
 
 /** Thin flat bar on a plane. */
 const bar = (b: Builder, x0: number, y0: number, x1: number, y1: number, z: number) => b.panel(x0, y0, x1, y1, z);
-/** Bar with a little depth (front + two sides). */
-function vbar(b: Builder, x: number, y0: number, y1: number, w: number, z: number) { b.aabb(x - w / 2, y0, z, x + w / 2, y1, z + 0.05, 'kbt'); }
-function hbar(b: Builder, x0: number, x1: number, y: number, w: number, z: number) { b.aabb(x0, y - w / 2, z, x1, y + w / 2, z + 0.05, 'klr'); }
+/** Flat mullion and a transom with a little depth. */
+function vbar(b: Builder, x: number, y0: number, y1: number, w: number, z: number) { bar(b, x - w / 2, y0, x + w / 2, y1, z + 0.04); }
+function hbar(b: Builder, x0: number, x1: number, y: number, w: number, z: number) { b.aabb(x0, y - w / 2, z, x1, y + w / 2, z + 0.05, 'klrb'); }
 
 export interface Win {
   wall: Surf; frame?: Surf; trim?: Surf; ring?: Surf;
@@ -73,8 +74,8 @@ export function win(b: Builder, x0: number, y0: number, x1: number, y1: number, 
     b.set(o.wall);
     return;
   }
-  const d = o.depth ?? 0.28;
-  const seg = rise > 0.05 ? (rise > 0.9 ? 12 : rise > 0.45 ? 8 : 6) : 0;
+  const d = o.depth ?? 0.42;
+  const seg = rise > 0.05 ? (rise > 1.1 ? 12 : rise > 0.7 ? 10 : rise > 0.45 ? 8 : 4) : 0;
   const curve = seg ? archCurve(x0, x1, ys, rise, seg) : null;
   b.set(o.wall);
   b.quad([x0, y0, 0], [x0, y0, -d], [x0, ys, -d], [x0, ys, 0], undefined, [0.9, 0.6, 0.55, 0.85]);
@@ -111,7 +112,6 @@ export function win(b: Builder, x0: number, y0: number, x1: number, y1: number, 
         const a = curve[i], c = curve[i + 1], e = out[i + 1], f = out[i];
         b.quad([a[0], a[1], p], [c[0], c[1], p], [e[0], e[1], p], [f[0], f[1], p], [[i * 0.3, 0], [i * 0.3 + 0.3, 0], [i * 0.3 + 0.3, ringW], [i * 0.3, ringW]]);
         b.quad([f[0], f[1], p], [e[0], e[1], p], [e[0], e[1], 0], [f[0], f[1], 0]);
-        b.quad([a[0], a[1], 0], [c[0], c[1], 0], [c[0], c[1], p], [a[0], a[1], p]);
       }
     } else b.aabb(x0 - 0.15, y1, 0, x1 + 0.15, y1 + ringW, 0.07, 'k');
   }
@@ -154,7 +154,7 @@ export function winRow(b: Builder, x0: number, x1: number, y0: number, y1: numbe
 /** Sloped canvas awning. */
 export function awning(b: Builder, x0: number, x1: number, y: number, col: number, out = 1.3, drop = 0.75) {
   if (b.lo) return;
-  const s = S('plaster', col, { rough: 0.9, wear: 0.25, glow: 0.12 });
+  const s = S('paint', col, { rough: 0.9, wear: 0.25, glow: 0.12 });
   const v = 0.28;
   b.set(s);
   b.quad([x0, y - drop, out], [x1, y - drop, out], [x1, y, 0], [x0, y, 0]);
@@ -167,7 +167,7 @@ export function awning(b: Builder, x0: number, x1: number, y: number, col: numbe
   b.face([x1, y - drop, 0], [x1, y - drop, out], [x1, y, 0]);
   b.face([x0, y - drop, out], [x0, y - drop, 0], [x0, y, 0]);
   if (b.hi) {
-    b.set(S('plaster', 0xcfc8b8, { rough: 0.9 }));
+    b.set(S('paint', 0xb8b2a4, { rough: 0.9 }));
     b.panel(x0, y - drop - v + 0.05, x1, y - drop - v + 0.09, out + 0.01);
     b.set(STEEL);
     for (const x of [x0 + 0.05, x1 - 0.05]) b.beam([x, y - drop - 0.5, 0], [x, y - drop, out - 0.03], 0.03);
@@ -186,14 +186,14 @@ export function shopRow(b: Builder, x0: number, x1: number, y0: number, y1: numb
   const r = rng((o.seed ?? 1) * 7919 + 17);
   const frame = o.frame ?? FRAME;
   const arch = o.arch ?? 0;
-  const wo: Win = { wall: o.wall, frame, ring: o.ring, trim: o.trim, arch, depth: o.depth ?? 0.45, cols: ww > 3 ? 3 : 2, rows: 1, style: 3, sill: false, key: arch > 0.5, ringW: 0.3 };
+  const wo: Win = { wall: o.wall, frame, ring: o.ring, trim: o.trim, arch, depth: o.depth ?? 0.6, cols: ww > 3 ? 3 : 2, rows: 1, style: 3, sill: false, key: arch > 0.5, ringW: 0.3 };
   const sy0 = y0 + 0.05;
   winRow(b, x0, x1, y0, y1, n, ww, sy0, top, wo);
   for (let i = 0; i < n; i++) {
     const cx = x0 + (i + 0.5) * bay, a = cx - ww / 2, c = cx + ww / 2;
     const k = Math.floor(r() * 1000);
     const col = o.awning === undefined ? AWNINGS[k % AWNINGS.length] : o.awning;
-    const z = b.hi ? -(o.depth ?? 0.45) : 0.05;
+    const z = b.hi ? -(o.depth ?? 0.6) : 0.05;
     const ys = top - arch * ww / 2;
     const tr = Math.min(y0 + 2.5, ys - 0.05);
     b.set(frame);
@@ -269,7 +269,7 @@ export function corbel(b: Builder, path: P2[], y: number, wall: Surf, cap: Surf 
 }
 
 /** Dentil course under a corbel, in the wall frame. */
-export function dentils(b: Builder, len: number, y: number, s: Surf, step = 0.45) {
+export function dentils(b: Builder, len: number, y: number, s: Surf, step = 0.6) {
   if (!b.hi) return;
   b.set(s);
   const n = Math.floor(len / step);
@@ -298,7 +298,7 @@ export function quoins(b: Builder, len: number, y0: number, y1: number, s: Surf)
   let i = 0;
   for (let y = y0; y < y1 - 0.3; y += 0.42, i++) {
     const w = i % 2 ? 0.4 : 0.7;
-    b.aabb(-0.04, y, -0.04, w, y + 0.38, 0.05, 'k'); b.aabb(len - w, y, -0.04, len + 0.04, y + 0.38, 0.05, 'k');
+    b.aabb(-0.04, y, -0.04, w, y + 0.38, 0.05, 'kl'); b.aabb(len - w, y, -0.04, len + 0.04, y + 0.38, 0.05, 'kr');
   }
 }
 
@@ -491,52 +491,45 @@ export function globeLamp(b: Builder, x: number, y: number, z: number, real = 0,
   if (!b.lo) {
     b.set(STEEL);
     b.lathe(x, y, z, [[0.2, 0], [0.17, 0.5], [0.09, 0.7], [0.07, h], [0.14, h + 0.1]], b.q(8, 5, 4));
-    b.set(lamp(0xfff0dc, 1.6));
-    b.sphere(x, y + h + 0.45, z, 0.32, b.q(10, 6, 4));
+    b.set(lamp(0xfff0dc, 0.7));
+    b.sphere(x, y + h + 0.4, z, 0.26, b.q(10, 6, 4));
     if (b.hi) {
       b.set(STEEL);
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI, ca = Math.cos(a), sa = Math.sin(a);
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI, ca = Math.cos(a), sa = Math.sin(a);
         for (const sg of [-1, 1]) {
-          const P = (t: number): V3 => { const r = 0.37 * Math.sin(t) * sg; return [x + ca * r, y + h + 0.45 - 0.4 * Math.cos(t), z + sa * r]; };
-          for (let k = 0; k < 4; k++) b.beam(P(0.3 + k * 0.65), P(0.3 + (k + 1) * 0.65), 0.025);
+          const P = (t: number): V3 => { const r = 0.32 * Math.sin(t) * sg; return [x + ca * r, y + h + 0.4 - 0.36 * Math.cos(t), z + sa * r]; };
+          for (let k = 0; k < 3; k++) b.beam(P(0.3 + k * 0.87), P(0.3 + (k + 1) * 0.87), 0.03);
         }
       }
-      b.cyl(x, y + h + 0.82, z, 0.06, 0.25, 6, 0.01);
+      b.cyl(x, y + h + 0.74, z, 0.06, 0.25, 6, 0.01);
       if (banner) {
         b.beam([x, y + 3.6, z], [x + 0.75, y + 3.6, z], 0.03);
-        b.set(S('plaster', banner, { rough: 0.9 }));
+        b.set(S('paint', banner, { rough: 0.9 }));
         b.aabb(x + 0.15, y + 2.0, z - 0.01, x + 0.7, y + 3.58, z + 0.01, '');
-        b.set(S('plaster', 0xd8d0c0));
+        b.set(S('paint', 0xd8d0c0));
         b.aabb(x + 0.3, y + 2.4, z - 0.015, x + 0.55, y + 3.2, z + 0.015, '');
       }
     }
   }
-  b.light(x, y + h + 0.45, z, 0xffdcb0, { intensity: real, range: 22, glare: 1.8 });
+  b.light(x, y + h + 0.45, z, 0xffdcb0, { intensity: real, range: 22, glare: 0.8 });
 }
 
-export function pot(b: Builder, x: number, y: number, z: number, r = 0.6, tall = false, flowers = 0) {
+export function pot(b: Builder, x: number, y: number, z: number, r = 0.6) {
   if (b.lo) return;
   b.set(S('concrete', 0xb8b2a8, { wear: 0.4 }));
-  b.lathe(x, y, z, [[r * 0.7, 0], [r, r * 1.1], [r * 1.04, r * 1.2], [r * 0.9, r * 1.2], [r * 0.88, r * 1.05]], b.q(12, 7, 5), { top: true });
-  if (tall) shrub(b, x, y + r, z, r * 0.8, 2.2, 0x7a9068);
-  else shrub(b, x, y + r * 0.95, z, r * 0.95, 0.8, flowers || 0x9aa888);
+  b.lathe(x, y, z, [[r * 0.7, 0], [r, r * 1.1], [r * 1.04, r * 1.2], [r * 0.9, r * 1.2], [r * 0.88, r * 1.05]], b.q(12, 7, 5));
+  b.set(SOIL); b.lathe(x, y + r * 1.05, z, [[r * 0.88, 0], [r * 0.5, 0.06], [0.01, 0.08]], b.q(12, 7, 5));
 }
 
-/** Raised planter bed with shrubs. */
+/** Raised planter bed; planting is left to the nature module. */
 export function bed(b: Builder, x0: number, z0: number, x1: number, z1: number, y: number, h = 0.6, wall: Surf = CONC) {
   b.solid((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, y - 1, y + h);
   b.set(wall); b.aabb(x0, y - 0.5, z0, x1, y + h, z1, 'bt');
-  b.set({ kind: 'foliage', color: 0x8a9a78 }); b.floor(x0, z0, x1, z1, y + h - 0.05);
+  b.set(SOIL); b.floor(x0, z0, x1, z1, y + h - 0.05);
   if (b.lo) return;
   b.set({ ...CONC, color: 0xb0aa9e });
   b.sweep(box2(x0, z0, x1, z1), y + h - 0.1, [[0, 0], [0.06, 0], [0.06, 0.14], [-0.25, 0.14], [-0.25, 0]]);
-  const w = x1 - x0, d = z1 - z0, L = Math.max(w, d), r = Math.min(1.1, Math.min(w, d) * 0.55);
-  const n = Math.max(1, Math.round(L / (r * 1.7)));
-  for (let i = 0; i < n; i++) {
-    const t = (i + 0.5) / n;
-    shrub(b, w > d ? x0 + w * t : (x0 + x1) / 2, y + h - 0.15, w > d ? (z0 + z1) / 2 : z0 + d * t, r * (0.85 + b.rand() * 0.3), 0.75);
-  }
 }
 
 export function bench(b: Builder, x: number, y: number, z: number, rot: number) {
@@ -557,13 +550,23 @@ export function cafeTable(b: Builder, x: number, y: number, z: number, col: numb
     b.cyl(x, y + 0.72, z, 0.45, 0.04, 10, 0.45, true, true);
     for (let i = 0; i < 3; i++) b.at(x, y, z, i * 2.1, () => { b.box(0, 0.42, 0.75, 0.4, 0.04, 0.4, ''); b.box(0, 0.46, 0.95, 0.4, 0.4, 0.03, ''); b.box(0, 0, 0.75, 0.05, 0.42, 0.05); });
   }
-  b.set(S('plaster', col, { rough: 0.9 }));
+  b.set(S('paint', col, { rough: 0.9 }));
   b.lathe(x, y + 2.1, z, [[1.4, 0], [1.4, 0.12], [0.05, 0.6]], 8, { flat: true });
-  b.set(S('plaster', col, { rough: 0.9, ao: 0.6 }));
+  b.set(S('paint', col, { rough: 0.9, ao: 0.6 }));
   b.lathe(x, y + 2.22, z, [[1.4, 0], [0.05, 0.47]], 8, { flat: true, inside: true });
 }
 
-export function rail(b: Builder, pts: V3[], h = 1.05) { if (!b.lo) railing(b, pts, h, STEEL, CUT.bars); }
+export function rail(b: Builder, pts: V3[], h = 1.05) {
+  if (b.lo) return;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], c = pts[i + 1], l = Math.hypot(c[0] - a[0], c[2] - a[2]);
+    if (l < 0.01) continue;
+    b.set(STEEL); b.beam([a[0], a[1] + h, a[2]], [c[0], c[1] + h, c[2]], 0.06);
+    if (b.hi) { const n = Math.ceil(l / 3); for (let k = i ? 1 : 0; k <= n; k++) { const t = k / n; b.box(a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t, 0.05, h, 0.05, 'bt'); } }
+    b.set({ ...STEEL, kind: 'cutout', aux: CUT.bars });
+    b.quad(a, c, [c[0], c[1] + h, c[2]], [a[0], a[1] + h, a[2]], [[0, 0], [l, 0], [l, h], [0, h]]);
+  }
+}
 
 /** String of festoon lights between two points. */
 export function festoon(b: Builder, a: V3, c: V3, sag = 1) {
@@ -572,6 +575,6 @@ export function festoon(b: Builder, a: V3, c: V3, sag = 1) {
   const P = (t: number): V3 => [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (c[2] - a[2]) * t];
   b.set(STEEL);
   for (let i = 0; i < 6; i++) b.beam(P(i / 6), P((i + 1) / 6), 0.02);
-  b.set(lamp(0xffc880, 1.4));
-  for (let i = 1; i < n; i += b.hi ? 1 : 2) { const p = P(i / n); b.box(p[0], p[1] - 0.14, p[2], 0.1, 0.12, 0.1, ''); }
+  b.set(lamp(0xffc880, 0.9));
+  for (let i = 1; i < n; i += b.hi ? 1 : 2) { const p = P(i / n); b.box(p[0], p[1] - 0.14, p[2], 0.1, 0.12, 0.1, 't'); }
 }
