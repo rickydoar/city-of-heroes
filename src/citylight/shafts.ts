@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { CityLightSettings } from './quality';
 import { FULLSCREEN_VERT, MAP_GLSL, shaderFailed, type CityLightUniforms, type PassRunner, type PostContext } from './glsl';
 
-const REACH = 3000;
+const REACH = 1600;
 
 interface DepthFormatGuess { type: THREE.TextureDataType; stencil: boolean }
 const GUESSES: DepthFormatGuess[] = [
@@ -108,7 +108,7 @@ float sceneDist(vec2 uv, vec3 vr) {
     z = exp2(d * log2(uDepthInfo.y + 1.0)) - 1.0;
   } else {
     bool rev = uDepthInfo.x > 1.5;
-    if (rev ? d <= 0.0 : d >= 0.999999) return -1.0;
+    if (rev ? d <= 0.0 : d >= 0.9999999) return -1.0;
     vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, rev ? d : d * 2.0 - 1.0, 1.0);
     z = -p.z / p.w;
   }
@@ -125,6 +125,15 @@ export class SunShafts {
   fogDensity = 0.00006;
   /** Higher values roll off bright in-scattering sooner. */
   shoulder = 6;
+  /** 0..1: how strongly beams stand out from even haze (rises as the sun gets low). */
+  contrast = 0;
+  shade = 0;
+  /** Sun direction the height map's shade was swept for, and a counter that changes with the map. */
+  readonly sweptSun = new THREE.Vector3(0, 1, 0);
+  mapVersion = 0;
+  private gapVersion = -1;
+  private gaps: THREE.WebGLRenderTarget;
+  private gapMat: THREE.ShaderMaterial;
   readonly hooked: boolean;
   enabled = true;
   useDepth = true;
@@ -132,6 +141,8 @@ export class SunShafts {
   onError?: (e: unknown) => void;
   private a: THREE.WebGLRenderTarget;
   private b: THREE.WebGLRenderTarget;
+  private wide: THREE.WebGLRenderTarget;
+  private spread: THREE.ShaderMaterial;
   private march: THREE.ShaderMaterial;
   private blur: THREE.ShaderMaterial;
   private comp: THREE.ShaderMaterial;
@@ -143,18 +154,62 @@ export class SunShafts {
   private unhook?: () => void;
   private vp = new THREE.Vector4();
 
-  constructor(private renderer: THREE.WebGLRenderer, private runner: PassRunner, u: CityLightUniforms, private s: CityLightSettings, private camera: THREE.Camera, private scene: THREE.Scene, host?: any) {
+  constructor(private renderer: THREE.WebGLRenderer, private runner: PassRunner, u: CityLightUniforms, private s: CityLightSettings, private camera: THREE.Camera, private scene: THREE.Scene, map: THREE.IUniform, host?: any) {
     this.depth = new DepthCapture(renderer);
     const rt = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
     this.a = rt();
     this.b = rt();
+    this.wide = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
     this.shared = {
       uDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
       uDepthInfo: { value: new THREE.Vector4() }, uEye: { value: new THREE.Vector3() }, uColor: { value: this.color },
     };
     const N = s.shaftSteps;
+    // For every column of the near map: how high the shade reaches on both sides across the sun.
+    // Sunlight below that height passes through a gap between buildings and reads as a beam.
+    const G = Math.min(s.mapSize, 640);
+    this.gaps = new THREE.WebGLRenderTarget(G, G, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    this.gapMat = new THREE.ShaderMaterial({
+      uniforms: { clMap: map, clNear: u.clNear, clFar: u.clFar, clSun: u.clSun, uAcross: { value: new THREE.Vector2(1, 0) }, uToward: { value: new THREE.Vector3() } },
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+${MAP_GLSL}
+uniform vec2 uAcross;
+uniform vec3 uToward; // xy towards the sun, z rise per metre
+void main() {
+  vec2 at = clNear.xy + vUv / clNear.z;
+  vec4 m = clMapAt(at);
+  float narrow = -100.0, wide = -100.0, l = -100.0, r = -100.0;
+  for (int i = 1; i <= 12; i++) {
+    float o = float(i) * 7.0;
+    l = max(l, clMapAt(at + uAcross * o).g);
+    r = max(r, clMapAt(at - uAcross * o).g);
+    if (i == 5) narrow = min(l, r);
+  }
+  wide = min(l, r);
+  // Beams are clearest just past the buildings that cut them and dissolve further downstream.
+  float fresh = 0.0;
+  float floorY = max(m.g, m.r);
+  if (wide > floorY + 4.0) {
+    for (int i = 0; i < 10; i++) {
+      if (fresh > 0.0) break;
+      float t = float(i) * 45.0;
+      vec2 up = at + uToward.xy * t;
+      float h = floorY + t * uToward.z + 8.0;
+      for (int j = 1; j <= 3; j++) {
+        vec2 o = uAcross * (float(j) * 26.0);
+        if (max(clMapAt(up + o).r, clMapAt(up - o).r) > h) fresh = max(fresh, 1.0 - float(i) / 10.0);
+      }
+    }
+  }
+  gl_FragColor = vec4(max(narrow, m.g - 20.0), max(wide, m.g - 20.0), fresh, 1.0);
+}`,
+      depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+    });
     this.march = new THREE.ShaderMaterial({
-      uniforms: { ...this.shared, clMap: u.clMap, clNear: u.clNear, clFar: u.clFar, clSun: u.clSun, uHaze: { value: new THREE.Vector4() }, uFogTex: { value: null } },
+      uniforms: { ...this.shared, clMap: map, clNear: u.clNear, clFar: u.clFar, clSun: u.clSun, uHaze: { value: new THREE.Vector4() }, uFogTex: { value: null }, uContrast: { value: 0 }, uGaps: { value: this.gaps.texture }, uAlong: { value: new THREE.Vector3(0, 1, 0) } },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: /* glsl */ `
 precision highp float;
@@ -163,8 +218,16 @@ ${MAP_GLSL}
 ${VIEW_GLSL}
 uniform vec4 uHaze; // street density, aerial density, shoulder, temporal offset
 uniform sampler2D uFogTex;
+uniform float uContrast;
+uniform highp sampler2D uGaps;
+uniform vec3 uAlong;
 const float DITHER[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
 float hg(float c, float g) { return (1.0 - g * g) / (4.0 * 3.14159265) * pow(1.0 + g * g - 2.0 * g * c, -1.5); }
+float hash(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
 void main() {
   ivec2 q = ivec2(gl_FragCoord.xy) & 3;
   float dither = fract((DITHER[q.y * 4 + q.x] + 0.5) / 16.0 + uHaze.w);
@@ -174,10 +237,19 @@ void main() {
   float d = mapped ? -1.0 : sceneDist(vUv, vr);
   float sky = d < 0.0 ? 1.0 : 0.0;
   float reach = d < 0.0 ? ${REACH}.0 : min(d, ${REACH}.0);
-  float sum = 0.0, thick = 0.0, start = 0.0;
+  float sum = 0.0, all_ = 0.0, beam = 0.0, thick = 0.0, start = 0.0;
+  // Frame across the sun's rays, for streaks that run along them.
+  vec3 ax = normalize(cross(uAlong, vec3(0.0, 1.0, 0.0)) + vec3(1e-4, 0.0, 0.0));
+  vec3 ay = cross(ax, uAlong);
+  bool beams = uContrast > 0.01;
+  float c = dot(dir, clSun.xyz);
+  // 1 looking into the sun, 0 from the side, where beams are softer and weaker.
+  float facing = smoothstep(0.9, 0.97, mix(dot(-uCamWorld[2].xyz, clSun.xyz), c, 0.1));
+  // At low sun spend the steps nearer the camera, where beams are resolved.
+  float span = beams && !mapped ? min(reach, mix(${REACH}.0, 1100.0, uContrast)) : reach;
   for (int i = 0; i < ${N}; i++) {
     float f = float(i + 1) / ${N}.0;
-    float end = f * f * reach;
+    float end = mix(f * f, f, 0.5) * span;
     float len = end - start;
     vec3 p = uEye + dir * mix(start, end, dither);
     vec4 m = clMapAt(p.xz);
@@ -187,47 +259,116 @@ void main() {
       break;
     }
     float y = max(p.y - m.b, 0.0);
-    // The sky already shows the glow of the air above the city.
-    float dens = uHaze.x * exp(y / -90.0) + uHaze.y * exp(max(p.y, 0.0) / -900.0) * (1.0 - sky);
-    float lit = smoothstep(m.g - 2.0, m.g + 2.0, p.y + 2.0);
+    // Street haze is weighted toward the near field, where shafts between buildings read.
+    float dens = uHaze.x * exp(y / -90.0) * mix(2.2, 0.7, smoothstep(150.0, 1200.0, start))
+      + uHaze.y * exp(max(p.y, 0.0) / -900.0) * (1.0 - sky);
+    float lit = smoothstep(m.g - 1.5, m.g + 1.5, p.y + 1.5);
     thick += dens * len;
-    sum += dens * len * lit * exp(-thick);
+    float seg = dens * len * exp(-thick);
+    sum += seg * lit;
+    all_ += seg;
+    if (beams && lit > 0.0) {
+      vec3 gapAt = textureLod(uGaps, (p.xz - clNear.xy) * clNear.z, 0.0).rgb;
+      vec2 top = gapAt.rg;
+      vec2 g = top - p.y;
+      // Shallow gaps between low roofs would only lay a sheet of light over them.
+      vec2 deep = smoothstep(vec2(4.0, 12.0), vec2(18.0, 45.0), top - max(m.g, m.r));
+      vec2 inside = smoothstep(mix(vec2(-4.0, -10.0), vec2(-2.0, -6.0), facing), mix(vec2(14.0, 32.0), vec2(8.0, 24.0), facing), g) * deep;
+      float gap = mix(mix(inside.x, inside.y, 0.3), max(inside.x, inside.y * 0.4), facing) * mix(0.15, 1.0, gapAt.b);
+      if (gap > 0.0) {
+        vec2 c2 = vec2(dot(p, ax), dot(p, ay));
+        float streak = mix(noise(c2 / vec2(23.0, 40.0) + 7.3), noise(c2 / vec2(7.0, 16.0)), mix(0.35, 0.65, facing));
+        streak = mix(mix(0.4, 0.2, facing), mix(1.7, 1.9, facing), smoothstep(mix(0.3, 0.36, facing), mix(0.76, 0.72, facing), streak));
+        float fall = exp(-start / 500.0) * (1.0 - smoothstep(500.0, 1000.0, start)) * smoothstep(0.0, 25.0, start + len * 0.5) * exp(y / -260.0);
+        beam += gap * lit * len * streak * fall;
+      }
+    }
     start = end;
   }
-  float phase = mix(hg(dot(dir, clSun.xyz), 0.7), 1.0 / (4.0 * 3.14159265), 0.35);
+  float phase = mix(hg(c, 0.7), 1.0 / (4.0 * 3.14159265), 0.35);
   float v = sum * phase;
   // Soft shoulder, for engines whose own fog already carries some of this glow.
   v /= 1.0 + v * uHaze.z;
+  float dark = 0.0, ray = 0.0;
+  if (beams) {
+    // At low sun, hold back even haze and bring out the beams between buildings.
+    float lobe = 0.5 + 0.6 * smoothstep(-0.3, 0.9, c) + 0.3 * pow(max(c, 0.0), 8.0);
+    // Seen from the side, beams scatter far less and stay off nearby facades.
+    lobe *= mix(0.4 * smoothstep(110.0, 340.0, reach), 1.0, facing);
+    float b = 1.0 - exp(-beam * uHaze.x * 12.0);
+    v = mix(v, v * 0.15, uContrast);
+    ray = b * lobe * uContrast;
+    dark = (1.0 - exp(-(all_ - sum) * 5.0)) * uContrast * (1.0 - b) * (1.0 - sky);
+  }
   #ifdef CL_FOG_TEX
-    v *= 1.0 - clamp(textureLod(uFogTex, vUv, 0.0).a, 0.0, 1.0);
+    float clearAir = 1.0 - clamp(textureLod(uFogTex, vUv, 0.0).a, 0.0, 1.0);
+    v *= clearAir; dark *= clearAir; ray *= clearAir;
   #endif
-  gl_FragColor = vec4(v, 0.0, 0.0, reach);
+  gl_FragColor = vec4(v, dark, ray, reach);
 }`,
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
     });
-    this.blur = new THREE.ShaderMaterial({
+    // Broad average of the beam signal, so that only what stands out from its surroundings is kept.
+    this.spread = new THREE.ShaderMaterial({
       uniforms: { uSrc: { value: this.a.texture } },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: /* glsl */ `
 precision highp float;
 uniform highp sampler2D uSrc;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy) * 8;
+  ivec2 last = textureSize(uSrc, 0) - 1;
+  vec2 sum = vec2(0.0);
+  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) sum += texelFetch(uSrc, min(at + ivec2(x, y) * 2 + (y & 1), last), 0).gb;
+  gl_FragColor = vec4(sum / 16.0, 0.0, 1.0);
+}`,
+      depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+    });
+    this.blur = new THREE.ShaderMaterial({
+      uniforms: { uSrc: { value: this.a.texture }, uWide: { value: this.wide.texture }, uSunUv: { value: new THREE.Vector4() } },
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: /* glsl */ `
+precision highp float;
+uniform highp sampler2D uSrc;
+uniform highp sampler2D uWide;
+uniform vec4 uSunUv; // xy sun position in uv, z aspect, w 1 when beams are on
 ${ALIKE}
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
-  ivec2 last = textureSize(uSrc, 0) - 1;
+  ivec2 size = textureSize(uSrc, 0);
+  ivec2 last = size - 1;
   float own = texelFetch(uSrc, at, 0).a;
-  vec2 sum = vec2(0.0);
+  vec4 sum = vec4(0.0);
   for (int y = -1; y <= 2; y++) for (int x = -1; x <= 2; x++) {
     vec4 o = texelFetch(uSrc, clamp(at + ivec2(x, y), ivec2(0), last), 0);
     float w = alike(own, o.a);
-    sum += vec2(o.r * w, w);
+    sum += vec4(o.rgb * w, w);
   }
-  gl_FragColor = vec4(sum.x / sum.y, 0.0, 0.0, own);
+  vec3 c = sum.xyz / sum.w;
+  if (uSunUv.w > 0.5) {
+    // Average across the rays on screen: overlapping beams that add up to a veil cancel out.
+    vec2 uv = gl_FragCoord.xy / vec2(size);
+    vec2 asp = vec2(uSunUv.z, 1.0);
+    vec2 rad = (uv - uSunUv.xy) * asp;
+    vec2 side = normalize(vec2(-rad.y, rad.x) + 1e-5) / asp;
+    vec2 avg = textureLod(uWide, uv, 0.0).rg;
+    for (int i = 1; i <= 4; i++) {
+      vec2 o = side * (0.025 * float(i));
+      avg += textureLod(uWide, uv + o, 0.0).rg + textureLod(uWide, uv - o, 0.0).rg;
+    }
+    avg /= 9.0;
+    float stand = max(c.z - avg.y * 0.95, 0.0);
+    float ray = stand * 0.6 + c.z * 0.005;
+    c.x += ray / (1.0 + ray * 5.5);
+    float ground = own < ${REACH - 1}.0 ? 1.0 : 0.0;
+    c.y = clamp(c.y * 0.5 + max(avg.y - c.z, 0.0) * 2.0 * ground, 0.0, 1.0);
+  }
+  gl_FragColor = vec4(c.xy, 0.0, own);
 }`,
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
     });
     this.comp = new THREE.ShaderMaterial({
-      uniforms: { ...this.shared, uSrc: { value: this.b.texture }, uGain: { value: 1 } },
+      uniforms: { ...this.shared, uSrc: { value: this.b.texture }, uGain: { value: 1 }, uShade: { value: 0 } },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: /* glsl */ `
 precision highp float;
@@ -237,6 +378,7 @@ ${ALIKE}
 uniform highp sampler2D uSrc;
 uniform vec3 uColor;
 uniform float uGain;
+uniform float uShade;
 void main() {
   ivec2 size = textureSize(uSrc, 0);
   bool mapped = uDepthInfo.x < 0.5;
@@ -245,18 +387,20 @@ void main() {
   vec2 at = vUv * vec2(size) - 0.5;
   ivec2 base = ivec2(floor(at));
   vec2 f = fract(at);
-  vec2 sum = vec2(0.0);
+  vec3 sum = vec3(0.0);
   for (int y = 0; y <= 1; y++) for (int x = 0; x <= 1; x++) {
     vec4 o = texelFetch(uSrc, clamp(base + ivec2(x, y), ivec2(0), size - 1), 0);
     float w = ((x == 1 ? f.x : 1.0 - f.x) * (y == 1 ? f.y : 1.0 - f.y) + 0.001) * (mapped ? 1.0 : alike(own, o.a));
-    sum += vec2(o.r * w, w);
+    sum += vec3(o.rg * w, w);
   }
-  gl_FragColor = vec4(min(uColor * (sum.x / sum.y), vec3(16.0)) * uGain, 0.0);
+  vec2 r = sum.xy / sum.z;
+  // Shaded air dims the scene a little, which separates beams without adding veil.
+  gl_FragColor = vec4(min(uColor * r.x, vec3(16.0)) * uGain, clamp(r.y * uShade * uGain, 0.0, 0.5));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`,
       transparent: true, depthTest: false, depthWrite: false, fog: false,
-      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
     const g = new THREE.BufferGeometry();
@@ -300,13 +444,37 @@ void main() {
     (this.shared.uCamWorld.value as THREE.Matrix4).copy(pc.matrixWorld);
     (this.shared.uEye.value as THREE.Vector3).setFromMatrixPosition(pc.matrixWorld);
     (this.march.uniforms.uHaze.value as THREE.Vector4).set(this.density, this.fogDensity, this.shoulder, (frame * 0.618034) % 1);
+    this.march.uniforms.uContrast.value = this.contrast;
+    if (this.contrast > 0.01 && this.gapVersion !== this.mapVersion) {
+      this.gapVersion = this.mapVersion;
+      const sd = this.sweptSun;
+      (this.gapMat.uniforms.uAcross.value as THREE.Vector2).set(-sd.z, sd.x).normalize();
+      const flat = Math.max(Math.hypot(sd.x, sd.z), 1e-3);
+      (this.gapMat.uniforms.uToward.value as THREE.Vector3).set(sd.x / flat, sd.z / flat, sd.y / flat);
+      (this.march.uniforms.uAlong.value as THREE.Vector3).copy(sd);
+      this.runner.run(this.gapMat, this.gaps);
+      if (shaderFailed(r, this.gapMat)) throw new Error('sun shaft gap shader failed');
+    }
+    this.comp.uniforms.uShade.value = this.shade;
     const lw = Math.max(8, Math.round(w * this.s.shaftScale)), lh = Math.max(8, Math.round(h * this.s.shaftScale));
-    if (this.a.width !== lw || this.a.height !== lh) { this.a.setSize(lw, lh); this.b.setSize(lw, lh); }
+    if (this.a.width !== lw || this.a.height !== lh) {
+      this.a.setSize(lw, lh); this.b.setSize(lw, lh);
+      this.wide.setSize(Math.ceil(lw / 8), Math.ceil(lh / 8));
+    }
+    // Where the rays converge on screen; with the sun behind, that is the opposite point.
+    const v = this.sunView.copy(this.sweptSun).transformDirection(this.inv.copy(pc.matrixWorld).invert());
+    const behind = v.z > 0;
+    if (behind) v.negate();
+    v.z = Math.min(v.z, -0.15);
+    v.applyMatrix4(pc.projectionMatrix);
+    (this.blur.uniforms.uSunUv.value as THREE.Vector4).set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, lw / lh, this.contrast > 0.01 ? 1 : 0);
   }
+  private sunView = new THREE.Vector3();
+  private inv = new THREE.Matrix4();
 
   private check() {
     const r = this.renderer;
-    if (shaderFailed(r, this.march) || shaderFailed(r, this.blur) || shaderFailed(r, this.comp)) throw new Error('sun shaft shader failed');
+    if (shaderFailed(r, this.march) || shaderFailed(r, this.blur) || shaderFailed(r, this.spread) || shaderFailed(r, this.comp)) throw new Error('sun shaft shader failed');
   }
 
   private fail(e: unknown) {
@@ -324,6 +492,7 @@ void main() {
       this.march.uniforms.uFogTex.value = this.host.pipeline?.atmos?.tFog?.value ?? null;
       this.comp.uniforms.uGain.value = 1;
       c.pass(this.march, this.a);
+      if (this.contrast > 0.01) c.pass(this.spread, this.wide);
       c.pass(this.blur, this.b);
       c.pass(this.comp, c.target);
       this.check();
@@ -349,6 +518,7 @@ void main() {
       const depth = this.useDepth && (!target || target.depthBuffer) ? this.depth.capture(target, w, h) : null;
       this.prepare(pc, depth, w, h);
       this.runner.run(this.march, this.a);
+      if (this.contrast > 0.01) this.runner.run(this.spread, this.wide);
       this.runner.run(this.blur, this.b);
       this.check();
       this.mode = depth ? 'depth' : 'heightmap';
@@ -366,7 +536,8 @@ void main() {
     this.unhook?.();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
-    this.a.dispose(); this.b.dispose();
+    this.a.dispose(); this.b.dispose(); this.wide.dispose(); this.spread.dispose();
+    this.gaps.dispose(); this.gapMat.dispose();
     this.march.dispose(); this.blur.dispose(); this.comp.dispose();
     this.depth.dispose();
   }

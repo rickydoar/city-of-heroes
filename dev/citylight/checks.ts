@@ -31,7 +31,9 @@ export async function runChecks(base: GameContext, city: City) {
   const failed = () => (renderer.info.programs as any[]).filter((p) => p.diagnostics?.runnable === false).length;
 
   {
-    const t = make();
+    // Bounds wider than one window, so the near map has to follow the camera.
+    const b = base.world.bounds;
+    const t = make({ world: { ...base.world, bounds: { ...b, maxX: b.maxX + 4000 } } });
     let chained = 0;
     const a = new THREE.MeshStandardMaterial();
     const prev = (s: any) => { chained++; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n// mine'); };
@@ -113,6 +115,40 @@ export async function runChecks(base: GameContext, city: City) {
     m.dispose!();
     ok('removes overlay', !t.scene.getObjectByName('citylight-shafts'));
   }
+  const vis = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  vis.needsUpdate = true;
+  for (const flag of ['', 'citylightVertex=1']) {
+    // Mirrors the world module's shared material, which hands its own canyon terms over through uExt.
+    const t = make({ params: new URLSearchParams(flag) });
+    const w = new THREE.MeshStandardMaterial();
+    let seen = '';
+    w.onBeforeCompile = (s) => {
+      s.uniforms.uExt = { value: 1 };
+      s.uniforms.tVis = { value: vis };
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uExt; uniform sampler2D tVis;')
+        .replace('#include <map_fragment>', 'diffuseColor.rgb *= mix(texture(tVis, vec2(0.5)).r, 1.0, uExt);');
+    };
+    t.scene.add(mesh(w));
+    const before = failed();
+    const m = await createCityLight(t.ctx); m.settle!();
+    const hook = w.onBeforeCompile;
+    w.onBeforeCompile = (s, r) => { hook.call(w, s, r); seen = s.fragmentShader; };
+    draw(t.scene, t.camera);
+    const st = m.stats!() as any;
+    ok(flag ? 'per-vertex fallback compiles' : 'world handover follows fade', failed() === before && seen.includes('(clParams.w * clParams.z)') && (st.perVertex > 0) === !!flag);
+    m.dispose!();
+  }
+  {
+    const info = { id: 42, footprint: [[580, -420], [620, -420], [620, -380], [580, -380]], baseY: 0, topY: 60, surface: 'concrete' };
+    const t = make({ world: { ...base.world, buildings: { near: () => [info], at: () => info } } });
+    const m: any = await createCityLight(t.ctx); m.settle!();
+    t.emit('building:damaged', { id: 42, collapsed: true });
+    ok('building:damaged targets footprint', m.dirty.length > 0 && m.dirty[0].x === 600);
+    m.settle!();
+    t.emit('building:restored', { id: 42 });
+    ok('building:restored targets footprint', m.dirty.length > 0 && m.dirty[0].x === 600);
+    m.dispose!();
+  }
   {
     const warn = console.warn; console.warn = () => {};
     const t = make({ world: { ...base.world, floorHeight: () => { throw new Error('x'); } } });
@@ -122,6 +158,6 @@ export async function runChecks(base: GameContext, city: City) {
     ok('fails safe on empty context', (n.stats!() as any).active === false);
     console.warn = warn;
   }
-  rt.dispose();
+  rt.dispose(); vis.dispose();
   return out;
 }

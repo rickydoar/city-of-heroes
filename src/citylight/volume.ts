@@ -3,13 +3,15 @@
 // and slice heights follow the terrain.
 import * as THREE from 'three';
 import type { CityLightSettings } from './quality';
-import { FULLSCREEN_VERT, MAP_GLSL, VOLUME_TOP, volumeLayout, shaderFailed, type CityLightUniforms, type PassRunner } from './glsl';
+import { FULLSCREEN_VERT, MAP_GLSL, VOLUME_TOP, atlasLayout, shaderFailed, type CityLightUniforms, type PassRunner } from './glsl';
 
+/** Owns the shared atlas and bakes the light volume into it. */
 export class LightVolume {
   readonly extent: number;
   readonly center = new THREE.Vector2();
   ready = false;
-  private front: THREE.WebGLRenderTarget;
+  private atlas: THREE.WebGLRenderTarget;
+  private copy: THREE.ShaderMaterial;
   private back: THREE.WebGLRenderTarget;
   private mat: THREE.ShaderMaterial;
   private band = -1;
@@ -18,22 +20,28 @@ export class LightVolume {
   private bakeVersion = -1;
   private height: number;
 
-  constructor(private renderer: THREE.WebGLRenderer, private runner: PassRunner, private u: CityLightUniforms, private s: CityLightSettings) {
-    const { cols, width, height } = volumeLayout(s);
+  constructor(private renderer: THREE.WebGLRenderer, private runner: PassRunner, private u: CityLightUniforms, private s: CityLightSettings, private map: { value: THREE.Texture | null }) {
+    const { cols, width, height, W, H } = atlasLayout(s);
     this.height = height;
     this.extent = s.volSize * s.volCell;
-    const make = () => new THREE.WebGLRenderTarget(width, height, {
+    const make = (w: number, h: number) => new THREE.WebGLRenderTarget(w, h, {
       type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
     });
-    this.front = make();
-    this.back = make();
+    this.atlas = make(W, H);
+    this.back = make(width, height);
+    this.copy = new THREE.ShaderMaterial({
+      uniforms: { uSrc: { value: null }, uOff: { value: new THREE.Vector2() } },
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: 'precision highp float; uniform highp sampler2D uSrc; uniform vec2 uOff; void main(){ gl_FragColor = texelFetch(uSrc, ivec2(gl_FragCoord.xy - uOff), 0); }',
+      depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+    });
     const first = 5;
     const growth = Math.pow(250 / first, 1 / (s.steps - 1));
     const C = s.volCell.toFixed(2), L = s.volLevels.toFixed(1), N = s.volSize.toFixed(1);
     this.mat = new THREE.ShaderMaterial({
       uniforms: {
-        clMap: u.clMap, clNear: u.clNear, clFar: u.clFar, clSun: u.clSun,
+        clMap: map, clNear: u.clNear, clFar: u.clFar, clSun: u.clSun,
         uOrigin: { value: new THREE.Vector2() },
         uSun: { value: new THREE.Vector3(0, 1, 0) },
       },
@@ -48,6 +56,7 @@ void main() {
   vec2 px = floor(gl_FragCoord.xy);
   vec2 tile = floor(px / ${N});
   float t = tile.y * ${cols}.0 + tile.x;
+  if (t >= ${L} * 2.0) { gl_FragColor = vec4(0.0); return; }
   bool wantBounce = t >= ${L};
   float level = wantBounce ? t - ${L} : t;
   vec2 cell = px - tile * ${N};
@@ -119,8 +128,20 @@ void main() {
 }`,
       depthTest: false, depthWrite: false, blending: THREE.NoBlending,
     });
-    u.clVolume.value = this.front.texture;
+    u.clAtlas.value = this.atlas.texture;
   }
+
+  private blit(src: THREE.Texture | null, y: number, w: number, h: number) {
+    this.copy.uniforms.uSrc.value = src;
+    (this.copy.uniforms.uOff.value as THREE.Vector2).set(0, y);
+    this.atlas.scissorTest = true;
+    this.atlas.scissor.set(0, y, w, h);
+    this.runner.run(this.copy, this.atlas);
+    this.atlas.scissorTest = false;
+    if (shaderFailed(this.renderer, this.copy)) throw new Error('atlas copy shader failed');
+  }
+  /** Copies the staged height maps into the atlas. */
+  uploadMap() { this.blit(this.map.value, 0, this.s.mapSize * 2, this.s.mapSize); }
 
   get baking() { return this.band >= 0; }
 
@@ -153,8 +174,7 @@ void main() {
     if (shaderFailed(this.renderer, this.mat)) throw new Error('light volume shader failed');
     this.band += count;
     if (y1 >= this.height) {
-      [this.front, this.back] = [this.back, this.front];
-      this.u.clVolume.value = this.front.texture;
+      this.blit(this.back.texture, this.s.mapSize, this.back.width, this.back.height);
       this.center.copy(this.bakeCenter);
       this.ready = true;
       this.band = -1;
@@ -162,7 +182,8 @@ void main() {
   }
 
   dispose() {
-    this.front.dispose();
+    this.atlas.dispose();
+    this.copy.dispose();
     this.back.dispose();
     this.mat.dispose();
   }
