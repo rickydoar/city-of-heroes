@@ -16,7 +16,7 @@ const CSS = `
 .mx-sub .who{display:block;font-size:.68em;letter-spacing:.16em;text-transform:uppercase;font-weight:700;margin-bottom:3px;color:#e9b872}
 .mx-sub.radio .txt{font-style:italic;color:#dfe8ee}
 .mx-sub.radio .who::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:7px;vertical-align:middle;animation:mx-blink 1s infinite}
-.mx-title{position:absolute;left:6vw;bottom:24vh;z-index:4;opacity:0;transition:opacity 1.2s;text-shadow:0 1px 3px rgba(0,0,0,.8),0 2px 18px rgba(0,0,0,.7)}
+.mx-title{position:absolute;left:6vw;bottom:30vh;z-index:4;opacity:0;transition:opacity 1.2s;text-shadow:0 1px 3px rgba(0,0,0,.8),0 2px 18px rgba(0,0,0,.7)}
 .mx-title::before{content:"";position:absolute;inset:-40% -25%;z-index:-1;background:radial-gradient(closest-side,rgba(0,0,0,.45),transparent)}
 .mx-title .k{font-size:clamp(11px,1.4vh,14px);letter-spacing:.42em;text-transform:uppercase;color:#e9b872;font-weight:600;margin-bottom:10px;display:flex;align-items:center;gap:14px}
 .mx-title .k::before{content:"";width:42px;height:1px;background:currentColor}

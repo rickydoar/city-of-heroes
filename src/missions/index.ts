@@ -68,6 +68,7 @@ class Missions implements MissionSystem, Env {
       ev.on('level:up', () => { if (this.running && this.gated) this.planMain(); }),
       ev.on('power:chosen', () => { if (this.running) this.refreshOffers(true); }),
       ev.onAny('boss:defeated', (e) => { if (this.boss && (e?.entity === this.boss || (!e?.entity && e?.kind === this.boss.kind))) this.bossDown(); }),
+      ev.onAny('boss:reset', (e) => { if (this.boss && e?.entity === this.boss) this.bossHalf = false; }),
       ev.onAny('game:reset', () => { if (this.running || this.origin || this.site) this.reset(); }),
       // F both interacts and grabs; an offered interaction takes precedence
       safe(() => ctx.kit.addModifier({ id: 'missions.interact', priority: 1000, before: (e) => { if (e.move === 'grab' && (this.active || this.grabLock > 0)) e.cancelled = true; } }), () => {}),
