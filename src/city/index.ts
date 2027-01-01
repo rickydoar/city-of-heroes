@@ -14,7 +14,7 @@ import { buildVehicles } from './models/vehicles';
 import { PropSys, Thing, propModel, vehicleModel } from './props';
 import { RoadNet, mkSample, sample } from './roads';
 import { Street } from './street';
-import { Survey } from './survey';
+import { Survey, findDecks } from './survey';
 import { Traffic } from './traffic';
 import { BUDGETS, R, U, clamp, smooth, tickSound } from './util';
 
@@ -221,6 +221,14 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
   any('powers:timeDilation', (e) => { slow = clamp(e.scale ?? 0.2, 0.02, 1); slowT = clamp(e.duration ?? 4, 0, 20); });
   any('preview:start', (e) => { const p = vec(e.at); if (p) quiet = { p, r: 30 }; });
   any('preview:end', () => { quiet = null; });
+  any('bridge:collapse', (e) => {
+    const p = vec(e.point); if (!p) return;
+    const r = clamp((e.length ?? 40) / 2, 8, 150);
+    traffic.gaps.push({ x: p.x, y: p.y, z: p.z, r, until: U.uTime.value + 240 });
+    for (const c of [...traffic.cars]) if (Math.abs(c.y - p.y) < 15 && Math.hypot(c.x - p.x, c.z - p.z) < r) { props.detach(c.t); c.t.spin.set(R.sym(1), 0, R.sym(1)); }
+    alarm(p, r + 100);
+  });
+  any('bridge:repair', () => { traffic.gaps.length = 0; });
   any('city:cheer', (e) => { cheerT = -10; cheer(vec(e.point) ?? undefined, e.radius ?? 50); });
   any('city:alarm', (e) => { const p = vec(e.point); if (p) alarm(p, e.radius ?? 40); });
   any('city:fx', (e) => {
@@ -379,6 +387,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
         const ex = w.exclusions ?? c.landmarks?.exclusions;
         if (Array.isArray(ex)) street.exclusions = ex;
         else street.exclusions = (ctx.world.landmarks ?? []).filter((l) => l.position && l.radius > 0).map((l) => ({ x: l.position.x, z: l.position.z, radius: Math.min(l.radius * 0.5, 40) }));
+        net.extra = findDecks(ctx);
         net.update(focus, true);
         populate();
         started = true; last.copy(focus);
@@ -388,6 +397,7 @@ export async function createCity(ctx: GameContext): Promise<{ city: CitySystem; 
         net.update(focus, true); populate();
       }
       last.copy(focus);
+      if (!net.extra.length && U.uTime.value < 3) { net.extra = findDecks(ctx); if (net.extra.length) net.update(focus, true); }
       if ((netT -= dt) <= 0 && !net.facts.known) { netT = net.edges.length ? 8 : 2; net.update(focus, true); } else net.update(focus);
       if ((scanT -= dt) <= 0) {
         scanT = 0.5;

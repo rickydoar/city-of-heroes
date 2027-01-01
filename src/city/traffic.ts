@@ -21,6 +21,9 @@ export class Traffic {
   private spawnT = 0;
   /** Extra obstacles (pedestrians in the road, etc). Fills distance ahead. */
   obstacle: (c: Car, fx: number, fz: number, look: number) => number = () => Infinity;
+  /** Collapsed bridge spans. */
+  gaps: { x: number; y: number; z: number; r: number; until: number }[] = [];
+  private inGap(x: number, y: number, z: number, pad = 0) { return this.gaps.some((g) => Math.abs(g.y - y) < 15 && Math.hypot(g.x - x, g.z - z) < g.r + pad); }
   hazards: { x: number; z: number; r: number; until: number }[] = [];
 
   constructor(private ctx: GameContext, private net: RoadNet, private props: PropSys, private models: Record<string, VehicleModel>, private list: VehicleModel[], private B: Budget) {}
@@ -96,6 +99,7 @@ export class Traffic {
       if (Math.hypot(c.x - A.x, c.z - A.z) < g + (c.m.len + m.len) / 2) return null;
     }
     for (const h of this.hazards) if (Math.hypot(h.x - A.x, h.z - A.z) < h.r + 20) return null;
+    if (this.gaps.length && this.inGap(A.x, A.y, A.z, 60)) return null;
     return this.spawnAt(m, e, dir, lane, s);
   }
 
@@ -132,6 +136,7 @@ export class Traffic {
       if (dot < 0.3 && isTrack(e.kind) && e.info) continue;
       let sc = dot * 1.5 + R.next() * 1.6 + (e.kind === c.e.kind ? 0.8 : 0);
       if (c.m.len > 7 && e.kind === 'street') sc -= 2;
+      if (e.info?.deck || c.e.info?.deck) sc += 2;
       if (sc > bs) { bs = sc; best = { e, dir, lane: c.m.kind === 'bus' ? e.lanes - 1 : Math.min(c.lane, e.lanes - (e.info?.transit && e.lanes > 1 ? 2 : 1)) }; }
     }
     return best;
@@ -139,6 +144,7 @@ export class Traffic {
 
   update(dt: number, focus: THREE.Vector3) {
     const now = U.uTime.value;
+    if (this.gaps.length && this.gaps[0].until < now) this.gaps.shift();
     if (this.hazards.length) this.hazards = this.hazards.filter((h) => h.until > now);
     this.spawnT -= dt;
     if (this.spawnT <= 0) { this.spawnT = 0.25; this.populate(focus, false); }
@@ -219,6 +225,10 @@ export class Traffic {
       for (const h of this.hazards) {
         const rx = h.x - c.x, rz = h.z - c.z, al = rx * fx + rz * fz;
         if (al > 0 && Math.abs(rx * fz - rz * fx) < h.r && al < h.r + 30) ob = Math.min(ob, al - h.r * 0.6);
+      }
+      for (const g of this.gaps) {
+        const rx = g.x - c.x, rz = g.z - c.z, al = rx * fx + rz * fz;
+        if (al > 0 && Math.abs(g.y - c.y) < 15 && Math.abs(rx * fz - rz * fx) < g.r + 10) ob = Math.min(ob, al - g.r - 8);
       }
       c.obst = ob - half;
     }

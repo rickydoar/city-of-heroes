@@ -79,6 +79,8 @@ export class RoadNet {
   survey: Survey | null = null;
   /** True once the loaded roads line up with surveyed San Francisco. */
   surveyed = false;
+  /** Extra roads outside world.roadsNear, such as bridge decks. */
+  extra: RoadPath[] = [];
   constructor(private world: WorldSystem, public radius: number) { this.facts = new RoadFacts(world); }
 
   floor(x: number, z: number, y: number) {
@@ -92,8 +94,10 @@ export class RoadNet {
     const R = this.radius * 1.5;
     let changed = false;
     for (const [k, r] of this.raws) if (r.maxX < p.x - R * 1.3 || r.minX > p.x + R * 1.3 || r.maxZ < p.z - R * 1.3 || r.minZ > p.z + R * 1.3) { this.raws.delete(k); changed = true; }
-    const list = this.world.roadsNear(p, R) ?? [];
+    let list = this.world.roadsNear(p, R) ?? [];
     const info = this.facts.lookup(p.x, p.z, R, list);
+    const more = this.extra.filter((d) => d.points.some((q) => Math.abs(q.x - p.x) < R && Math.abs(q.z - p.z) < R));
+    if (more.length) { list = [...list, ...more]; info.push(...this.facts.lookup(p.x, p.z, R, more)); }
     for (let i = 0; i < list.length; i++) {
       const rp = list[i];
       if (!rp?.points || rp.points.length < 2) continue;
@@ -146,10 +150,11 @@ export class RoadNet {
     // T junctions: an endpoint touching another path's interior
     const snapped = new Map<string, [number, number]>();
     for (const r of raws) for (const end of [0, 1]) {
+      if (r.info?.deck) continue;
       const j = end ? r.p.length - 3 : 0, x = r.p[j], y = r.p[j + 1], z = r.p[j + 2];
       let best = SNAP + 3, hit: [Raw, number, number, number] | null = null;
       segGrid.each(x, z, 8, ([o, i]) => {
-        if (o === r || group(o.kind) !== group(r.kind)) return;
+        if (o === r || o.info?.deck || group(o.kind) !== group(r.kind)) return;
         const P = o.p, k = i * 3, dx = P[k + 3] - P[k], dz = P[k + 5] - P[k + 2], l2 = dx * dx + dz * dz;
         const t = clamp(((x - P[k]) * dx + (z - P[k + 2]) * dz) / l2, 0, 1);
         const qx = P[k] + dx * t, qz = P[k + 2] + dz * t, d = Math.hypot(qx - x, qz - z);
@@ -162,7 +167,7 @@ export class RoadNet {
     for (const cell of segGrid.cells.values()) {
       for (let m = 0; m < cell.length; m++) for (let n = m + 1; n < cell.length; n++) {
         const [A, i] = cell[m], [B, k] = cell[n];
-        if (A === B || group(A.kind) !== group(B.kind)) continue;
+        if (A === B || A.info?.deck || B.info?.deck || group(A.kind) !== group(B.kind)) continue;
         const a = A.p, b = B.p, ai = i * 3, bi = k * 3;
         const rx = a[ai + 3] - a[ai], rz = a[ai + 5] - a[ai + 2], sx = b[bi + 3] - b[bi], sz = b[bi + 5] - b[bi + 2];
         const den = rx * sz - rz * sx;
@@ -213,6 +218,18 @@ export class RoadNet {
         this.addEdge(r, A, B, pts, old, from);
       }
     }
+    // Two-way decks land between a pair of carriageways: adopt those loose ends.
+    for (const e of this.edges) if (e.info?.deck) for (const n of [e.a, e.b]) {
+      if (n.edges.length > 1) continue;
+      const cand = this.nodes.filter((o) => o !== n && o.edges.length && o.edges.some((q) => q.kind === 'highway' || q.kind === 'major') && !o.edges.some((q) => q.info?.deck) && Math.abs(o.y - n.y) < 6)
+        .map((o) => ({ o, d: Math.hypot(o.x - n.x, o.z - n.z) })).filter((c) => c.d < (c.o.edges.length === 1 ? 16 : 8)).sort((a, b) => a.d - b.d);
+      for (const { o } of cand) {
+        if (n.edges.length > 1 && o.edges.length > 1) break;
+        for (const q of o.edges) { if (q.a === o) q.a = n; else q.b = n; n.edges.push(q); }
+        o.edges = [];
+        if (e.oneway) break;
+      }
+    }
     // Use surveyed controls only where they agree with the world's roads.
     let hits = 0, tried = 0;
     if (this.survey) for (const n of this.nodes) {
@@ -225,7 +242,7 @@ export class RoadNet {
       const roads = n.edges.filter((e) => isRoad(e.kind));
       if (roads.length >= 3) {
         const real = roads.filter((e) => !e.info?.service);
-        if (real.length < 3) { n.trim = 0; continue; } // driveway
+        if (real.length < 3 || roads.some((e) => e.info?.deck)) { n.trim = 0; continue; } // driveway or deck join
         const wmax = Math.max(...real.map((e) => e.width));
         n.trim = wmax / 2 + 1.5;
         if (this.surveyed) {

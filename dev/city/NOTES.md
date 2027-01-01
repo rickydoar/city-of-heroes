@@ -4,26 +4,65 @@
 ```ts
 import { createCity } from '@/city';
 const mod = await createCity(ctx); // { city, props, update, dispose }
+ctx.city = mod.city; ctx.props = mod.props;
 ```
-Traffic, parked cars, street props and pedestrians are generated from `ctx.world.roadsNear()` and streamed around the player. Assets load from `public/city/`. No extra runtime dependencies.
+Traffic, parked cars, street props and pedestrians are built from `ctx.world.roadsNear()` and streamed around the player. Boats follow `isWater`. Assets (15 MB) load from `public/city/`. No extra runtime dependencies. Construction touches only `scene`, `world`, `destruction` and `events`.
+
+## What it provides
+- Traffic with IDM car following, signals, stop signs, 25 vehicle types (Muni bus, robotaxi, taxi, emergency vehicles, cable car, streetcar) and parked cars.
+- Boats, ferries, gulls, pigeons and distant airliners.
+- Pedestrians that walk in pairs, chat, sit, wait at crossings, flee, cower, gawk and cheer.
+- About 60 street prop types, most of them loose and under 60 kg.
+- Rigid-body props, vehicle dents, broken glass, fire, explosions, hydrant geysers and sparking poles.
+- The shared debris, dust, glass and smoke service.
 
 ## Conventions
 - `destruction.debris(point, kind, amount, speed, dir)`: `amount` is roughly a chunk count (10 small hit, 50 wall breach, 200 floor collapse, 600+ tower); `speed` in m/s.
-- `props.spawn(kind, p, size)`: `size` is the largest dimension in meters. Kinds: `boulder`, `slab`, `rubble`, `ice`, `girder`, any vehicle or prop id (`car`, `bus`, `crate`, `barrel`, ...). Unknown kinds become rubble.
+- `props.spawn(kind, p, size, object?)`: `size` is the largest dimension in meters. Kinds: `boulder`, `slab`, `rubble`, `ice`, `girder`, `car`, or any model id (`bus`, `crate`, `barrel`, `bin`, ...). Unknown kinds become rubble. Mass is about 500 kg × size³ for rock.
+- `props.query` returns nearest first. `Prop.kind` is `car`, `bus`, `truck`, `tram`, `boat`, `lamppost`, `trafficlight`, `hydrant`, `sign`, `bin`, `crate`, `box`, `barrel`, `bench`, ...
 - `Prop.anchored` is true for fixed props (lamps, signals, hydrants, signs) until torn loose.
-- Surviving props keep `health >= 1`, including wrecks, so they stay grabbable. `health` is 0 only once removed.
-- Thrown props launched with damage fall at 9.81 m/s² to match the engine's aim lead.
+- `Prop.object` is a proxy at the centre of mass; rotating it rotates the prop.
+- Surviving props keep `health >= 1`, wrecks included, so they stay grabbable. `health` is 0 only once removed.
+- Props launched with damage info fall at 9.81 m/s² to match the aim lead used by the engine and powers. Other bodies fall at 20.
+- Unempowered `base.melee` hits only bruise vehicles. With `kit.stats.meleeDestruction > 0` they dent and throw them.
 - `world:destroyed.size` is emitted in meters (prop radius).
-- Nearby civilians are registered in `ctx.entities` with team `civilian`.
-- Extras on `ctx.city`: `cheer(point, radius)`, `fx`, `debug`.
+- The nearest civilians (16-40 by quality) are registered in `ctx.entities` with team `civilian`.
+- `city.density` scales traffic and crowds (0-2). `city.clear` removes traffic, people, props and fires in a radius.
+- Extras on `ctx.city`: `cheer(point, radius)`, `fx` (the effects service), `debug`.
+- Destroyed street furniture returns after 60 s when the player is over 90 m away.
+- Building collapse and rubble are left to `src/destruction`. Only when `world.buildings` is absent does this module add collapse dust and rubble on `world:destroyed`.
+
+## World data
+- Signals, stop signs, bus stops, hydrants, benches, meters and other furniture come from real survey data (`public/city/geo.bin`) when the world's roads line up with San Francisco. Elsewhere placement is procedural.
+- Optional `RoadPath` fields `oneway`, `lanes`, `bridge`, `sidewalk` are honored. Without them the module reads the same facts from the San Francisco world's internal road table (`world.data.r`, `world.col.roadsNear`) and matches its painted lanes, road lift (0.07 m) and sidewalk lift (0.16 m).
+- Props avoid `world.exclusions`.
+- Bridge traffic uses `decks` from `world.decks`, `ctx.decks`, `ctx.landmarks[].decks` or `window.__game.landmarks[].decks`.
 
 ## Events
-Emitted: `world:destroyed` (vehicle, prop), `city:explosion {point, radius, byPlayer}`, `city:hydrant {point}`, `city:propImpact {prop, point, normal, speed, power, by}`.
+Emitted:
+- `world:destroyed` (`vehicle`, `prop`)
+- `city:explosion { point, radius, byPlayer }`
+- `city:hydrant { point }`
+- `city:propImpact { prop, point, normal, speed, power, by }`
 
-Consumed: `world:destroyed`, `ability:cast`, `player:landed`, `entity:killed`, `level:up`, `challenge:completed`, `boss:spawned`, `powers:blackout {point, radius, duration}`, `building:damaged`, `city:cheer {point, radius}`, `city:alarm {point, radius}`, `city:fx {kind, point, size, radius, height, duration, surface}` where kind is explosion, collapse, splash, fire, smoke, geyser, sparks or steam.
+Consumed: `world:destroyed`, `ability:cast`, `player:landed`, `entity:killed`, `level:up`, `challenge:completed`, `boss:spawned`, `powers:blackout`, `powers:timeDilation`, `building:damaged`, `bridge:collapse`, `bridge:repair`, `preview:start`, `preview:end`, and:
+- `city:cheer { point?, radius? }`
+- `city:alarm { point, radius? }`
+- `city:fx { kind, point, size?, radius?, height?, duration?, surface? }`, kind one of `explosion collapse splash fire smoke geyser sparks steam`.
 
-## Harness
-`npm run dev`, open `/dev/city/`. `?q=low`, `?night`, `?plain`, `?manual`. `window.__game` exposes the systems.
+## Requested contract changes
+- Add optional `oneway`, `lanes`, `bridge`, `sidewalk` to `RoadPath`.
+- Forward landmark `decks` to `world.decks` in `mergeLandmarks`.
+- Document the units of `debris` `amount` and `world:destroyed.size`, and add optional `cheer` and `exclusions`.
 
 ## Known gaps
-Work in progress.
+- The player walks through parked cars and props; nothing collides the player with them.
+- Resting bodies don't stack on each other, and cars don't change lanes.
+- Cable cars, streetcars, boats and birds are modelled in code and look simpler than the sourced cars.
+- Traffic on the lower Bay Bridge deck can fail to cross the join from the viaduct.
+- Knocked-down pedestrians tip over rigidly.
+- Rebuilding the road graph costs about 10 ms every 90 m of travel.
+
+## Harness and tools
+`npm run dev`, then `/dev/city/`. Flags: `?q=low`, `?night`, `?plain`, `?manual`, `?sun=<rad>`. `window.__game` exposes `dbg`, `sim`, `look`, `hit`, `stats`.
+`dev/city/tools/` holds the offline converters (need `@gltf-transform/*`, `meshoptimizer`, `sharp`, numpy, Pillow, scipy).

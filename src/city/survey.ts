@@ -8,7 +8,7 @@ export interface RoadInfo {
   /** Painted layout: shoulder on each side and total lane count. */
   shoulder: number;
   service: boolean; steps: boolean; heavyRail: boolean; transit: boolean; bike: boolean;
-  walkW: number; cut0: number; cut1: number;
+  walkW: number; cut0: number; cut1: number; deck?: boolean;
 }
 
 /** Reads optional fields on RoadPath, or the San Francisco world's own road table when present. */
@@ -36,7 +36,9 @@ export class RoadFacts {
       }
       if (o.oneway !== undefined || o.lanes !== undefined) {
         const kind = ['highway', 'major', 'street', 'path', 'cablecar', 'rail'].indexOf(rp.kind);
-        return make(rp, kind, !!o.oneway, o.lanes ?? 0, !!o.bridge, o.sidewalk ?? true, 0, 3);
+        const r = make(rp, kind, !!o.oneway, o.lanes ?? 0, !!o.bridge, o.sidewalk ?? true, 0, 3);
+        r.deck = !!o.deck;
+        return r;
       }
       return null;
     });
@@ -84,4 +86,21 @@ export class Survey {
     return c;
   }
   any(x: number, z: number, r: number) { let n = 0; this.ctl.each(x, z, r, () => { n++; }); return n; }
+}
+
+/** Bridge decks published by the landmarks module, wherever the host exposes them. */
+export function findDecks(ctx: any): RoadPath[] {
+  const src: any[] = [];
+  const take = (o: any) => { if (Array.isArray(o)) for (const d of o) if (d?.points?.length > 1) src.push(d); };
+  take(ctx.world?.decks); take(ctx.decks);
+  for (const l of [ctx.landmarks, (globalThis as any).__game?.landmarks]) {
+    if (Array.isArray(l)) for (const s of l) take(s?.decks); else take(l?.decks);
+  }
+  return [...new Set(src)].map((d) => {
+    const one = d.oneway === true ? 1 : Number(d.oneway) || 0;
+    const width = d.width > 0 ? d.width : 18;
+    let lanes = Math.max(1, Math.min(5, Math.floor((width - 2) / 3.3)));
+    if (!one) lanes = Math.max(2, Math.min(6, Math.round((width - 2) / 6.2) * 2));
+    return { points: one < 0 ? [...d.points].reverse() : d.points, width, kind: d.kind ?? 'highway', oneway: !!one, lanes, bridge: true, sidewalk: false, deck: true } as RoadPath;
+  });
 }
