@@ -58,13 +58,14 @@ function patch(k: K, g: Vec3, r: number, life: number, dps = 8) {
 }
 
 /** Fire whirl: a spinning column of flame fed by its own updraft. */
-export function whirl(k: K, p: Vec3, r: number, h: number, life: number, dps: number, drift?: Vec3) {
-  const z = k.zone(p, { r, life, dps, ab: 'fire.whirl', pull: 9, decal: false, fx: 0.5,
+export function whirl(k: K, p: Vec3, r: number, h: number, life: number, dps: number, drift?: Vec3, bare = false) {
+  const z = k.zone(p, { r, life, dps, ab: 'fire.whirl', pull: 9, decal: false, fx: bare ? 0 : 0.5,
     tick: (z, ins) => { for (const e of ins) { k.afflict(e); k.push(e, V(rnd(-3, 3), 8, rnd(-3, 3))); } k.hub.ignite(z.p, r * 0.6, 3); k.impact(z.p, r, 10 + k.m * 15); },
     frame: (z, dt) => {
       const d = (z.data.dir ??= drift ? flat(drift.clone()) : V(rnd(-1, 1), 0, rnd(-1, 1)).normalize()) as Vec3;
       d.applyAxisAngle(UPV, Math.sin(z.t * 0.9) * dt * 0.8);
       z.p.addScaledVector(d, 4 * dt); z.p.y = k.hub.floor(z.p.x, z.p.z, z.p.y + 3);
+      if (bare) return;
       const g = easeOut(z.t * 1.5) * Math.min(1, (z.life - z.t) * 1.5);
       z.shapes.forEach((s, i) => { s.mesh.position.copy(z.p); const w = r * (0.8 - i * 0.3) * g + 0.01; s.mesh.scale.set(w, h * g + 0.01, w); s.mesh.rotation.y += dt * (4 + i * 3); });
       for (let i = k.fx.n((110 + h * 4) * dt * g); i > 0; i--) {
@@ -78,21 +79,21 @@ export function whirl(k: K, p: Vec3, r: number, h: number, life: number, dps: nu
         else k.fx.emit(P.smoke, x, z.p.y + h * g * rnd(0.75, 1), zz, { vx: -s * 6, vy: 8, vz: c * 6, drag: 0.8, s0: r * 0.6, s1: r * 1.6, life: 3.5, col: SOOT, a: 0.6, heat: 1 });
       }
     } });
-  for (let i = 0; i < 2; i++) z.shapes.push(k.fx.shape('column', 'fire', p, { geo: 'funnel', life: Infinity, disp: 0.3, flow: [1.0 + i * 0.5, -0.9], i: 1.1 + i * 0.3 }));
-  k.fx.light(above(p, h * 0.3), F.hex, 6, h * 2.5, life);
+  if (!bare) for (let i = 0; i < 2; i++) z.shapes.push(k.fx.shape('column', 'fire', p, { geo: 'funnel', life: Infinity, disp: 0.3, flow: [1.0 + i * 0.5, -0.9], i: 1.1 + i * 0.3 }));
+  if (!bare) k.fx.light(above(p, h * 0.3), F.hex, 6, h * 2.5, life);
   k.sound('fire.loop', p, 1, 0.6);
   return z;
 }
 
 /** A front of flame racing along the ground. */
-export function fireFront(k: K, from: Vec3, dir: Vec3, len: number, w: number, dmg: number, o: { speed?: number; destr?: number; world?: boolean } = {}) {
+export function fireFront(k: K, from: Vec3, dir: Vec3, len: number, w: number, dmg: number, o: { speed?: number; destr?: number; world?: boolean; step?: (p: Vec3, j: number) => void } = {}) {
   k.wave(from, dir, len, w, dmg, { el: 'fire', speed: o.speed ?? 30, gap: 2.5, world: o.world ?? true, destr: o.destr ?? 8 + dmg * 0.4, up: 7, kb: 6, each: (e) => k.afflict(e, 1.5),
-    step: (p, j) => {
+    step: o.step ?? ((p, j) => {
       flames(k.fx, above(p, w * 0.4), 4, w * 0.5, 3, 1.1, w * 0.6);
       if (j % 2 === 0) fireball(k.fx, above(p, 1), 2, w * 0.6, 4, 0.9);
       if (j % 2 === 0) { k.fx.decal(D.scorch, p, w * 1.3, 8, WHITE, 1.2); smoke(k.fx, above(p, w), 1, w, SOOT, 2, 3, 0.6, 1); }
       if (j % 4 === 0) fireSparks(k.fx, above(p, 1), 10, 12);
-    } });
+    }) });
 }
 
 export const fire = makePower({

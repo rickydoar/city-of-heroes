@@ -1,5 +1,5 @@
 // 2D fluid simulation of the fire used by the synergy effects. Driven by bake_fire.py.
-// usage: fire_sim wing|trail|wall W H frames warmup seed out.raw [key=value ...]
+// usage: fire_sim wing|trail|wall|plume W H frames warmup seed out.raw [key=value ...]
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
   string mode = argv[1]; W = atoi(argv[2]); H = atoi(argv[3]); int N = atoi(argv[4]), warm = atoi(argv[5]); seed = atoi(argv[6]);
   for (int i = 8; i < argc; i++) { char* e = strchr(argv[i], '='); *e = 0; P[argv[i]] = atof(e + 1); }
   for (F* f : {&Q, &U, &V, &T, &D, &Pr, &t1, &t2, &t3, &GX, &GY, &E, &C, &SRC, &COOL}) f->assign(W * H, 0);
-  float sc = W / 527.f; if (mode == "trail") sc = H / 192.f; if (mode == "wall") sc = H / 256.f;
+  float sc = W / 527.f; if (mode == "trail") sc = H / 192.f; if (mode == "wall") sc = H / 256.f; if (mode == "plume") sc = W / 256.f;
   float speed = p("speed", 5) * sc, guide = p("guide", 0.04f), eps = p("vort", 0.35f), turb = p("turb", 0.5f) * sc, cool = p("cool", 0.02f), tf = p("tf", 0.04f) / sc;
   int sub = p("sub", 2);
   float off = rnd() * 100;
@@ -126,6 +126,7 @@ int main(int argc, char** argv) {
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
       int k = I(x, y);
       if (mode == "trail") { GX[k] = 1; GY[k] = 0; E[k] = (float)x / W; COOL[k] = 1 + 4 * ss(0.7f, 1, E[k]); float e = fabs((float)y / H - 0.5f) * 2; COOL[k] += 8 * ss(0.6f, 1, e); GY[k] = ((float)y / H - 0.5f) * p("spread", 0.3f) * (1 - ss(0.5f, 0.9f, e)) - ((float)y / H - 0.5f) * ss(0.5f, 1, e); }
+      else if (mode == "plume") { float e = ((float)x / W - 0.5f) * 2; E[k] = 1 - (float)y / H; GX[k] = -e * p("pinch", 0.25f); GY[k] = -1; COOL[k] = 1 + 5 * ss(0.65f, 1, E[k]) + 6 * ss(0.55f, 1, fabs(e)); }
       else { GX[k] = 0; GY[k] = -1; E[k] = 1 - (float)y / H; COOL[k] = 1 + 4 * ss(0.7f, 1, E[k]); }
     }
   }
@@ -172,6 +173,14 @@ int main(int argc, char** argv) {
           float adv_ = (fr * sub + s) * speed * tf; float n = fbm((x * tf - adv_) * 0.45f, y * tf * 1.4f, tm * 0.6f), m = vn(x * tf * 0.4f - adv_ * 0.4f, 7.f, tm * 0.3f);
           float d = hypot(dx, dy);
           SRC[I(x, y)] = core * (1 - u * 0.6f) * ss(1.1f, 0.2f, d + (0.5f - m) * 0.8f) * (0.4f + 1.1f * ss(0.38f, 0.64f, n)) * ss(1, 0.75f, u);
+        }
+      } else if (mode == "plume") {
+        float adv_ = (fr * sub + s) * speed * tf;
+        for (int y = H * 0.3f; y < H; y++) for (int x = 0; x < W; x++) {
+          float v = 1 - (float)y / H, u = v / p("sl", 0.5f), e = fabs((float)x / W - 0.5f) * 2;
+          float n = fbm(x * tf * 1.3f, (y * tf + adv_) * 0.6f, tm * 0.6f), m = vn((y * tf + adv_) * 0.4f, 7.f, tm * 0.4f);
+          float R = p("sr", 0.6f) * (1 - u * 0.6f);
+          SRC[I(x, y)] = core * (1 - u * 0.5f) * ss(1.1f, 0.2f, e / max(R, 0.05f) + (0.5f - m) * 0.8f) * (0.4f + 1.1f * ss(0.38f, 0.64f, n)) * ss(1, 0.7f, u);
         }
       } else {
         for (int y = H * 0.6f; y < H; y++) for (int x = 0; x < W; x++) {

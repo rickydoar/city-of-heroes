@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import type { Vec3 } from '@/contracts';
 import type { K } from '../core/kit';
 import { D, Fx, P, V, WHITE, easeOut, randDir, rnd } from '../fx/fx';
-import { PAL, SOOT, embers, fireSparks, flash, haze, lens } from '../fx/recipes';
+import { PAL, embers, fireSparks, flash, haze, lens } from '../fx/recipes';
 import { refractive } from '../fx/refract';
-import { EMBER, GOLD, S, SPARK, Strips, TAU, Wake, grid, wingTex, live, mat, mesh, smooth, uni, up } from './common';
+import { EMBER, GOLD, S, SPARK, Strips, TAU, Wake, wingTex, live, mat, mesh, smooth, uni, up } from './common';
 import { HeroLight } from './herolight';
+import { ASH, calm, wall } from './pieces';
+import { SP, sprites } from './sprites';
 
 const F = PAL.fire;
 
@@ -178,45 +180,6 @@ class Wings {
 }
 
 // ---------- blast pieces ----------
-const RING_VS = /* glsl */`
-uniform float uR, uH, uTime;
-varying vec2 vUv; varying float vZ;
-void main(){
-  vUv = uv;
-  float a = uv.x*6.28318;
-  float r = uR*(1. + uv.y*0.12) + sin(a*7.+uTime*3.)*uH*0.15;
-  vec3 p = vec3(cos(a)*r, uv.y*uH, sin(a)*r);
-  vec4 mv = modelViewMatrix*vec4(p,1.); vZ=-mv.z;
-  gl_Position = projectionMatrix*mv;
-}`;
-const RING_FS = /* glsl */`
-uniform float uA, uSeed, uRep, uHeat;
-varying vec2 vUv; varying float vZ;
-void main(){
-  vec2 uv = vec2(vUv.x*uRep + uSeed, vUv.y*0.45 - uTime*1.3);
-  vec3 a = fl(uv); vec3 b = fl(uv*vec2(2.,1.5)+vec2(a.g*0.1,-uTime*0.6));
-  float big = fl(vec2(vUv.x*uRep*0.5+uSeed*2., 0.3+uTime*0.1)).g;
-  float n = a.r*0.8+b.r*0.5+b.b*0.3;
-  float h = vUv.y/(0.45+big*0.9);
-  float T = clamp((1.-h)*1.1 + (n-0.55)*1.5 - 0.1, 0., 1.6)*smoothstep(0.,0.08,vUv.y)*smoothstep(1.,0.7,vUv.y);
-  gl_FragColor = fireOut(T*uA*uHeat, 0.5)*softDepth(vZ,1.2)*smoothstep(2.,9.,vZ);
-  /*OUT*/
-}`;
-let ringGeo: THREE.BufferGeometry | null = null;
-/** Expanding wall of flame rolling over the ground. */
-export function fireRing(fx: Fx, g: Vec3, r: number, h: number, life: number, heat = 1) {
-  ringGeo ??= grid(96, 6, (u, v, o) => o.set(u, v, 0));
-  const u = { uR: uni(1), uH: uni(h), uA: uni(1), uSeed: uni(rnd(0, 5)), uRep: uni(Math.max(2, Math.round(r / 3))), uHeat: uni(heat) };
-  const m = mat(fx, RING_VS, RING_FS, u), o = mesh(fx, ringGeo, m, 6);
-  o.position.copy(g); o.position.y -= 0.2;
-  live(fx, o, (_, t) => {
-    const k = t / life; if (k >= 1) return false;
-    u.uR.value = r * (0.12 + 0.88 * easeOut(k * 1.15));
-    u.uH.value = h * (0.5 + 0.7 * Math.sin(Math.min(1, k * 1.3) * 3.1));
-    u.uA.value = 1.15 * (1 - smooth(0.35, 1, k));
-  }, { done: () => m.dispose() });
-}
-
 /** Burning feathers flung out of a blast, tumbling down as they burn away. */
 export function plumeBurst(fx: Fx, c: Vec3, n: number, speed: number, size = 1, floor = c.y - 2, bias?: Vec3) {
   const N = Math.max(4, fx.n(n));
@@ -298,7 +261,7 @@ export class Phoenix {
     flash(fx, c, F.a, 4, 0.35, 1.2);
     fireSparks(fx, c, 50, 18); embers(fx, c, 40, 10);
     plumeBurst(fx, c, 10, 18, 0.6, g.y, dir);
-    if (c.y - g.y < 6) { fireRing(fx, g, 7, 1.6, 0.7); fx.decal(D.scorch, g, 5, 8, WHITE, 1.2); fx.decal(D.light, g, 12, 0.8, F.a, 1.2); }
+    if (c.y - g.y < 6) { wall(fx, g, { r: 7, h: 2, life: 0.7 }); fx.decal(D.scorch, g, 5, 8, WHITE, 1.2); fx.decal(D.light, g, 12, 0.8, F.a, 1.2); }
     lens(fx, c, 8, 0.5, 1);
   }
   steer(dir: Vec3) { this.dir.copy(dir); }
@@ -385,6 +348,7 @@ export class Phoenix {
 
   /** Fire pouring off the wake onto the street below. */
   scorch(g: Vec3) {
+    calm(this.k, g, 30, 4, { id: 'syn.phoenixWings', dust: 0.3, fire: 0.4, debris: 0.5 });
     const fx = this.k.fx;
     for (let i = fx.n(4); i > 0; i--) { const s = rnd(0.9, 1.7); fx.emit(P.flame, g.x + rnd(-1.8, 1.8), g.y + s, g.z + rnd(-1.8, 1.8), { vy: 2.5, s0: s, s1: s * 0.8, life: rnd(0.7, 1.2), floor: g.y }); }
     embers(fx, up(g, 1), 6, 6, EMBER, 1.5);
@@ -394,6 +358,7 @@ export class Phoenix {
   finish(c: Vec3, g: Vec3 | null) {
     const k = this.k, fx = k.fx;
     this.active = false; this.want = 0; this.vis = 0;
+    calm(k, c, 40, 8);
     const from = this.w.obj.position.clone(), to = up(c, 2), hit = to.clone().sub(from);
     const ghost = new Wings(fx), span = this.span;
     ghost.u.uOpen.value = 1; ghost.u.uPhase.value = this.w.u.uPhase.value;
@@ -415,7 +380,9 @@ export class Phoenix {
     lens(fx, to, 18, 0.6, 1.3);
     fx.sfx?.shockwave(to, 0.8, 0.7, 30); fx.shake(0.6, 0.6);
     fx.sound('explosion.medium', to, 0.8, 1);
-    fx.at(P.blast, up(c, g ? 5 : 2), { vy: 4, s0: 9, s1: 14, life: 2.6, col: SOOT, a: 1.15, heat: 1.15, floor: g?.y });
+    const sp = sprites(fx);
+    if (g) sp.add(SP.blast, { p: up(g, -1), s0: 16, s1: 22, life: 2.4, col: ASH, a: 0.6, heat: 1, f0: 0.08, f1: 0.9 });
+    else sp.add(SP.air, { p: to, s0: 14, s1: 20, life: 2, col: ASH, a: 0.55, heat: 1, f0: 0.08, f1: 0.85 });
     const fwd = hit.clone().setY(0).normalize(), side = V(-fwd.z, 0, fwd.x);
     // The blast opens outward in the shape of the wings.
     for (const sd of [-1, 1]) for (let i = 0; i < 6; i++) {
@@ -424,21 +391,20 @@ export class Phoenix {
         const sp = rnd(18, 34);
         fx.at(P.streak, to, { vx: d.x * sp, vy: d.y * sp, vz: d.z * sp, drag: 3.2, g: -3, s0: rnd(1.2, 2), s1: rnd(2.2, 3.2), life: rnd(0.6, 1), spin: 0.07, delay: 0.05 + i * 0.02, floor });
       }
-      fx.at(P.puff, to.clone().addScaledVector(d, 3), { vx: d.x * 16, vy: d.y * 16, vz: d.z * 16, drag: 3, g: -3, s0: 2, s1: 4.2, life: rnd(0.9, 1.3), delay: 0.08, floor, a: 0.85 });
+      if (i % 2 === 0) sp.add(SP.air, { p: to.clone().addScaledVector(d, 3), v: d.clone().multiplyScalar(18), drag: 3, s0: 5, s1: 8, life: rnd(0.9, 1.3), col: ASH, a: 0.35, heat: 1, f0: 0.1, f1: 0.65, delay: 0.08 });
     }
     plumeBurst(fx, to, 26, 34, 1.5, floor);
     fireSparks(fx, to, 90, 34); embers(fx, to, 90, 20, EMBER, 3);
-    for (let i = fx.n(8); i > 0; i--) { const d = randDir(); fx.emit(P.smoke, to.x + d.x * 5, to.y + 3 + Math.abs(d.y) * 4, to.z + d.z * 5, { vx: d.x * 3, vy: rnd(3, 6), vz: d.z * 3, drag: 1, g: -1, s0: 3.5, s1: 8, life: rnd(3, 4.5), col: SOOT, a: 0.5, heat: 1, delay: rnd(0.4, 0.9) }); }
+    for (let i = fx.n(8); i > 0; i--) { const d = randDir(); sp.add(SP.puff, { p: V(to.x + d.x * 5, to.y + 3 + Math.abs(d.y) * 4, to.z + d.z * 5), v: V(d.x * 3, rnd(3, 6), d.z * 3), drag: 1, g: -1, s0: 4, s1: 9, life: rnd(2.5, 3.5), col: ASH, a: 0.45, heat: 1, f0: 0.2, delay: rnd(0.5, 1) }); }
     haze(fx, up(to, 4), 12, 2);
     if (g) {
-      fireRing(fx, g, 15, 4.5, 1.1);
-      fireRing(fx, g, 9, 6, 0.8, 1.1);
+      wall(fx, g, { r: 15, h: 5, life: 1.1, a: 1.1 });
+      wall(fx, g, { r: 9, h: 7, life: 0.9, a: 1.15 });
+      sp.add(SP.plume, { p: up(g, -1), s0: 7, s1: 8, stretch: 1.7, life: 1.4, a: 1.1, cool: 0.4, fin: 0.08, fout: 0.6 });
       fx.decal(D.light, g, 22, 1.2, GOLD, 1.4);
       fx.decal(D.scorch, g, 11, 16, WHITE, 1.3);
       fx.decal(D.crack, g, 8, 12, F.a, 1.2);
       fx.debris('rubble', up(g, 0.5), 12, 12, 0.12, { floor: g.y, life: 2 });
-      // Rising column.
-      for (let i = fx.n(26); i > 0; i--) { const y = rnd(0, 1); fx.emit(P.streak, g.x + rnd(-2, 2), g.y + 1 + y * 4, g.z + rnd(-2, 2), { vx: rnd(-3, 3), vy: rnd(16, 30), vz: rnd(-3, 3), drag: 2.2, s0: 1.6, s1: 3, life: rnd(0.7, 1.2), spin: 0.06, delay: y * 0.25, floor: g.y }); }
     }
   }
 }

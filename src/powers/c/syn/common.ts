@@ -9,6 +9,12 @@ export const flowTex = () => tex('flow.jpg', { fill: [90, 100, 50] });
 export const tongueTex = () => tex('tongues.jpg', { clamp: true, fill: [0, 0, 0] });
 export const wingTex = () => tex('wingfire.jpg', { clamp: true, fill: [0, 0, 0] });
 export const trailTex = () => tex('trailfire.jpg', { clamp: true, fill: [0, 0, 0] });
+export const wallTex = () => tex('wallfire.jpg', { clamp: true, fill: [0, 0, 0] });
+export const plumeTex = () => tex('plumefire.jpg', { clamp: true, fill: [0, 0, 0] });
+export const volTex = () => tex('volumes.jpg', { clamp: true, fill: [0, 0, 0] });
+export const fracTex = () => tex('fracture.jpg', { fill: [40, 20, 110] });
+// Start loading with the module so the first cast has its textures.
+for (const f of [flowTex, tongueTex, wingTex, trailTex, wallTex, plumeTex, volTex, fracTex]) f();
 export const lin = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 export const EMBER = lin(1, 0.34, 0.06), SPARK = lin(1, 0.52, 0.16), GOLD = lin(1, 0.42, 0.08);
 export const up = (p: Vec3, y: number) => V(p.x, p.y + y, p.z);
@@ -52,6 +58,22 @@ float simFire(sampler2D s, vec2 g, float f, vec2 uv, float lod){
 }
 float trailFire(float f, vec2 uv){ return simFire(uTrail, vec2(2.,8.), f, uv, 0.3); }
 float wingFire(float f, vec2 uv){ return simFire(uWing, vec2(4.,4.), f, uv, 0.3); }
+uniform sampler2D uWall, uPlume, uVol, uFrac;
+// Wall of flame, tiling along x; y = 0 at the base.
+float wallFire(float f, vec2 uv){ return simFire(uWall, vec2(4.), f, vec2(fract(uv.x), uv.y), 0.5); }
+float plumeFire(float f, vec2 uv){ return simFire(uPlume, vec2(8.,2.), f, uv, 0.5); }
+// Volumes (dev/powers-c/bake/pack_syn.py): heat, shading, opacity.
+vec3 volCell(float i, vec2 uv){
+  vec2 c = vec2(mod(i,16.), 7.-floor(i/16.));
+  return textureLod(uVol, (c+uv)/vec2(16.,8.), 0.3).rgb;
+}
+vec3 vol(float q, float f, vec2 uv, bool loop){
+  uv = clamp(uv, 0.01, 0.99);
+  f = loop ? mod(f,32.) : clamp(f,0.,30.999);
+  float i = floor(f), j = loop ? mod(i+1.,32.) : i+1.;
+  return mix(volCell(q*32.+i,uv), volCell(q*32.+j,uv), f-i);
+}
+vec3 frac3(vec2 uv){ return texture2D(uFrac, uv).rgb; }
 uniform sampler2D uTongue;
 vec3 tongueCell(float i, vec2 uv){
   vec2 c = vec2(mod(i,8.), 7.-floor(i/8.));
@@ -78,7 +100,7 @@ function reg(fx: Fx) {
   const uDepth = { value: fx.shared.uNoise.value as THREE.Texture }, uDepthP = { value: new THREE.Vector4() }, vp = new THREE.Vector4();
   const live = new Set<() => void>(), kept = new Set<() => void>();
   r = {
-    depth: { uDepth, uDepthP, uFlow: flowTex(), uTongue: tongueTex(), uWing: wingTex(), uTrail: trailTex() }, live, kept,
+    depth: { uDepth, uDepthP, uFlow: flowTex(), uTongue: tongueTex(), uWing: wingTex(), uTrail: trailTex(), uWall: wallTex(), uPlume: plumeTex(), uVol: volTex(), uFrac: fracTex() }, live, kept,
     bind: (rd, _s, cam) => {
       const d = (fx.ctx.render as { depthTexture?: THREE.Texture } | undefined)?.depthTexture, c = cam as THREE.PerspectiveCamera;
       rd.getCurrentViewport(vp);
@@ -100,6 +122,8 @@ export function mat(fx: Fx, vs: string, fs: string, u: U = {}, o: Partial<THREE.
     uniforms: { ...fx.shared, ...reg(fx).depth, ...u }, ...o,
   });
 }
+export const shared = (fx: Fx) => reg(fx).depth;
+export const bindDepth = (fx: Fx) => reg(fx).bind;
 export const uni = <T>(value: T) => ({ value });
 
 export function mesh(fx: Fx, geo: THREE.BufferGeometry, m: THREE.Material, order = 6) {
@@ -174,18 +198,22 @@ void main(){
     o = fireOut(T*edge, 0.6)*smoothstep(1.5,6.,vZ);
     o.rgb *= vCol.rgb;
   } else if(mode<1.5){ // lightning
-    float core = exp(-x*x*90.);
-    float mid = exp(-x*x*14.);
-    float halo = exp(-x*4.5)*edge;
-    vec3 c = vCol.rgb*(halo*0.55+mid*1.6) + mix(vCol.rgb,vec3(1.),0.8)*core*9.;
+    float core = exp(-x*x*120.);
+    float mid = exp(-x*x*22.);
+    float halo = exp(-x*5.)*edge;
+    vec3 c = vCol.rgb*(halo*0.45+mid*1.3) + mix(vCol.rgb,vec3(1.),0.7)*core*8.;
     o = vec4(punch(c)*vCol.a*uExposure, 0.);
-  } else if(mode<2.5){ // kinetic current: thin braided filaments
-    vec2 uv = vec2(vP.x*0.22+seed, s*0.07 - uTime*1.1);
-    vec3 a = fl(uv); vec3 b = fl(uv*vec2(1.3,0.8)+vec2(0.37, -uTime*0.5));
-    float body = (1.-x*x)*edge;
-    float f = smoothstep(0.25,0.9,a.b+b.b*0.6)*body;
-    float g = smoothstep(0.3,1.,a.r)*body*0.35;
-    o = vec4(punch(vCol.rgb*(f*2.2+g))*vCol.a*uExposure, (f*0.25+g*0.2)*min(vCol.a,1.));
+  } else if(mode<2.5){ // kinetic current: fine braided filaments in a soft haze
+    vec2 uv = vec2(vP.x*0.12+seed, s*0.035 - uTime*0.6);
+    vec3 a = fl(uv); vec3 b = fl(uv*vec2(1.7,1.3)+vec2(0.37, -uTime*0.3));
+    float body = exp(-x*x*4.)*edge;
+    float wob = (a.g-0.4)*1.2;
+    float l1 = exp(-abs(vP.x-wob-0.25*sin(s*0.9+seed))*22.), l2 = exp(-abs(vP.x+wob*0.7+0.3*sin(s*0.6-seed*2.))*30.);
+    float gate = smoothstep(0.25,0.6,b.g+a.r*0.4);
+    float f = (l1+l2*0.7)*gate*edge + smoothstep(0.45,1.,a.b+b.b*0.5)*body*0.6;
+    float g = body*(0.15+0.5*a.r)*0.5;
+    o = vec4(punch(vCol.rgb*(f*1.6+g) + vec3(f*f*0.4))*vCol.a*uExposure, (f*0.12+g*0.3)*min(vCol.a,1.));
+    o *= smoothstep(2.,7.,vZ);
   } else if(mode<3.5){ // smoke or vapour ribbon
     vec2 uv = vec2(vP.x*0.2+seed, s*0.08 - uTime*0.25);
     vec3 a = fl(uv); vec3 b = fl(uv*2.1+a.g*0.1);

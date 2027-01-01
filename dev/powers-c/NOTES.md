@@ -9,7 +9,7 @@
 - `setLightUnit(u)`: optional multiplier on light intensity (default 1).
 - `procLog`: per-talent trigger counts, used by the test suite.
 
-Layout: `fire.ts` (abilities and tree), `synergies.ts`, `preview.ts`, `core/` (runtime kit, builders, base-move helpers, world fire simulation), `fx/` (particles, decals, ribbons, refraction, recipes).
+Layout: `fire.ts` (abilities and tree), `synergies.ts`, `preview.ts`, `core/` (runtime kit, builders, base-move helpers, world fire simulation), `fx/` (particles, decals, ribbons, refraction, recipes), `syn/` (synergy visuals).
 
 ## Content
 
@@ -18,11 +18,20 @@ Layout: `fire.ts` (abilities and tree), `synergies.ts`, `preview.ts`, `core/` (r
 - Synergies: `syn.thermalShock` (fire+ice), `syn.phoenixWings` (fire+flight), `syn.infernoOrbit` (fire+telekinesis), `syn.primalCataclysm` (fire+ice+lightning, 8 points each). Each has an active and a passive.
 - Synergy passives recognize other packs by `DamageInfo.type` (`cold`, `electric`), `chill`/`freeze` statuses, `player.flying` and base `throw` events.
 
+### Synergy visuals
+`src/powers/c/syn/` holds one visual class per synergy. `synergies.ts` keeps the mechanics and calls into them. Shared pieces: `common.ts` (fire ramp, strips, wakes), `sprites.ts` (pooled lit volume and fire sprites), `ice.ts` (instanced ice blades and shards), `pieces.ts` (ground, flame walls, lightning, blasts), `herolight.ts` (light cast on the hero).
+
+Textures in `public/powers/c/`, rebuilt from `dev/powers-c/bake/`:
+- `wingfire.jpg`, `trailfire.jpg`, `wallfire.jpg`, `plumefire.jpg`: looping 2D fluid simulations from `bake_fire.py` (needs g++).
+- `flow.jpg`: tileable turbulence from `bake_flow.py`.
+- `tongues.jpg`, `volumes.jpg`, `fracture.jpg`: from `pack_tongues.py` and `pack_syn.py`, using CC0 Unity Labs and project-generated flipbooks plus generated fracture masks.
+
 ## Events
 
 Emitted with `emitAny`:
 - `ability:end {abilityId}` when a hold reaches its limit.
 - `ability:cooldown {abilityId, seconds}` from the Stoke talent.
+- `destruction:calm` before synergy blasts, to thin the world's dust, fire and debris around them.
 - `powersC:<kind> {point, data}` for world reactions: `ignite`, `spread`, `propIgnite`, `propExplode`, `steam`, `melt`, `quench`, `freezeWater`, `conduct`.
 
 Consumed: `entity:damaged`, `entity:killed`, `kit:throwImpact`.
