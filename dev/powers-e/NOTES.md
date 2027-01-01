@@ -5,6 +5,7 @@
 
 - `kit.ts`: per-runtime helper (combat, props, dashes, projectiles, cleanup) and tree builder.
 - `energy.ts`, `shadow.ts`, `shadowFx.ts`, `synergies.ts`: content.
+- `synfx/`: synergy effects, built on the kit in `src/powers/d/synfx/`.
 - `vfx/`: one VFX system per `GameContext`. GPU particles (six-way lit smoke, flipbook fireballs, stretched sparks), batched ribbons for beams and trails, pooled shader meshes, screen refraction, instanced debris. It advances with `ctx.time`.
 
 ## Events
