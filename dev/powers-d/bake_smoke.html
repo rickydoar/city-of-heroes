@@ -1,0 +1,64 @@
+<!doctype html><meta charset="utf-8"><body><script type="module">
+// Offline GPU bake of raymarched volumetric dust flipbooks with six-way-style lighting.
+// Output: two 2048x2048 atlases (8x8 frames of 256). Frames 0-31 billow, 32-63 burst.
+const C = 256, N = 8;
+const cv = document.createElement('canvas'); cv.width = cv.height = C;
+const gl = cv.getContext('webgl2', { preserveDrawingBuffer: true, premultipliedAlpha: false, antialias: false });
+const fs = `#version 300 es
+precision highp float; out vec4 o; uniform float uT, uSeed, uKind, uPass;
+float h(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p,p.yxz+33.33); return fract((p.x+p.y)*p.z); }
+vec3 h3(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
+float vn(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+ return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float worley(vec3 p){ vec3 i=floor(p),f=fract(p); float d=1.; for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){vec3 g=vec3(x,y,z); vec3 r=g+h3(i+g)-f; d=min(d,dot(r,r));} return 1.-sqrt(d); }
+float fbm(vec3 p){ float s=0.,a=.5; for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+7.1;a*=.5;} return s; }
+float dens(vec3 p, bool cheap){
+  float t=uT; vec3 q=p;
+  float grow = uKind<.5 ? mix(.74,.8,t) : mix(.45,.8,1.-pow(1.-t,3.));
+  vec3 w = vec3(vn(q*1.3+uSeed+t*.5),vn(q*1.3+uSeed+5.+t*.4),vn(q*1.3+uSeed+9.-t*.5))-.5;
+  q += w*(.22+.25*t);
+  float r = length(q);
+  float base = grow - r;
+  if (base < -.3) return 0.;
+  vec3 np = q*(2.2/ (grow+.3)) + uSeed*3. + vec3(0.,-t*.9,t*.3);
+  float b = worley(np)*.6 + worley(np*2.1+3.)*.28 + (cheap?.06:worley(np*4.3+1.)*.12);
+  float f = fbm(np*1.5);
+  float d = base*2.4 + (b-.45)*1.4 + .08 + (f-.47)*.9;
+  d -= (uKind<.5 ? .05+t*.3 : smoothstep(.4,1.,t)*.75) * (1.25-f*1.3);
+  d *= smoothstep(.98,.75,length(p));
+  return clamp(d*2.2,0.,1.);
+}
+float shadow(vec3 p, vec3 L){ float s=0.,st=.05; for(int i=0;i<8;i++){ p+=L*st; s+=dens(p,true)*st; st*=1.4;} return exp(-s*7.)*.75+exp(-s*1.8)*.25; }
+void main(){
+  vec2 uv = gl_FragCoord.xy/${C}. *2.-1.;
+  float T=1.; vec3 acc=vec3(0); float j=h(vec3(gl_FragCoord.xy,1.));
+  const int S=40; float dz=2./float(S);
+  for(int i=0;i<S;i++){
+    vec3 p=vec3(uv,1.-(float(i)+j)*dz);
+    float d=dens(p,false); if(d<.01) continue;
+    float a=1.-exp(-d*dz*7.);
+    vec3 l = uPass<.5 ? vec3(shadow(p,vec3(1,0,0)),shadow(p,vec3(-1,0,0)),shadow(p,vec3(0,1,0)))
+                      : vec3(shadow(p,vec3(0,-1,0)),shadow(p,vec3(0,0,1)),0.);
+    acc+=T*a*l; T*=1.-a; if(T<.02)break;
+  }
+  float A=1.-T; vec3 c = A>.001?acc/A:vec3(.6);
+  if(uPass>.5)c.b=A;
+  o=vec4(c,1.);
+}`;
+const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(x); return x; };
+const pr = gl.createProgram();
+gl.attachShader(pr, sh(gl.VERTEX_SHADER, '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}'));
+gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr); gl.useProgram(pr);
+const U = (n) => gl.getUniformLocation(pr, n);
+const outs = [0, 1].map(() => { const c = document.createElement('canvas'); c.width = c.height = C * N; return c; });
+window.bake = (i) => {
+  const kind = i < 32 ? 0 : 1, f = (i % 32) / 31;
+  for (let pass = 0; pass < 2; pass++) {
+    gl.uniform1f(U('uT'), f); gl.uniform1f(U('uSeed'), kind ? 11.3 : 4.7); gl.uniform1f(U('uKind'), kind); gl.uniform1f(U('uPass'), pass);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    outs[pass].getContext('2d').drawImage(cv, (i % N) * C, Math.floor(i / N) * C);
+  }
+};
+window.out = (i) => outs[i].toDataURL('image/png');
+window.__game = {};
+</script>
