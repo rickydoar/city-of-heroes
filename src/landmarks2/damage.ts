@@ -48,22 +48,28 @@ export class Damage {
     const pg = new THREE.PlaneGeometry(1, 1);
     this.smokeA = new THREE.InstancedBufferAttribute(new Float32Array(96 * 4), 4);
     pg.setAttribute('iA', this.smokeA);
+    const U = (ctx.render?.uniforms ?? {}) as any, A = M.atmos;
     const sm = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null }, uNight: { value: 0 }, uSun: { value: new THREE.Color(1, 1, 1) } }]),
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...A.uniforms, map: { value: null }, uNight: M.S.uNight, uSun: U.sunColor ?? { value: new THREE.Color(1, 1, 1) },
+        uAmb: A.engine && U.skyFill ? U.skyFill : { value: new THREE.Color(1, 1, 1) }, uLit: { value: A.engine ? 1 : 0 } },
       fog: true, transparent: true, depthWrite: false,
-      vertexShader: `attribute vec4 iA; varying vec2 vU; varying vec4 vA;
+      vertexShader: `attribute vec4 iA; varying vec2 vU; varying vec4 vA; varying vec4 vAtm;
 #include <fog_pars_vertex>
-void main(){ vU=uv; vA=iA; vec4 mvPosition=viewMatrix*instanceMatrix*vec4(0,0,0,1);
+${A.glsl}
+void main(){ vU=uv; vA=iA; vAtm=bridgeAtmos(instanceMatrix[3].xyz); vec4 mvPosition=viewMatrix*instanceMatrix*vec4(0,0,0,1);
 float c=cos(iA.z),s=sin(iA.z); mvPosition.xy+=mat2(c,s,-s,c)*position.xy*iA.x; gl_Position=projectionMatrix*mvPosition;
 #include <fog_vertex>
 }`,
-      fragmentShader: `uniform sampler2D map; uniform float uNight; uniform vec3 uSun; varying vec2 vU; varying vec4 vA;
+      fragmentShader: `uniform sampler2D map; uniform float uNight, uLit; uniform vec3 uSun, uAmb; varying vec2 vU; varying vec4 vA; varying vec4 vAtm;
 #include <fog_pars_fragment>
 void main(){
 float fr=floor(mod(vA.z*20.0+vA.y*40.0,64.0)); vec2 cell=vec2(mod(fr,8.0),7.0-floor(fr/8.0));
 vec4 t=texture2D(map,(cell+clamp(vU,0.01,0.99))/8.0);
-float a=t.a*smoothstep(0.0,0.08,vA.y)*(1.0-smoothstep(0.4,1.0,vA.y))*0.8;
+float a=t.a*smoothstep(0.0,0.08,vA.y)*(1.0-smoothstep(0.4,1.0,vA.y))*0.7;
 vec3 c=t.rgb*vec3(0.62,0.58,0.54)*vA.w*(0.55+0.12*uSun); c*=mix(1.0,0.15,uNight);
+// engine lighting is in physical-ish HDR units: treat the sprite as dust with albedo ~0.35
+if(uLit>0.5) c=(0.5+t.rgb*3.0)*vec3(0.27,0.255,0.24)*vA.w*(uAmb*0.4+uSun*0.11);
+c=c*vAtm.a+vAtm.rgb;
 gl_FragColor=vec4(c,a);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
@@ -71,8 +77,6 @@ gl_FragColor=vec4(c,a);
 }`,
     });
     sm.uniforms.map.value = loadTex('smoke', true, false);
-    sm.uniforms.uNight = M.S.uNight;
-    if (ctx.render?.uniforms?.sunColor) sm.uniforms.uSun = ctx.render.uniforms.sunColor;
     this.smoke = new THREE.InstancedMesh(pg, sm, 96);
     this.smoke.count = 0; this.smoke.frustumCulled = false; this.smoke.renderOrder = 4;
     this.group.add(this.smoke);
@@ -109,7 +113,7 @@ gl_FragColor=vec4(c,a);
     if (this.col.bounds.distanceToPoint(p) > R) return;
     // find what was struck
     const deck = this.col.locate(p.x, p.z, p.y, Math.min(R, 12));
-    const onDeck = deck && p.y > deck.y - deck.d.depth(deck.t) - R * 0.6 && p.y < deck.y + R * 0.6 + 2 ? deck : null;
+    const onDeck = deck && deck.d.rail > 0 && p.y > deck.y - deck.d.depth(deck.t) - R * 0.6 && p.y < deck.y + R * 0.6 + 2 ? deck : null;
     let solidHit: THREE.Vector3 | null = null, surf: SurfaceKind = 'metal';
     let bd = R;
     for (const b of this.col.solids) {

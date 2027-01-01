@@ -117,14 +117,15 @@ export function slab(g: Geo, P: Path, ts: number[], l: number, r: number, top: n
 }
 
 /** Railing: real posts and rails up close, balusters as a cut-out card. */
-export function railing(c: Chunk, P: Path, t0: number, t1: number, s: number, y: number, m: Mat, kind: 0 | 1 = 0, h = 1.25) {
+export function railing(c: Chunk, P: Path, t0: number, t1: number, sAt: number | ((t: number) => number), y: number, m: Mat, kind: 0 | 1 = 0, h = 1.25) {
+  const s = typeof sAt === 'number' ? () => sAt : sAt;
   const ts = stations(t0, t1, 3.81), coarse = stations(t0, t1, 15);
   c.each([0, 1], (g, lod) => {
     g.use(m);
-    sweep(g, P, coarse, boxSec(s, y + h, 0.16, 0.12));
+    sweep(g, P, coarse, (t) => boxSec(s(t), y + h, 0.16, 0.12));
     if (lod === 0) {
-      sweep(g, P, coarse, boxSec(s, y + 0.12, 0.1, 0.1));
-      for (const t of ts) g.beam(P.at(t, s, y), P.at(t, s, y + h + 0.05), 0.14, 0.14, [1, 0, 0], true);
+      sweep(g, P, coarse, (t) => boxSec(s(t), y + 0.12, 0.1, 0.1));
+      for (const t of ts) g.beam(P.at(t, s(t), y), P.at(t, s(t), y + h + 0.05), 0.14, 0.14, [1, 0, 0], true);
     }
     g.use({ layer: L.Grate, c: m.c }, 0.9); g.param = kind;
     const uv = (t: number, k: number): V2 => [t, k * 1.2];

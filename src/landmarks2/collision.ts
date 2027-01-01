@@ -62,18 +62,18 @@ export class Collision {
   each(x: number, z: number, fn: (d: Deck, t: number, s: number, y: number) => void) {
     const a = this.grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
     if (!a) return;
-    let cur = -1, best = Infinity, bt = 0, bs = 0;
-    const flush = () => { if (cur >= 0 && best < Infinity) { const d = this.decks[cur]; fn(d, bt, bs, d.path.y(bt)); } };
+    let cur = -1, best = Infinity, bt = 0, bs = 0, beyond = false;
+    const flush = () => { if (cur >= 0 && best < Infinity && !beyond) { const d = this.decks[cur]; fn(d, bt, bs, d.path.y(bt) + d.path.tilt(bt, bs)); } };
     for (let n = 0; n < a.length; n++) {
       const di = a[n] >>> 16, i = a[n] & 65535;
       if (di !== cur) { flush(); cur = di; best = Infinity; }
       const P = this.decks[di].path;
       const ax = P.px[i], az = P.pz[i], ex = P.px[i + 1] - ax, ez = P.pz[i + 1] - az, l2 = ex * ex + ez * ez;
       let u = ((x - ax) * ex + (z - az) * ez) / l2;
-      if ((u < 0 && i === 0) || (u > 1 && i === P.n - 2)) continue;
+      const past = (u < -0.01 && i === 0) || (u > 1.01 && i === P.n - 2);
       u = clamp(u, 0, 1);
       const qx = x - ax - ex * u, qz = z - az - ez * u, d2 = qx * qx + qz * qz;
-      if (d2 < best) { best = d2; bt = P.t0 + (i + u) * P.step; const l = Math.sqrt(l2); bs = (-qx * ez + qz * ex) / l; }
+      if (d2 < best || (d2 === best && beyond)) { best = d2; beyond = past; bt = P.t0 + (i + u) * P.step; const l = Math.sqrt(l2); bs = (-qx * ez + qz * ex) / l; }
     }
     flush();
   }

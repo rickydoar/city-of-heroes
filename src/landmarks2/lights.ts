@@ -35,12 +35,12 @@ void main(){
   if(kind>1.5&&kind<2.5){
     float w=sin(iA.w*0.021-uTime*0.7+sin(iP.y*0.08+uTime*0.3)*1.5)*0.5+0.5;
     float w2=sin(iA.w*0.13+iP.y*0.21+uTime*1.3)*0.5+0.5;
-    k*=0.15+1.3*smoothstep(0.35,0.95,w*0.75+w2*0.35);
+    k*=0.08+0.9*smoothstep(0.4,0.95,w*0.75+w2*0.35);
   }
   if(iS>0.5 && texelFetch(uSeg,ivec2(int(iS+0.5),0),0).w>0.5) k=0.0;
   float r0=0.9*max(iA.y,0.4);
   float r=max(r0,d*uPx*3.0);
-  float att=clamp(r0/r*2.5,0.45,1.0);
+  float att=clamp(r0/r*2.5,kind>1.5&&kind<2.5?0.12:0.4,1.0);
   vec3 wp=iP+toC*min(d*0.5,1.5+d*0.004);
   vec4 mvPosition=viewMatrix*vec4(wp,1.0);
   mvPosition.xy+=position.xy*r*2.0;

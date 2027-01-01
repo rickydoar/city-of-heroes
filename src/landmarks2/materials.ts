@@ -177,7 +177,7 @@ if(lay<=1){
   vec3 a2=texture(tAlb,vec3(tuv*0.23+0.5,3.0)).rgb;
   col*=alb/0.1*mix(0.8,1.2,clamp(a2.g/0.2,0.0,1.0));
   col*=mix(0.85,1.12,mac.r);
-  rough=clamp(msk.g*1.05,0.55,1.0);
+  rough=clamp(msk.g*1.05,0.78,1.0);
   if(lay==9){
     float x=vT.x, y=vT.y;
     float aa=max(fwidth(x),0.004), ay=max(fwidth(y),0.01);
@@ -190,7 +190,7 @@ if(lay<=1){
     // tyre polish and oil drip
     float tq=(abs(lf)-0.26)*9.0; float tr=exp(-tq*tq)*inL;
     float oil=exp(-lf*lf*60.0)*inL*(0.5+mac2.b);
-    col*=1.0+0.16*tr; col*=1.0-0.3*oil; rough-=0.14*tr+0.1*oil;
+    col*=1.0+0.16*tr; col*=1.0-0.3*oil; rough-=0.08*tr+0.06*oil;
     col*=0.93+0.14*bh(vec2(li,floor(y/90.0+li*0.37)));
     // edge grime
     col*=mix(1.0,0.72,smoothstep(hw-1.2,hw,abs(x)));
@@ -205,7 +205,7 @@ if(lay<=1){
     float worn=clamp(0.55+ (mac2.b-0.3)*1.6 + (alb.g-0.1)*4.0,0.15,1.0);
     col=mix(col,vec3(0.62,0.62,0.6),paint*worn);
     col=mix(col,vec3(0.6,0.38,0.06),yel*worn);
-    rough=mix(rough,0.6,max(paint,yel)*worn);
+    rough=mix(rough,0.7,max(paint,yel)*worn);
     // expansion joints
     float jy=abs(fract(y/ (rl==2?160.0:228.6)+0.5)-0.5)*(rl==2?160.0:228.6);
     float jt=1.0-smoothstep(0.18,0.18+ay,jy);
@@ -410,7 +410,7 @@ if(vWP.z>1.5){
   float n=vWP.z; float f=(sx*0.5+0.5)*n; float c=fract(f)*2.0-1.0;
   float near=smoothstep(1.5,3.5,vWP.w);
   float rw=n>3.0?0.36:0.4; float rope=1.0-smoothstep(rw-0.12,rw+0.08,abs(c));
-  a=mix(min(1.0,a*rw*1.7),rope,near); cx=mix(sx*0.6,c/rw*0.8,near);
+  a=mix(min(1.0,a*rw*1.3),rope,near); cx=mix(sx*0.6,c/rw*0.8,near);
 }else { a=min(1.0,a*1.25); cx=sx*0.7; }
 float lay=vLen*9.0+cx*0.8; float tw=sin(lay*6.2832)*(1.0-smoothstep(0.15,0.5,fwidth(lay)));
 vec3 wc=mix(vec3(dot(vWC.rgb,vec3(0.3,0.59,0.11))),vWC.rgb,0.86);

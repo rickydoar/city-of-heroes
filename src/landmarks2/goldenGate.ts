@@ -2,7 +2,8 @@ import { L, Mat, ellipse, mat, rect } from './builder';
 import { GEO } from './geo';
 import { Chunk, Site, barrier, cablePts, cableY, lampPost, road, stations, strip, sweep, wall } from './kit';
 import { bent, decoPylon, railing, slab, truss, xbrace } from './parts';
-import { Frame, Path, V2, V3, lerp, profile, smooth, unflat } from './path';
+import { Frame, Path, V2, V3, lerp, polyLen, profile, smooth, unflat } from './path';
+import { LIFT, apron, clearTower, pairAt, snapEnd } from './roads';
 
 // International Orange, weathered. Albedo kept below the paint chip value.
 const ORANGE = mat(L.Rivet, 0x96432f);
@@ -25,21 +26,24 @@ const TOP = 227.4;
 export function buildGoldenGate(site: Site) {
   const G = GEO.gg, F = Frame.between(G.a, G.b), Lm = F.len, sea = site.sea;
   const S1 = -340, S2 = -452, N1 = Lm + 341, N2 = Lm + 442;
-  const south = unflat(G.south), north = unflat(G.north);
+  // Both ends stop between the two carriageways of the approach highway.
+  let south = unflat(G.south), north = unflat(G.north).filter((p) => F.t(p[0], p[1]) < 2045);
+  const head = (a: V2, b: V2): V2 => { const f = Frame.between(a, b); return [f.ux, f.uz]; };
+  const jA = pairAt(site, south[0], head(south[0], south[3]), 25), jB = pairAt(site, north[north.length - 1], head(north[north.length - 1], north[north.length - 4]), 27);
+  south = snapEnd(south, 0, jA); north = snapEnd(north, 1, jB);
   const pts: V2[] = [...south];
   for (let t = -455 + 20; t < 1790; t += 20) pts.push(F.xz(t));
   pts.push(...north);
-  let pre = 0;
-  for (let i = 1; i < south.length; i++) pre += Math.hypot(south[i][0] - south[i - 1][0], south[i][1] - south[i - 1][1]);
-  const P = new Path(pts, 5, -455 - pre);
-  const gA = site.ground(P.px[0], P.pz[0]), gB = site.ground(P.px[P.n - 1], P.pz[P.n - 1]);
+  const P = new Path(pts, 5, -455 - polyLen(south));
+  const gA = jA.y + LIFT, gB = jB.y + LIFT;
   const yT = sea + 72.5, yC = sea + 76.5;
   P.setHeights(profile([[P.t0, gA], [S1, sea + 66], [0, yT], [Lm / 2, yC], [Lm, yT], [N1, sea + 68], [P.t1, gB]]));
-  P.fitGround(site.ground, ROAD, 300, 300);
+  P.fitGround(site.ground, ROAD, 300, 300, 0.6, LIFT);
+  P.settle(0, site.ground, ROAD); P.settle(1, site.ground, ROAD);
   const Y = (t: number) => P.y(t);
 
   // ---- towers ----
-  for (const t of [0, Lm]) tower(site, F, t, Y(t), t === 0);
+  for (const t of [0, Lm]) { tower(site, F, t, Y(t), t === 0); clearTower(site, F, t); }
 
   // ---- cables ----
   const saddle = sea + TOP - 3.2, low = Y(Lm / 2) + 3.4;
@@ -107,7 +111,7 @@ export function buildGoldenGate(site: Site) {
   const nearTower = (t: number) => Math.min(Math.abs(t), Math.abs(t - Lm));
   site.col.addDeck({
     path: P, left: (t) => (nearTower(t) < 11 ? 21.5 : 13.1), right: (t) => (nearTower(t) < 11 ? 21.5 : 13.1), maxHalf: 22,
-    depth: () => DEPTH, rail: 1.3, seg: segOf, lift: (_t, s) => (Math.abs(s) > ROAD ? 0.25 : 0),
+    depth: () => DEPTH, rail: 1.3, seg: segOf, lift: (t, s) => (Math.abs(s) > ROAD ? curb(P, t) : 0),
     open: (t) => t < P.t0 + 6 || t > P.t1 - 6,
   });
 
@@ -191,6 +195,8 @@ export function buildGoldenGate(site: Site) {
     for (const sd of [-1, 1]) site.solid(B, -8, 8, sd * (HALF - 1.5) - 1, sd * (HALF - 1.5) + 1, y0 - 5, y1);
   }
   for (const [t, d] of [[P.t0, 1], [P.t1, -1]] as V2[]) abutment(app, P, t, d, 14, CONC);
+  apron(site, app, P, 0, ROAD + 1, Math.max(ROAD, jA.width / 2), ASPH, 18);
+  apron(site, app, P, 1, ROAD + 1, Math.max(ROAD, jB.width / 2), ASPH, 18);
   return P;
 }
 
@@ -203,23 +209,30 @@ export function abutment(c: Chunk, P: Path, t: number, d: number, half: number, 
   });
 }
 
+/** Sidewalk curb height, ramping down to the road at both abutments. */
+const curb = (P: Path, t: number) => 0.25 * smooth(0, 12, Math.min(t - P.t0, P.t1 - t)) + 0.01;
+
 function deck(site: Site, c: Chunk, P: Path, t0: number, t1: number, depth: number) {
   const fine = stations(t0, t1, 7.62), coarse = stations(t0, t1, 20);
-  truss(c, P, t0, t1, { half: HALF, top: -0.55, bot: -depth, panel: PANEL, m: ORANGE, chord: [1.2, 1.4], web: 0.8, sway: true, glow: 0.05, glowId: 5 });
+  const h = (t: number) => curb(P, t);
+  const endD = (t: number) => Math.min(t - P.t0, P.t1 - t);
+  const bot = endD(t0) < 60 || endD(t1) < 60 ? (t: number) => -lerp(1.5, depth, smooth(0, 50, endD(t))) : -depth;
+  truss(c, P, t0, t1, { half: HALF, top: -0.55, bot, panel: PANEL, m: ORANGE, chord: [1.2, 1.4], web: 0.8, sway: true, glow: 0.05, glowId: 5 });
   c.all((g, lod) => {
     const ts = lod === 0 ? fine : coarse;
     road(g, P, ts, ROAD, 0, ASPH, 1.0, 0);
     slab(g, P, ts, 13.3, 13.3, -0.02, 0.5, ORANGE_D);
     for (const sd of [-1, 1]) {
       const a = sd < 0 ? -13.3 : ROAD, b = sd < 0 ? -ROAD : 13.3;
-      g.use(WALK); g.glow = 0.35; g.glowId = 0; strip(g, P, ts, a, b, 0.25); g.glow = 0;
-      if (lod < 2) { g.use(CONC_D); wall(g, P, ts, sd * ROAD, 0, sd * ROAD, 0.25, -sd); g.use(ORANGE); wall(g, P, ts, sd * 13.3, -0.05, sd * 13.3, 0.25, sd); }
+      g.use(WALK); g.glow = 0.35; g.glowId = 0; strip(g, P, ts, a, b, h); g.glow = 0;
+      if (lod < 2) { g.use(CONC_D); wall(g, P, ts, sd * ROAD, 0, sd * ROAD, h, -sd); g.use(ORANGE); wall(g, P, ts, sd * 13.3, -0.05, sd * 13.3, h, sd); }
     }
     if (lod < 2) barrier(g, P, ts, 0, ZINC, lod, 0.8);
   });
+  const r0 = Math.max(t0, P.t0 + 8), r1 = Math.min(t1, P.t1 - 8);
   for (const sd of [-1, 1]) {
     railing(c, P, t0, t1, sd * 13.2, 0.25, ORANGE_P, 0, 1.3);
-    railing(c, P, t0, t1, sd * (ROAD + 0.25), 0.25, ORANGE_P, 1, 1.15);
+    if (r1 > r0 + 4) railing(c, P, r0, r1, sd * (ROAD + 0.25), 0.25, ORANGE_P, 1, 1.15);
   }
   // suicide-deterrent net on outriggers
   if (depth === DEPTH) {

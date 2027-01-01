@@ -66,6 +66,8 @@ export function profile(k: [number, number][]) {
 export class Path {
   n: number; step: number; t0: number; t1: number;
   px: Float64Array; pz: Float64Array; dx: Float64Array; dz: Float64Array; py: Float64Array;
+  /** Cross slope (rise per metre of +s), used where a deck settles onto sloping ground. */
+  bank: Float64Array | null = null;
   constructor(pts: V2[], step: number, t0 = 0) {
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
@@ -106,8 +108,10 @@ export class Path {
   /** World point at station t, lateral offset s (right +), height dy above the deck. */
   at(t: number, s: number, dy = 0): V3 {
     const [ux, uz] = this.dir(t);
-    return [this.sample(this.px, t) - uz * s, this.y(t) + dy, this.sample(this.pz, t) + ux * s];
+    return [this.sample(this.px, t) - uz * s, this.y(t) + dy + (this.bank ? this.sample(this.bank, t) * s : 0), this.sample(this.pz, t) + ux * s];
   }
+  /** Height offset of the surface at (t, s) from cross slope. */
+  tilt(t: number, s: number) { return this.bank ? this.sample(this.bank, t) * s : 0; }
   abs(t: number, s: number, y: number): V3 { const p = this.at(t, s); p[1] = y; return p; }
   frame(t: number) { const [ux, uz] = this.dir(t); return new Frame(this.sample(this.px, t), this.sample(this.pz, t), ux, uz); }
   setHeights(f: (t: number) => number) { for (let i = 0; i < this.n; i++) this.py[i] = f(this.tAt(i)); }
@@ -156,9 +160,39 @@ export class Path {
     }
     this.py[0] = ga; this.py[n - 1] = gb;
   }
+  /** Highest terrain across the deck at station t. */
+  groundMax(ground: (x: number, z: number) => number, t: number, half: number) {
+    let m = -Infinity;
+    for (let k = -2; k <= 2; k++) { const p = this.at(t, (k / 2) * half); m = Math.max(m, ground(p[0], p[2])); }
+    return m;
+  }
+  /** Raise the deck over terrain between stations ta and tb, keeping grades gentle. */
+  clear(ground: (x: number, z: number) => number, half: number, clearance: number, ta: number, tb: number, grade = 0.06) {
+    const n = this.n, need = new Float64Array(n).fill(-Infinity);
+    for (let i = 0; i < n; i++) { const t = this.tAt(i); if (t >= ta && t <= tb) need[i] = this.groundMax(ground, t, half) + clearance; }
+    const d = grade * this.step;
+    for (let i = 1; i < n; i++) need[i] = Math.max(need[i], need[i - 1] - d);
+    for (let i = n - 2; i >= 0; i--) need[i] = Math.max(need[i], need[i + 1] - d);
+    for (let i = 0; i < n; i++) if (need[i] > this.py[i]) this.py[i] = need[i];
+  }
+  /** Ease one end of the deck onto height y over `len` metres. end 0 = start, 1 = finish. */
+  pin(end: 0 | 1, y: number, len: number) {
+    const i0 = end ? this.n - 1 : 0, d = y - this.py[i0];
+    for (let i = 0; i < this.n; i++) this.py[i] += d * (1 - smooth(0, len, Math.abs(i - i0) * this.step));
+    this.py[i0] = y;
+  }
+  /** Tilt the deck sideways near one end to follow the ground it lands on. */
+  settle(end: 0 | 1, ground: (x: number, z: number) => number, half: number, len = 30) {
+    const i0 = end ? this.n - 1 : 0, t = this.tAt(i0);
+    const a = this.at(t, -half), b = this.at(t, half);
+    const k = clamp((ground(b[0], b[2]) - ground(a[0], a[2])) / (2 * half), -0.12, 0.12);
+    this.bank ??= new Float64Array(this.n);
+    for (let i = 0; i < this.n; i++) this.bank[i] += k * (1 - smooth(0, len, Math.abs(i - i0) * this.step));
+  }
   clone() {
     const p = Object.create(Path.prototype) as Path;
     Object.assign(p, this);
+    p.bank = this.bank ? this.bank.slice() : null;
     p.px = this.px.slice(); p.pz = this.pz.slice(); p.dx = this.dx.slice(); p.dz = this.dz.slice(); p.py = this.py.slice();
     return p;
   }
@@ -167,6 +201,7 @@ export class Path {
     const p = Object.create(Path.prototype) as Path;
     p.n = i1 - i0 + 1; p.step = this.step; p.t0 = this.tAt(i0); p.t1 = this.tAt(i1);
     for (const k of ['px', 'pz', 'dx', 'dz', 'py'] as const) p[k] = this[k].slice(i0, i1 + 1);
+    p.bank = this.bank ? this.bank.slice(i0, i1 + 1) : null;
     return p;
   }
   /** Shift samples sideways by off(t). */
@@ -178,3 +213,16 @@ export class Path {
     this.tangents();
   }
 }
+
+/** Cubic Hermite curve from a (heading da) to b (heading db). */
+export function curve(a: V2, da: V2, b: V2, db: V2, n = 16): V2[] {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const o: V2[] = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n, u2 = u * u, u3 = u2 * u;
+    const h0 = 2 * u3 - 3 * u2 + 1, h1 = (u3 - 2 * u2 + u) * L, h2 = -2 * u3 + 3 * u2, h3 = (u3 - u2) * L;
+    o.push([h0 * a[0] + h1 * da[0] + h2 * b[0] + h3 * db[0], h0 * a[1] + h1 * da[1] + h2 * b[1] + h3 * db[1]]);
+  }
+  return o;
+}
+export const polyLen = (p: V2[]) => { let l = 0; for (let i = 1; i < p.length; i++) l += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return l; };
