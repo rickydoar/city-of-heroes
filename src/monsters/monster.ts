@@ -3,7 +3,7 @@ import { powerScale, type DamageInfo, type DamageType, type Entity, type SpawnOp
 import { Animator, type AnimInput, type Pose } from './anim';
 import { CLIPS, ClipCreature, clipsLoaded, loadClips } from './clips';
 import type { Decal } from './fx';
-import { LOOKS } from './looks';
+import { LOOKS, VARIANT_LOOKS } from './looks';
 import type { SkinUniforms } from './material';
 import { CreatureModel, loadModel, loaded } from './model';
 import type { Affix, Attack, Def, Variant } from './roster';
@@ -78,7 +78,7 @@ export class Monster implements Entity {
   }
 
   private attach() {
-    const look = { ...LOOKS[this.kind], ...this.variant?.look, ...this.affix?.look };
+    const look = { ...LOOKS[this.kind], ...this.variant?.look, ...(this.variant && VARIANT_LOOKS[this.variant.name]), ...this.affix?.look };
     look.gain = (look.gain ?? 1) * (0.92 + Math.random() * 0.16);
     const ca = clipsLoaded.get(this.kind);
     if (ca) { const c = new ClipCreature(ca, look, this.sys.low); this.model = this.anim = c; }

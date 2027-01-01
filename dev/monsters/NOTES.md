@@ -13,6 +13,9 @@ Regular and elite monsters, their AI, animation and attack effects. Bosses live 
 - `material.ts`, `looks.ts`: skin shader and per-creature tuning.
 - `fx.ts`: particles, projectiles and ground telegraphs.
 
+## Readability
+Most source textures are as dark as asphalt, so each creature's albedo is measured at load and lifted to its `value` in `looks.ts`, with a `pal` that separates it from pavement. A soft fill light and a subtle edge light, scaled by the renderer's exposure, lift monsters in shade and fade out in direct sun, where their color is deepened instead. `VARIANT_LOOKS` gives recolored variants their own palettes on top of the variant's `look` in `roster.ts`.
+
 ## Roster
 | Kind | Name | Tier | Levels | Family | Cost | Weak to | Resists | Counters |
 |---|---|---|---|---|---|---|---|---|

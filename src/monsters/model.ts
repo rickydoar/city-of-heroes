@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { assetUrl, makeSkin, type SkinLook, type SkinMaps, type SkinUniforms } from './material';
+import { assetUrl, makeSkin, measureAlbedo, type SkinLook, type SkinMaps, type SkinUniforms } from './material';
 
 export interface ModelMeta {
   rig: string;
@@ -67,6 +67,7 @@ function parse(kind: string, buf: ArrayBuffer, maps: SkinMaps): ModelAsset {
   });
   const bones = head.bones.map(([name, parent, x, y, z]) => ({ name, parent, pos: new THREE.Vector3(x, y, z) }));
   const inverses = bones.map((bn) => new THREE.Matrix4().makeTranslation(-bn.pos.x, -bn.pos.y, -bn.pos.z));
+  if (maps.map) maps.stats = measureAlbedo([{ map: maps.map, geo: geos[geos.length - 1] }]);
   return { kind, geo: geos[0], lod: geos[1] ?? geos[0], maps, bones, inverses, meta: head.meta, size: geos[0].boundingBox!.getSize(new THREE.Vector3()) };
 }
 
