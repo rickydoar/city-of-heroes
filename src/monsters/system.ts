@@ -117,7 +117,9 @@ export class Monsters implements MonsterSystem, GameModule {
     }
     let guard = 0; const used = new Map<string, number>();
     while (left > 0.4 && out.length < cap && guard++ < 20) {
-      let c = pool.filter((d) => d.cost <= left + 0.3 && (forced || (used.get(d.kind) ?? 0) < (d.pack?.[1] ?? 3)));
+      const afford = pool.filter((d) => d.cost <= left + 0.3);
+      let c = afford.filter((d) => (used.get(d.kind) ?? 0) < (d.pack?.[1] ?? 3));
+      if (!c.length && forced) c = afford; // named kinds may repeat to fill the budget
       if (!c.length) { if (out.length) break; c = [cheapest]; }
       if (!out.length) { const lead = c.filter((d) => d.cost >= Math.min(left * 0.3, 4)); if (lead.length) c = lead; }
       const d = this.pick(c, level); const [lo, hi] = d.pack ?? [1, 2];

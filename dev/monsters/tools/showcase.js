@@ -26,8 +26,8 @@
   const clear = () => { S.despawn(); hold.length = 0; c.city.clear?.(O, 80); if ('density' in c.city) c.city.density = 0; };
   const hide = (h) => P.avatar.setVisible(!h);
 
-  const LINE = [['rex', -1.5, 15, 1.1], ['golem', 8.5, 12, -0.3], ['trike', -9, 11, 0.7], ['pteranodon', 9, 18, 0.3, 9.5], ['brute', 4.2, 8, -0.2], ['kraken', -4.8, 7.5, 0.4], ['ursine', 10.5, 6, -0.7],
-    ['werewolf', -0.8, 4.5, 0.2], ['rotstag', 6.6, 4, -0.7], ['croc', -8.5, 3.5, 1.0], ['weaver', 10, 1, -0.6], ['stalker', 2.2, 1.8, -0.2], ['hound', -3.4, 1.5, 0.7], ['crab', 5, -0.3, -0.3], ['tarantula', -0.4, -1, 0.3], ['beetle', -6, -0.6, 0.8]];
+  const LINE = [['rex', -1.5, 14, 1.1], ['golem', 8.5, 12, -0.3], ['trike', -9.5, 10.5, 0.8], ['pteranodon', 7, 17, 0.5, 8.5], ['brute', 4.2, 8, -0.2], ['kraken', -5, 7.5, 0.4], ['ursine', 10, 6.5, -0.8],
+    ['werewolf', -0.8, 4.5, 0.2], ['rotstag', 6.8, 4.5, -0.7], ['croc', -8.5, 4.5, 1.1], ['weaver', 9.5, 2, -0.7], ['stalker', 2.2, 1.8, -0.2], ['hound', -3.2, 1.8, 0.7], ['crab', 5, 0.3, -0.3], ['tarantula', -0.4, -0.3, 0.3], ['beetle', -6.3, 0.5, 0.8]];
   const api = {
     O, S, c,
     async load() { const ms = S.catalog.filter((m) => !m.tags.includes('boss')).map((m) => S.spawn(m.kind, at(0, 0), { level: m.minLevel })); while (ms.some((m) => !m.model)) await new Promise((r) => setTimeout(r, 100)); S.despawn(); },
@@ -58,7 +58,7 @@
         run(s, u) { look(5 - u * 6, 2.4, -9, -1, 3, 6, 58); if (u > 0.05) once(s, 'a', () => force(s.m[0], 'charge')); if (u > 0.15) once(s, 'b', () => force(s.m[1], 'volley')); if (u > 0.35) once(s, 'c', () => force(s.m[2], 'dive')); } });
       shots.push({ d: 3.6, init(s) { s.m = fight([['rex', -4, 12], ['golem', 8, 12]], 50); },
         run(s, u) { look(-8 + u * 6, 1.6, -7, 1.5, 3.8, 10, 58); if (u > 0.03) once(s, 'a', () => force(s.m[0], 'roar')); if (u > 0.15) once(s, 'b', () => force(s.m[1], 'lob')); if (u > 0.5) once(s, 'c', () => kill(s.m[1], 'energy')); } });
-      shots.push({ d: 2.6, init() { api.lineup(); }, run(s, u) { look(-6 + u * 9, 2.6 + u * 0.6, -15 + u, 0.5, 3.6, 7, 52); } });
+      shots.push({ d: 2.6, init() { api.lineup(); }, run(s, u) { look(-5 + u * 8, 2.8 + u * 0.6, -14 + u, 0.5, 3.4, 7, 50); } });
       const total = shots.reduce((a, s) => a + s.d, 0);
       api.next = (dt, skip) => {
         let acc = 0, i = 0; while (i < shots.length - 1 && t >= acc + shots[i].d) acc += shots[i++].d;
