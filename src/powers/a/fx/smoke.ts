@@ -41,21 +41,28 @@ const frag = /* glsl */`
 ${ENV_GLSL}
 uniform sampler2D tMap;
 varying vec2 vUv; varying vec4 vC; varying vec3 vL; varying vec4 vF; varying vec4 vS; varying vec2 vUp;
-vec3 cell(float f, float sim){
-  float g=sim<0.5?5.:8.;
-  vec2 q=vec2(mod(sim,2.),1.-floor(sim/2.));
-  vec2 c=vec2(mod(f,g),g-1.-floor(f/g));
-  return texture2D(tMap,(q+(c+clamp(vUv,0.01,0.99))/g)*0.5).rgb;
+// Cell indices are computed in integers from rounded varyings: interpolation error in a constant
+// varying (2.0 arriving as 1.9999998) otherwise sends part of a quad to the wrong atlas cell.
+vec3 cell(int f, int sim){
+  int g=sim==0?5:8;
+  vec2 q=vec2(float(sim%2),float(1-sim/2));
+  vec2 c=vec2(float(f%g),float(g-1-f/g));
+  return texture2D(tMap,(q+(c+clamp(vUv,0.01,0.99))/float(g))*0.5).rgb;
 }
 void main(){
-  float sim=vF.y, n=sim<0.5?25.:64.;
-  float f0=floor(vF.x), k=fract(vF.x), f1=sim<0.5?min(f0+1.,n-1.):mod(f0+1.,n);
+  int sim=int(floor(vF.y+0.5)), n=sim==0?25:64;
+  float fr=max(vF.x,0.);
+  int f0=min(int(floor(fr)),n-1); float k=fr-float(f0);
+  int f1=sim==0?min(f0+1,n-1):(f0+1)%n;
   vec3 T=mix(cell(f0,sim),cell(f1,sim),k);
   float d=T.g, er=vF.z;
   float al=clamp((d-er)/max(0.05,1.-er),0.,1.);
-  al*=vC.a*vS.z*smoothstep(0.,vS.y,vS.x)*softZ(vS.w-vS.y*0.8,vS.y*1.6);
-  if(al<0.004) discard;
   vec2 p=vUv*2.-1.;
+  // The fade toward the floor is eroded by density so it never draws a straight line.
+  float fl=clamp(vS.x/vS.y,0.,1.);
+  al*=smoothstep(0.,1.,fl*1.5-(1.-d)*0.5*(1.-fl));
+  al*=vC.a*vS.z*softZ(vS.w-vS.y*1.4,vS.y*1.4)*smoothstep(1.,0.8,length(p));
+  if(al<0.004) discard;
   float shade=T.r*2.;
   // broad form shading from the sun direction, fine billow detail from the simulation
   vec3 N=normalize(vec3(p*0.9,0.55));
@@ -65,8 +72,15 @@ void main(){
   float sun=(form*form*1.5+rim)*mix(1.,shade,0.85);
   float up=clamp(dot(p,vUp)*0.5+0.55,0.,1.);
   vec3 col=vC.rgb*(uSunC*sun+mix(uGnd,uSky,up)*mix(0.75,1.25,clamp(shade*0.6,0.,1.))*(1.1-T.b*0.35));
-  float h=clamp(vF.w*(0.2+d)*(1.3-shade*0.6),0.,1.5);
-  col+=vec3(2.4,0.7,0.12)*h*h*uGain;
+  if(vF.w>0.001){
+    // Fire burns inside the dense core and cools through a blackbody ramp into soot.
+    // flames show through the crevices between billows
+    float crev=smoothstep(1.6,0.2,shade);
+    float h=clamp(vF.w*smoothstep(0.1,1.,T.b)*(0.7+crev*0.6),0.,1.5);
+    vec3 fire=mix(vec3(0.6,0.06,0.005),vec3(2.2,0.5,0.05),smoothstep(0.25,0.9,h));
+    fire=mix(fire,vec3(3.6,1.4,0.3),smoothstep(0.95,1.5,h));
+    col=mix(col,col*0.5,smoothstep(0.3,1.,h))+fire*smoothstep(0.1,1.,h)*uGain;
+  }
   gl_FragColor=vec4(fogged(col,vS.w),min(al,1.));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

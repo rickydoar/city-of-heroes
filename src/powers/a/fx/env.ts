@@ -30,7 +30,8 @@ float linZ(float d){ return uDepthP.z*uDepthP.w/(uDepthP.w-d*(uDepthP.w-uDepthP.
 /** Fade where a sprite meets scene geometry; z is the fragment's view depth. */
 float softZ(float z, float range){
   if(uDepthP.w<=0.) return 1.;
-  return clamp((linZ(texture2D(tDepth,gl_FragCoord.xy*uDepthP.xy).r)-z)/range,0.,1.);
+  float s=clamp((linZ(texture2D(tDepth,gl_FragCoord.xy*uDepthP.xy).r)-z)/range,0.,1.);
+  return s*s*(3.-2.*s);
 }
 vec3 fogged(vec3 c, float z){ return mix(c,uFogC,1.-exp(-z*uFog)); }
 `;
@@ -41,8 +42,8 @@ export function syncEnv(ctx: GameContext) {
   if (u.sunDir?.value && u.sunDir.value.lengthSq() > 0.1) env.uSun.value.copy(u.sunDir.value).normalize();
   if (u.skyFill && R.lighting) {
     const ex = (R.lighting.exposure || 1) * (R.exposureBias ?? 1);
-    env.uSunC.value.copy(u.sunColor.value).multiplyScalar(0.34);
-    env.uSky.value.copy(u.skyFill.value).multiplyScalar(0.75);
+    env.uSunC.value.copy(u.sunColor.value).multiplyScalar(0.26);
+    env.uSky.value.copy(u.skyFill.value).multiplyScalar(0.6);
     env.uGnd.value.copy(u.groundFill?.value ?? u.skyFill.value).multiplyScalar(0.6);
     env.uGain.value = THREE.MathUtils.clamp(1 / ex, 0.65, 2);
     env.uFogC.value.copy(u.fogColor.value);

@@ -32,7 +32,7 @@ for n, o in [('fire_flame_a', 'flame'), ('fireball_b', 'fireball')]:
 d = src + '/vfx/decals/'
 shutil.copy(d + 'scorch_a/albedo.webp', out + 'vfx/scorch.webp')
 shutil.copy(d + 'scorch_a/emissive.webp', out + 'vfx/scorch_em.webp')
-for s, o in [('rubble', 'debris'), ('rock_face_03', 'rock'), ('Ice003', 'ice'), ('chipped_concrete', 'chipped')]:
+for s, o in [('rubble', 'debris'), ('rock_face_03', 'rock'), ('Ice003', 'ice')]:
     t = f'{src}/textures/{s}/'
     for a, b in [('albedo', 'diff'), ('normal', 'nor'), ('arm', 'rough')]:
         if os.path.exists(t + a + '.jpg'):

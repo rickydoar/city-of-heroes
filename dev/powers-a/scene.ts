@@ -80,7 +80,7 @@ export async function makeStage(quality: string, withBlocks: boolean) {
 
   const buildings: Building[] = [];
   if (withBlocks) {
-    const cm = surfaceMat('concrete', 0xa09a92);
+    const cm = surfaceMat('cracked', 0xa09a92);
     for (const [x, z, f] of [[-45, -50, 3], [45, -55, 4], [-50, 30, 2], [50, 40, 3], [0, -90, 5]] as const) {
       const bd: Building = { x, z, w: 16, d: 16, floors: f, hp: [], meshes: [], alive: f, style: 0, fall: 0 };
       for (let i = 0; i < f; i++) {
@@ -132,7 +132,7 @@ export async function makeStage(quality: string, withBlocks: boolean) {
       if (b.hp[f] <= 0) {
         for (let q = f; q < b.alive; q++) { falling.push({ m: b.meshes[q], v: 0, b }); onBreak(b.meshes[q].position.clone(), b.w); }
         b.alive = f;
-        const pile = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), surfaceMat('rubble', 0x999088));
+        const pile = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), surfaceMat('agg', 0x999088));
         pile.scale.set(b.w * 0.6, 3, b.d * 0.6); pile.position.set(b.x, f * FH, b.z); pile.receiveShadow = true; scene.add(pile); rubble.push(pile);
       }
     }

@@ -33,7 +33,7 @@ function locomotion(k: K) {
   };
   k.s.flight = f;
   // transonic condensation collar around the body
-  k.keep(k.ph.vaporCone(k.pos, V(0, 0, -1), 2.2 + k.m, { life: Infinity, a: 0.6, follow: (p, d) => { if (!k.p.flying || f.speed < 60) return 0; d.copy(f.dir); p.copy(k.chest()).addScaledVector(d, -1.2); return clamp((f.speed - 60) / 30, 0, 1) * (f.sonic ? 0.6 : 1); } }));
+  k.keep(k.ph.vaporCone(k.pos, V(0, 0, -1), 1.6 + k.m * 0.6, { life: Infinity, a: 0.4, follow: (p, d) => { if (!k.p.flying || f.speed < 60) return 0; d.copy(f.dir); p.copy(k.chest()).addScaledVector(d, -1.2); return clamp((f.speed - 60) / 30, 0, 1) * (f.sonic ? 0.4 : 1); } }));
   const stopFx = () => { trails.forEach((t) => t.end()); trails = []; f.sonic = false; f.boost = 0; };
   // Learning a talent reinstalls the power; pick flight back up if that happened in mid-air.
   const resume = k.sh.flying; k.sh.flying = false;
@@ -104,8 +104,14 @@ function locomotion(k: K) {
     // skim: hold a little clearance unless descending on purpose
     const alt = k.alt();
     if (upIn >= 0 && alt < 1.5 && f.airT > 0.5 && !(boosting && aim.y < -0.5)) p.velocity.y = Math.max(p.velocity.y, (1.5 - alt) * 4);
-    const wall = k.step(dt, { water: true });
-    if (wall) { k.s.onWall?.(wall, pre); if (pre.length() > 40) { k.fx.shake(0.3); k.fx.debris(k.chest(), 8, 8, 0.2, { dir: wall }); k.smash(k.chest(), 3, 10); } }
+    const wall = k.s.drilling?.(pre, dt) ? null : k.step(dt, { water: true });
+    if (wall) {
+      k.s.onWall?.(wall, pre);
+      const into = -pre.dot(wall);
+      if (into > 30 && k.cd('wallHit', 0.5)) { k.fx.shake(0.3); k.ph.chunks(k.chest(), 12, 8, 0.2, { dir: wall, kind: 2 }); k.ph.cracks(k.chest().addScaledVector(wall, -0.45), 2, 6, wall); k.smash(k.chest(), 3, 10); }
+      // Glancing off a facade keeps most of the speed; the hero skids along it.
+      else if (pre.length() > 20 && !k.s.boring) { const sp = p.velocity.length(); if (sp > 1) p.velocity.multiplyScalar(Math.max(sp, pre.length() * (1 - 0.5 * (into / pre.length()))) / sp); }
+    }
     if (p.onGround && f.airT > 0.4) {
       if (pre.y < -25 && k.s.onCrash) { k.s.onCrash(k.pos.clone(), pre.length()); }
       groundT += dt;
@@ -185,30 +191,31 @@ function spiral(k: K, at: Vec3) {
   const wide = k.use('wideSpiral'), big = k.use('hurricane');
   const c = k.ground(at), r = k.lv(6, 9) * (big ? 1.6 : 1), h = k.lv(14, 24) * (big ? 1.5 : 1), dur = big ? 4 : 3;
   const f = flightOf(k); f.takeoff();
-  zip(k, around(c, r, 0, 2), 110, () => {
+  const a0 = Math.atan2(k.pos.z - c.z, k.pos.x - c.x);
+  zip(k, k.clearTo(around(c, r, a0, 2), above(c, 2)), 110, () => {
     k.keep(k.ph.whirl(c, r, h, dur + 1.5, { a: big ? 0.5 : 0.42 }));
     k.fx.sfx('whoosh', c, 1, 0.5); k.buff('invulnerable', dur);
     const lifted = new Map<Entity, (v?: Vec3) => void>();
     const reach = () => r * (wide ? 2.6 : 1.7) * (big ? 1.3 : 1);
-    const props = k.props(c, reach(), big ? 20000 : 4000).slice(0, big ? 10 : 5);
+    const props = k.props(c, reach(), big ? 20000 : 4000).sort((a, b) => b.mass - a.mass).slice(0, big ? 10 : 5);
     for (const pr of props) pr.setHeld(true, k.p);
-    const tr = k.vapor(0.25, 0.8, 0.5);
-    let acc = 0.3, ang = 0, prev = k.chest();
+    const tr = k.vapor(0.15, 0.6, 0.3);
+    let acc = 0.3, ang = a0, prev = k.chest();
     const radius = (t: number) => r * (wide ? 0.8 + (t / dur) * 1.2 : 1);
     const spin = (dt: number, t: number) => {
       for (const [e] of lifted) { const y = Math.min(h * 0.6, 2 + t * 6 + (e.id % 4)); e.position.lerp(around(c, r * (0.35 + (y / h) * 0.5), t * 5 + e.id, y), Math.min(1, dt * 6)); }
-      props.forEach((pr, i) => { if (pr.object.parent) { pr.position.lerp(around(c, r * 0.7, t * 4 + i * 1.7, 4 + i * 1.5), Math.min(1, dt * 3)); pr.object.rotation.x += dt * 3; pr.object.rotation.z += dt * 2; } });
+      props.forEach((pr, i) => { if (pr.object.parent) { pr.position.lerp(around(c, r * 0.7, t * 4 + i * 1.7, 6 + (i % 5) * 1.5), Math.min(1, dt * 3)); pr.object.rotation.x += dt * 3; pr.object.rotation.z += dt * 2; } });
     };
     const finish = () => {
       for (const [e, rel] of lifted) { rel(flat(e.position.clone().sub(c)).multiplyScalar(big ? 5 : 22).setY(big ? -50 : 10)); k.hit(e, 15, { st: ['stun', 1.5] }); }
-      for (const pr of props) { if (k.dead) pr.setHeld(false); else k.fling(pr, flat(pr.position.clone().sub(c)).multiplyScalar(25).setY(8), 20); }
+      for (const pr of props) { if (k.dead) pr.setHeld(false); else k.fling(pr, flat(pr.position.clone().sub(c)).multiplyScalar(18).setY(6), 20); }
       if (!k.dead) k.ph.dustRing(c, r * 2, 24, { a: 0.45 });
     };
     k.drive('flight.spiral', dur, (dt, t) => {
       ang += dt * (wide ? 7 : 9);
-      const R = radius(t), next = around(c, R, ang, 2 + (t / dur) * h * 0.5);
-      k.p.velocity.subVectors(next, k.pos).divideScalar(Math.max(dt, 1e-3)); k.pos.copy(next); k.face(k.p.velocity);
-      tr.push(k.chest()); k.ph.wakeLine(prev, k.chest(), 0.7, { a: 0.15, life: 0.6 }); prev = k.chest();
+      const R = radius(t), hy = 2 + (t / dur) * h * 0.5, next = k.clearTo(around(c, R, ang, hy), above(c, hy), 1);
+      k.p.velocity.subVectors(next, k.pos).divideScalar(Math.max(dt, 1e-3)).clampLength(0, 40); k.pos.copy(next); k.face(k.p.velocity);
+      tr.push(k.chest()); k.ph.wakeLine(prev, k.chest(), 0.7, { a: 0.07, life: 0.5 }); prev = k.chest();
       spin(dt, t); acc += dt;
       if (acc > 0.3) {
         acc = 0;
@@ -216,7 +223,7 @@ function spiral(k: K, at: Vec3) {
           k.hit(e, 7, { tags: ['aoe'] });
           if (!lifted.has(e) && lifted.size < (big ? 16 : 10)) { const rel = k.hold(e); if (rel) lifted.set(e, rel); }
         }
-        k.pull(c, reach() * 1.6, 12); k.smash(c, R, 10);
+        k.pull(c, reach() * 1.6, 12); if (k.cd('cycSmash', 1)) k.smash(c, R, 10);
       }
     }, () => {
       tr.end();
@@ -227,7 +234,7 @@ function spiral(k: K, at: Vec3) {
           k.blast(c, 32, 90, { kb: 30, up: 14, d: 80, st: ['stun', 2], tags: ['ultimate'] }); k.scatter(c, 35, 28, 10);
           k.p.velocity.set(0, 18, 0);
         }), { tick: (dt) => spin(dt, dur) });
-      } else { k.during(1, (dt, t) => spin(dt, dur + t), finish); k.p.velocity.multiplyScalar(0.3); }
+      } else { k.during(1, (dt, t) => spin(dt, dur + t), finish); k.p.velocity.multiplyScalar(0.5); }
     }, 'flyFast');
     k.cleanup(() => { for (const pr of props) if (pr.held) pr.setHeld(false); });
   });
@@ -255,7 +262,7 @@ const skyfall = ability('flight.dive', 'Skyfall Strike', 'Fly straight up and di
       // skip off the first impact like a stone and hit twice more along the same line
       const hop = (i: number) => {
         if (i > 2) { settle(); return; }
-        const g = k.ground(tgt.clone().addScaledVector(d, i * 14));
+        const g = k.ground(k.clearTo(tgt.clone().addScaledVector(d, i * 14), tgt));
         zip(k, g, 70, () => { k.play('landHard', 0.4); k.fx.quake(g, 9, pal, k.m); k.aoe(g, 10, 28, { kb: 14, up: 12, d: 25, st: ['stun', 1] }); hop(i + 1); }, { arc: 6 });
       };
       hop(1);
@@ -264,7 +271,7 @@ const skyfall = ability('flight.dive', 'Skyfall Strike', 'Fly straight up and di
   const plunge = () => {
     k.fx.sonicBoom(k.chest(), tgt.clone().sub(k.pos).normalize(), huge ? 8 : 4, pal);
     if (k.use('skim')) {
-      const entry = k.ground(tgt.clone().addScaledVector(d, -24)); const seen = new Set<Entity>(); let acc = 0;
+      const entry = k.ground(k.clearTo(tgt.clone().addScaledVector(d, -24), tgt)); const seen = new Set<Entity>(); let acc = 0;
       zip(k, above(entry, 0.5), 140, () => zip(k, tgt, 90, land, { tick: (dt) => {
         acc += dt; const g = k.ground(k.pos);
         if (acc > 0.06) { acc = 0; k.ph.dustBurst(g, 1.6, 1, { up: 3, a: 0.4, life: 1.6 }); k.ph.chunks(g, 6, 10, 0.2); k.ph.cracks(g, 3, 6); k.smash(g, 4, 15, d); k.scatter(g, 4, 16, 2); }
@@ -281,7 +288,8 @@ const flyby = ability('flight.flyby', 'Fly-By Strike', 'Rocket forward through e
   const aimAt = t ? t.position.clone() : k.aim(40, false);
   const d = flat(aimAt.clone().sub(k.pos)), len = clamp(aimAt.distanceTo(k.pos) + 10, 25, 55);
   const start = k.pos.clone();
-  const end = start.clone().addScaledVector(d, len); end.y = Math.max(k.ground(end).y + 0.5, t ? t.position.y : k.p.onGround ? k.ground(end).y + 0.5 : k.pos.y + k.aimDir().y * len * 0.5);
+  let end = start.clone().addScaledVector(d, len); end.y = Math.max(k.ground(end).y + 0.5, t ? t.position.y : k.p.onGround ? k.ground(end).y + 0.5 : k.pos.y + k.aimDir().y * len * 0.5);
+  end = k.clearTo(end, start);
   f.takeoff(); k.buff('invulnerable', 0.6); k.fx.sfx('whoosh', k.pos, 1, 0.9); k.ctx.cam.fovKick(10, 0.4);
   const wide = k.use('clothesline');
   let held: { e: Entity; rel: (v?: Vec3) => void } | null = null;
@@ -293,7 +301,7 @@ const flyby = ability('flight.flyby', 'Fly-By Strike', 'Rocket forward through e
       if (held) { const h = held; held = null; h.rel(dir.clone().multiplyScalar(50).setY(-10)); k.wait(0.3, () => { const g = k.ground(h.e.position); k.hit(h.e, 30, { st: ['stun', 2] }); k.aoe(g, 7, 20, { kb: 12, up: 8, d: 20 }); k.fx.quake(g, 7, pal, k.m); }); }
       if (i + 1 < passes) {
         const n = passes === 3 ? k.nearest(k.pos, 45) : null;
-        const back = n ? n.position.clone().addScaledVector(flat(n.position.clone().sub(k.pos)), 8) : above(from, 0.5);
+        const back = n ? k.clearTo(n.position.clone().addScaledVector(flat(n.position.clone().sub(k.pos)), 8), n.position) : above(from, 0.5);
         pass(i + 1, to, back);
       } else { k.p.velocity.copy(dir).multiplyScalar(15).setY(8); }
     }, { tick: () => {
@@ -304,7 +312,7 @@ const flyby = ability('flight.flyby', 'Fly-By Strike', 'Rocket forward through e
         if (!held && e.alive && k.use('dragAlong')) { const rel = carry(k, e, 2); if (rel) held = { e, rel }; }
       }
       if (k.alt() < 5 && k.cd('fbDust', 0.05)) k.ph.dustBurst(k.ground(k.pos), 1.4, 1, { a: 0.3, life: 1.4 });
-      k.smash(c, 3, 10 + k.m * 15, dir); prev = c;
+      if (k.cd('fbSmash', 0.08)) k.smash(c, 4, 10 + k.m * 15, dir); prev = c;
     } });
   };
   pass(0, start, end);
@@ -330,7 +338,7 @@ const hyper = ability('flight.hypersonic', 'Hypersonic Barrage', 'Fly from enemy
       return;
     }
     const e = list.length ? list[i % list.length] : null;
-    const to = e && e.alive ? e.position.clone().add(V(rand(-1, 1), 0.3, rand(-1, 1))) : around(center, 14, i * 2.4, 3 + (i % 3) * 4);
+    const to = e && e.alive ? e.position.clone().add(V(rand(-1, 1), 0.3, rand(-1, 1))) : k.clearTo(around(center, 14, i * 2.4, 3 + (i % 3) * 4), above(center, 3));
     const from = k.chest(); i++;
     zip(k, to, 220, () => {
       const d = k.chest().sub(from).normalize();
@@ -379,7 +387,27 @@ export const flight = definePower({
       T('supersonic', 'Break the Sound Barrier', 'Holding boost carries you past the speed of sound. The sonic boom knocks down everything nearby.', (k) => k.hookOn('onBoom', () => { k.aoe(k.chest(), 22, 30, { kb: 22, up: 10, d: 25, st: ['stun', 1.5] }); k.scatter(k.chest(), 25, 20); })),
       T('wake', 'Turbulent Wake', 'Fast flight leaves rough air behind you that batters and slows enemies caught in it.', (k) => { const tr = k.trig(); onFly(k, 0.25, (f) => { if (f.speed < 25) return; const at = k.chest(); tr(); k.ph.wake(at, 1.5, { a: 0.2, life: 1.3 }); for (let i = 1; i <= 3; i++) k.wait(i * 0.4, () => k.aoe(at, 6, 5, { kb: 3, up: 3, d: 0, st: ['slow', 1.5, 0.4] })); }); }),
       T('lowPass', 'Low Pass', 'Flying fast just above the ground kicks up the street and flips cars and enemies.', (k) => { const tr = k.trig(); onFly(k, 0.2, (f) => { if (f.speed < 30 || k.alt() > 9) return; tr(); const g = k.ground(k.pos); k.aoe(g, 8, 12, { kb: 10, up: 14, d: 12 }); k.scatter(g, 8, 14, 2); k.ph.chunks(g, 8, 10, 0.18, { r: 3 }); k.ph.dustRing(g, 6, 6, { a: 0.35, life: 1.8 }); }); }),
-      T('drill', 'Bunker Buster', 'At full speed you fly straight through buildings.', (k) => k.hookOn('onWall', (n: Vec3, v: Vec3) => { if (v.length() < 40) return; const at = k.chest().addScaledVector(n, -2), d = v.clone().normalize(); k.smash(at, 7, 60, d); if (k.cd('drillFx', 0.15)) { k.ph.chunks(at, 30, 18, 0.6, { dir: d, kind: 2, r: 3 }); k.ph.dustBurst(at, 4, 8); k.aoe(at, 8, 25, { d: 40 }); } k.p.velocity.copy(v).multiplyScalar(0.95); k.pos.addScaledVector(v, 0.06); })),
+      T('drill', 'Bunker Buster', 'At full speed you fly straight through buildings.', (k) => {
+        const breach = (at: Vec3, d: Vec3) => { k.smash(at, 7, 60, d); k.ph.chunks(at, 30, 18, 0.6, { dir: d, kind: 2, r: 3 }); k.ph.dustBurst(at, 4, 8); k.aoe(at, 8, 25, { d: 40 }); k.fx.sfx('collapse', at, 0.7); };
+        let boreT = 0;
+        k.hookOn('onWall', (n: Vec3, v: Vec3) => {
+          if (v.length() < 40 || k.s.boring) return;
+          const d = v.clone().normalize();
+          if (!k.inBuilding(k.pos.clone().addScaledVector(d, 3))) return;
+          k.s.boring = true; boreT = 0; breach(k.chest().addScaledVector(n, -1), d.clone().negate());
+          k.p.velocity.copy(v).multiplyScalar(0.95); k.pos.addScaledVector(d, 2);
+        });
+        // Pass through the building's volume and burst out the other side.
+        k.s.drilling = (v: Vec3, dt: number) => {
+          if (!k.s.boring) return false;
+          boreT += dt; const d = v.clone().normalize();
+          if (v.length() < 30) k.p.velocity.copy(d).multiplyScalar(30);
+          k.step(dt, { noCollide: true });
+          if (k.cd('drillFx', 0.2)) k.smash(k.chest(), 6, 40, d);
+          if ((boreT > 0.05 && !k.inBuilding(k.pos.clone().addScaledVector(d, 1)) && !k.inBuilding(k.pos)) || boreT > 3) { k.s.boring = false; breach(k.chest(), d); }
+          return true;
+        };
+      }),
       T('airBrake', 'Hard Stop', 'Letting go of boost stops you dead. The wall of air you were pushing rolls on and flattens whatever is ahead.', (k) => { let peak = 0; const tr = k.trig(2); onFly(k, 0.05, (f) => { peak = Math.max(f.speed, peak - 3); if (peak > 40 && !k.ctx.input.down('sprint') && tr()) { peak = 0; const d = f.dir.clone(); k.p.velocity.multiplyScalar(0.2); k.ph.gust(k.chest(), d, 32, 0.5, 1.3); k.cone(32, 0.6, 30, { kb: 28, up: 8, d: 25 }, k.chest(), d); k.fx.sfx('thunder', k.pos, 0.7, 1.4); } }); }),
       T('boomCarpet', 'Rolling Boom', 'For as long as you stay supersonic, your sonic boom keeps rolling over the ground beneath you, flattening enemies and breaking windows.', (k) => { const tr = k.trig(); onFly(k, 0.3, (f) => { if (!f.sonic || k.alt() > 80) return; tr(); const g = k.ground(k.pos); k.ph.vaporRing(k.chest(), f.dir, 6, { n: 16, a: 0.25 }); k.ph.tremor(g, 16); k.aoe(g, 18, 20, { kb: 16, up: 10, d: 30, st: ['stun', 0.8] }); k.scatter(g, 16, 16, 3); }); }, { req: ['supersonic', 'drill'] }),
       T('hypersonic', 'Hypersonic Barrage', 'Ultimate: fly through a dozen enemies faster than the eye can follow, then dive into the middle of them.', undefined, { grants: 'hypersonic', icon: 'boom' }),
@@ -402,12 +430,17 @@ export const flight = definePower({
         k.stats((s) => { s.canGrabEnemies = true; s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 1500); s.maxLiftMass = Math.max(s.maxLiftMass, 3000); s.throwSpeed *= 1.5; });
         const tr = k.trig(0.5);
         k.pre('grab', (e) => {
+          if (k.s.lifting) { const o = k.s.lifting; if (isProp(o)) { if (o.object.parent && !o.held) { e.prop = o; e.targets.length = 0; } } else if (o.alive) { e.prop = undefined; e.targets.splice(0, e.targets.length, o); } return; }
           if (!k.p.flying || k.sh.moveLock || e.cancelled || e.prop || e.targets.length) return;
           const st = k.ctx.kit.stats, g = k.aim(50);
-          const o = k.foes(g, 10).find((x) => x.mass <= st.maxGrabEnemyMass && !x.tags.has('boss')) ?? k.props(g, 10, st.maxLiftMass)[0];
+          const o = k.foes(g, 10).find((x) => x.mass <= st.maxGrabEnemyMass && !x.tags.has('boss')) ?? k.props(g, 10, st.maxLiftMass).filter((x) => !x.anchored).sort((a, b) => b.mass - a.mass)[0];
           if (!o || o.position.distanceTo(k.pos) < 3 || !tr()) return;
           e.cancelled = true;
-          zip(k, above(o.position, isProp(o) ? o.radius * 0.5 : 0.5), 100, () => k.wait(0.05, () => { if (!k.ctx.kit.held()) k.ctx.kit.perform('grabOrThrow'); k.p.velocity.set(0, 18, 0); }));
+          zip(k, above(o.position, isProp(o) ? 1 : 0.5), 100, () => k.wait(0.05, () => {
+            if (k.ctx.kit.held()) return;
+            k.s.lifting = o; k.ctx.kit.perform('grabOrThrow'); k.s.lifting = null;
+            k.p.velocity.set(0, 26, 0); flightOf(k).airT = 0;
+          }));
         }, false, true);
         k.on('throw', (e) => { const o = e.prop ?? e.targets[0]; if (!o) return; const h = clamp(k.alt() / 30, 0.3, 1.5); trackThrown(k, o, (at) => { k.fx.quake(at, 5 + h * 6, pal, k.m); k.aoe(at, 6 + h * 6, 20 + h * 30, { kb: 14, up: 10, d: 15 + h * 25 }); }); });
       }),

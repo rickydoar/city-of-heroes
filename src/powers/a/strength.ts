@@ -2,6 +2,7 @@ import type { Entity, Prop, Vec3 } from '@/contracts';
 import { K, T, V, ability, above, around, clamp, definePower, flat, isProp, mid, rand } from './core';
 import { blockObj, chunkObj, fissure, launchFoe, shrapnel, slabObj, spikeDown, trackThrown } from './constructs';
 import { PAL } from './fx/fx';
+import { findBuilding, hasDestruction, tearSection } from './building';
 
 const pal = PAL.strength;
 const liftLimit = (k: K) => (k.has('busToss') ? 8000 : 3000);
@@ -92,7 +93,7 @@ function superLeap(k: K) {
     const wall = k.step(dt, { water: true });
     k.lines(clamp((p.velocity.length() - 20) / 50, 0, 0.6));
     if (wall && !committed && k.has('wallKick') && k.t - kickT > 0.3 && airT > 0.15) { wallN = flat(wall); wallT = 0; k.face(wallN.clone().negate()); return true; }
-    if (wall) k.smash(k.chest(), 2.5, committed ? 30 : 8);
+    if (wall && k.cd('leapWall', 0.4)) k.smash(k.chest(), 2.5, committed ? 30 : 8);
     p.avatar.setLocomotion(p.velocity.y > 0 ? 'jump' : 'fall', p.velocity.length());
     if (p.onGround && k.ctx.world.isWater(p.position.x, p.position.z) && k.pos.y <= k.ctx.world.seaLevel + 0.1) { state = 'idle'; k.lines(0); k.ph.splash(above(k.pos, k.ctx.world.seaLevel - k.pos.y), 5); return true; }
     if ((p.onGround && airT > 0.1) || airT > 8) {
@@ -141,7 +142,7 @@ const thunderclap = ability('strength.clap', 'Thunderclap', 'Clap your hands har
     k.ph.gust(o, d, len, 0.55, 1 + k.m * 0.6);
     k.ph.vaporRing(o, d, 2 + k.m * 2, { n: 24, a: 0.25, life: 0.5, drift: 8 });
     const hit = k.cone(len, 0.6, 32, { kb: 26, up: 8, st: ['stun', 1.5], d: 15 + k.m * 25, tags: ['aoe'] }, o, d);
-    for (const p of k.props(o.clone().addScaledVector(d, len / 2), len / 2).slice(0, 8)) if (p.position.clone().sub(o).normalize().dot(d) > 0.6) k.fling(p, d.clone().multiplyScalar(30).setY(10), 20);
+    for (const p of k.props(o.clone().addScaledVector(d, len / 2), len / 2).filter((p) => p.position.clone().sub(o).normalize().dot(d) > 0.6).sort((a, b) => b.mass - a.mass).slice(0, 8)) k.fling(p, d.clone().multiplyScalar(20).setY(7), 20);
     k.fx.wave(o, 0.45, 0.5, len); k.fx.shake(0.6, 0.5); k.fx.sfx('thunder', o, 1, 1.2);
     if (k.use('concussion')) for (const e of hit) { k.st(e, 'vulnerable', 6, 0.3); k.st(e, 'weaken', 6, 0.3); }
   });
@@ -150,18 +151,19 @@ const thunderclap = ability('strength.clap', 'Thunderclap', 'Clap your hands har
 const charge = ability('strength.charge', 'Juggernaut Charge', 'Lower your shoulder and run straight through enemies, traffic and walls.', 'charge', 10, 25, (k) => {
   const d = k.aimFlat(); k.face(d);
   const seen = new Set<Entity>(), carried: { e: Entity; rel: (v?: Vec3) => void }[] = [];
-  const speed = k.lv(34, 50); let acc = 0, n = 0;
+  const speed = k.lv(34, 50), limit = k.lv(0.9, 1.3), shoved = new Set<Prop>(); let acc = 0, n = 0;
   const path: Vec3[] = [];
   k.s.charging = true; k.buff('invulnerable', 0.3);
-  k.drive('strength.charge', k.lv(0.9, 1.3), (dt) => {
+  // A charge that would end inside a building carries on out the far side.
+  k.drive('strength.charge', limit + 1.6, (dt, t) => {
     const w = k.p.wishDir(V()); if (w.lengthSq() > 0.1) d.lerp(flat(w), dt * 1.5).normalize();
     k.face(d); k.p.velocity.copy(d).multiplyScalar(speed).setY(-10);
     const ahead = k.chest().addScaledVector(d, 2.5);
     acc += dt;
     if (acc > 0.07) {
-      acc = 0; n++; k.smash(ahead, 4, 30 + k.m * 30, d);
+      acc = 0; n++; if (k.ctx.world.raycast(k.chest(), d, 6)) k.smash(ahead, 4, 30 + k.m * 30, d);
       const g = k.ground(k.pos);
-      k.ph.dustBurst(g, 1.2 + k.m * 0.6, 1, { a: 0.35, dir: d.clone().negate(), up: 1.5, life: 1.6 }); k.ph.chunks(g, 3, 7, 0.1);
+      k.ph.dustBurst(g, 1.2 + k.m * 0.6, 1, { a: 0.22, dir: d.clone().negate(), up: 1.5, life: 1.4 }); k.ph.chunks(g, 3, 7, 0.1);
       if (n % 2 === 0) k.ph.cracks(g, 2.5, 6);
       if (k.ctx.world.raycast(k.chest(), d, 4)) { k.ph.chunks(ahead, 24, 16, 0.45, { dir: d, kind: 2, r: 2 }); k.ph.dustBurst(ahead, 3.5, 6); k.fx.shake(0.4); k.fx.sfx('collapse', ahead, 0.6); }
       if (k.use('plow')) { k.ph.buckle(g, d, 1.8, 1.6, 6); if (n % 2 === 0) path.push(g); }
@@ -173,9 +175,16 @@ const charge = ability('strength.charge', 'Juggernaut Charge', 'Lower your shoul
       if (k.use('bulldozer')) { const rel = k.hold(e, liftLimit(k)); if (rel) carried.push({ e, rel }); }
     }
     carried.forEach((c, i) => c.e.position.copy(ahead).add(V(-d.z, 0, d.x).multiplyScalar((i - carried.length / 2) * 1.2)).setY(k.pos.y));
-    for (const p of k.props(ahead, 3.5, 30000)) { k.fling(p, d.clone().multiplyScalar(35).add(V(rand(-8, 8), 14, rand(-8, 8))), 30); if (p.surface === 'metal') k.ph.sparks(p.position, 25, 16, d); }
+    for (const p of k.props(ahead, 3.5, 30000)) {
+      if (shoved.has(p)) continue; shoved.add(p);
+      // knock traffic aside so it doesn't pile up in front
+      const side = V(-d.z, 0, d.x); if (side.dot(p.position.clone().sub(k.pos)) < 0) side.negate();
+      k.fling(p, d.clone().multiplyScalar(12).addScaledVector(side, rand(8, 12)).setY(rand(5, 8)), 30); if (p.surface === 'metal') k.ph.sparks(p.position, 25, 16, d);
+    }
+    if (t > limit && !k.inBuilding(k.pos)) return false;
   }, () => {
     k.s.charging = false; k.lines(0); k.p.velocity.multiplyScalar(0.15);
+    k.ctx.world.collide(k.pos, 0.5, k.p.height);
     for (const c of carried) c.rel(d.clone().multiplyScalar(40).setY(12));
     const at = k.ground(k.pos.clone().addScaledVector(d, 2));
     k.play('landHard', 0.5);
@@ -229,7 +238,12 @@ export const strength = definePower({
         k.fx.sfx(fin ? 'impact.heavy' : 'impact.medium', at, 0.8);
       } else {
         const h = k.ctx.world.raycast(k.chest(), e.dir, 3.5);
-        if (h) { k.ph.strike(h.point, h.normal, 0.8, k.m * 0.6); k.ph.chunks(h.point, 10, 8, 0.16, { dir: h.normal, kind: 2 }); k.ph.cracks(h.point, 1.6, 8, h.normal); k.smash(h.point, 2, 6 + k.m * 20, e.dir); }
+        if (h) {
+          k.ph.strike(h.point, h.normal, 0.8, k.m * 0.6); k.ph.chunks(h.point, 10, 8, 0.16, { dir: h.normal, kind: 2 });
+          // The kit already struck this wall; finishers punch through it.
+          if (hasDestruction(k.ctx)) { if (fin) k.smash(h.point, 2.5, 14 + k.m * 22, e.dir); }
+          else { k.ph.cracks(h.point, 1.6, 8, h.normal); k.smash(h.point, 2, 6 + k.m * 20, e.dir); }
+        }
       }
       if (k.s.rampage && k.cd('rampHit', 0.25)) {
         const d = flat(e.dir);
@@ -266,8 +280,12 @@ export const strength = definePower({
         const tr = k.trig(1);
         k.pre('grab', (e) => {
           if (k.s.hauling) { e.cancelled = true; k.s.releaseBlock?.(); return; }
-          if (e.cancelled || e.prop || e.targets.length || !k.p.onGround || !tr()) return;
-          if (k.s.blockReady?.()) { e.cancelled = true; heaveBlock(k); } else e.prop = spawnSlab(k);
+          if (e.cancelled || e.targets.length || !k.p.onGround) return;
+          // Street clutter and small litter don't get in the way of tearing up the block.
+          const clutter = !!e.prop && (e.prop.mass < 300 || !!e.prop.anchored);
+          if ((!e.prop || clutter) && k.s.blockReady?.()) { e.cancelled = true; tr(); heaveBlock(k); return; }
+          if (e.prop || !tr()) return;
+          e.prop = spawnSlab(k);
         }, false);
         k.pre('melee', (e) => { if (k.s.hauling) { e.cancelled = true; k.s.releaseBlock?.(); } }, false, true);
       }),
@@ -275,10 +293,10 @@ export const strength = definePower({
       T('bowling', 'Bowling Ball', 'You throw so hard that the object plows on through the first enemy it hits, crushing everyone in a line behind them.'),
       T('catch', 'Return to Sender', 'You catch incoming projectiles out of the air and throw them straight back at whoever fired.', (k) => { const tr = k.trig(2.5); k.guard((i) => { if (!k.isRanged(i) || !tr()) return; const src = i.source!; k.play('throw', 0.4); k.ph.strike(k.sock('handR'), k.facing(), 0.6); k.shoot(k.sock('handR'), src, { obj: chunkObj(k, 0.3), speed: 60, home: false, onHit: (p, e) => { if (e) k.hit(e, 25, { kb: 12, st: ['stun', 1] }); k.ph.strike(p, V(0, 1, 0), 1.2, k.m); k.ph.chunks(p, 6, 6, 0.1); } }); return null; }); }),
       T('busToss', 'Titan\'s Grip', 'Lift buses, trucks and giant monsters. Anything that heavy crushes everything where it lands.', (k) => k.stats((s) => { s.maxLiftMass = Math.max(s.maxLiftMass, 40000); s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 8000); s.canGrabEnemies = true; s.throwDamage *= 1.4; })),
-      T('punt', 'Punt', 'Punching or kicking a car or other loose object sends it flying forward into your enemies.', (k) => k.on('melee', (e) => { for (const p of k.props(k.chest().addScaledVector(e.dir, 2.5), 3, 20000).slice(0, 2)) { const t = k.target(50, 0.7); const d = t ? mid(t).sub(p.position).normalize() : flat(e.dir); k.fling(p, d.clone().multiplyScalar(45).add(V(0, 4, 0)), 35); k.ph.strike(p.position, d, 1.3, k.m); watchThrow(k, p, d); } })),
+      T('punt', 'Punt', 'Punching or kicking a car or other loose object sends it flying forward into your enemies.', (k) => k.on('melee', (e) => { for (const p of k.props(k.chest().addScaledVector(e.dir, 2.5), 2.5, 20000).sort((a, b) => b.mass - a.mass).slice(0, 2)) { const t = k.target(50, 0.7); const d = t ? mid(t).sub(p.position).normalize() : flat(e.dir); k.fling(p, d.clone().multiplyScalar(45).add(V(0, 4, 0)), 35); k.ph.strike(p.position, d, 1.3, k.m); watchThrow(k, p, d); } })),
       T('shatter', 'Shatter Throw', 'Objects you throw break apart on impact, spraying fragments forward into the enemies behind.'),
       T('clubSwing', 'Improvised Club', 'Letting go of something you hold while enemies are close makes you smash it down through all of them first, then throw it.', (k) => { const tr = k.trig(1); k.pre('throw', (e) => { const h = e.prop ?? e.targets[0]; if (!h) return; const d = k.aimFlat(), r = 5 + h.radius * 1.5; const near = k.inCone(r, 1.5, k.chest(), d).filter((t) => t !== h); if (!near.length || !tr()) return; k.ph.airStreaks(k.chest(), d, 20, 20, { spread: 1 }); for (const t of near) { k.hit(t, 30, { kb: 22, up: 8, st: ['stun', 1] }); k.ph.strike(mid(t), d, 1.2, k.m); } const g = k.ground(k.pos.clone().addScaledVector(d, 3)); k.ph.tremor(g, 5); k.smash(g, r * 0.6, 25, d); k.fx.shake(0.4); }, false); }),
-      T('blockToss', 'Tear Up the Block', 'Grab with nothing in reach to rip out a building-sized mass of roadbed, or a whole section of the building in front of you. Heave it overhead and throw it to flatten everything where it lands.', (k) => { k.s.blockReady = k.trig(8); }, { req: ['ripSlab', 'shatter'] }),
+      T('blockToss', 'Tear Up the Block', 'Grab while facing a nearby building to tear a whole section out of it. In the open, grab with nothing heavy in reach to rip out a huge mass of roadbed. Heave it overhead and throw it to flatten everything where it lands.', (k) => { k.s.blockReady = k.trig(8); }, { req: ['ripSlab', 'shatter'] }),
     ] },
     { id: 'breaker', name: 'Earthbreaker', desc: 'Leap across the skyline and break the ground.', icon: 'jump', nodes: [
       T('leap', 'Super Leap', 'Your jump becomes a huge leap. Hold jump to crouch and clear entire buildings.', superLeap, { icon: 'jump' }),
@@ -309,36 +327,56 @@ export const strength = definePower({
 
 /** Rip out a huge mass, hold it overhead, and throw it on the next grab or attack. */
 function heaveBlock(k: K) {
-  const w = k.ctx.world.raycast(k.chest(), k.facing(), 8);
-  const src = w ? w.point.clone() : k.ground(k.pos.clone().addScaledVector(k.facing(), 5));
+  const target = findBuilding(k.ctx, k.chest(), k.aimFlat()) ?? findBuilding(k.ctx, k.chest(), k.facing());
+  const sec = target ? tearSection(k.ctx, k.fx, target, k.lv(10, 13)) : null;
+  const w = sec ? null : k.ctx.world.raycast(k.chest(), k.facing(), 8);
+  const src = sec ? sec.from.clone() : w ? w.point.clone() : k.ground(k.pos.clone().addScaledVector(k.facing(), 5));
   if (w) k.smash(w.point, 10, 90, k.facing());
-  const R = 5, obj = k.own(blockObj(k, R)), from = w ? src.clone() : above(src, -R);
+  const R = 5, obj = sec ? k.own(sec.obj) : k.own(blockObj(k, R)), from = sec || w ? src.clone() : above(src, -R);
+  const lift = sec ? 2.1 + sec.half.y : 2 + R * 0.7, dur = sec ? 0.9 : 0.6;
+  const off = sec ? k.cleanup(sec.dispose) : () => {};
   obj.position.copy(from);
-  k.play('carry', 0.6, true); k.s.hauling = true;
-  k.fx.quake(k.ground(src), 10, pal, 0.4); k.ph.dustBurst(above(src, 1), 3.5, 8, { life: 2.5 });
-  k.aoe(src, 12, 25, { kb: 14, up: 12, d: 50 });
+  k.play('carry', 0.6, true); k.s.hauling = true; k.s.section = sec?.id ?? null;
+  if (sec && target) {
+    const base = k.ground(target.at.clone().addScaledVector(target.n, 1.5));
+    k.ph.dustBurst(above(base, 1), 3, 7, { life: 2.5, dir: target.n, a: 0.5 }); k.ph.dustRing(base, 8, 12, { a: 0.35, life: 2.5 });
+    k.ph.chunks(above(base, 2), 40, 10, 0.4, { r: 5, kind: 2, dir: target.n.clone().setY(0.6).normalize() });
+    k.fx.shake(0.7, 0.6); k.fx.sfx('collapse', base, 1);
+    // With a destruction module present this impact is what opens the hole.
+    if (hasDestruction(k.ctx)) k.ctx.destruction.impact({ point: target.at.clone().addScaledVector(target.n, -1).setY(src.y), radius: 8, power: sec.whole ? 90 : 50, type: 'physical', dir: target.n.clone().negate(), byPlayer: true });
+    k.aoe(src, 12, 25, { kb: 14, up: 12, d: 0 });
+  } else {
+    k.fx.quake(k.ground(src), 10, pal, 0.4); k.ph.dustBurst(above(src, 1), 3.5, 8, { life: 2.5 });
+    k.aoe(src, 12, 25, { kb: 14, up: 12, d: 50 });
+  }
   let thrown = false;
   const release = () => {
     if (thrown) return; thrown = true; stop();
     k.p.faceAim(); k.play('throw', 0.6);
     const to = k.aimGround(110), start = obj.position.clone(); let prev = start.clone();
     k.drop(obj);
-    k.shoot(start, to, { obj, speed: 45, arc: 5 + start.distanceTo(to) * 0.15, r: 3, tick: (p, dt) => {
-      obj.rotation.x -= dt * 7; obj.rotation.z -= dt * 4;
-      k.ph.wakeLine(prev, p, 1.8, { c: k.ph.dust, a: 0.3, life: 1.4 }); prev = p.clone();
+    const spin = sec ? 8.2 : 7;
+    k.shoot(start, sec ? above(to, sec.half.y * 0.6) : to, { obj, speed: 45, arc: 5 + start.distanceTo(to) * 0.15, r: 3, tick: (p, dt) => {
+      obj.rotation.x -= dt * spin; obj.rotation.z -= dt * (sec ? 4.7 : 4);
+      k.ph.wakeLine(prev, p, 1.8, { c: k.ph.dust, a: 0.15, life: 1.2 }); prev = p.clone();
       if (Math.random() < 0.4) k.ph.chunks(p, 2, 3, 0.35, { r: 3 });
     }, onHit: (at) => {
+      off(); sec?.dispose();
       const g = k.ground(at);
       k.fx.quake(g, 30, pal, 1, { power: 1 }); k.scr.slowMo(0.4, 0.4);
-      k.ph.chunks(above(g, 3), 120, 24, 0.9, { r: 5, kind: 2, trails: 0.15, slabs: 0.2 }); k.ph.dustBurst(above(g, 3), 8, 24, { life: 4, up: 6 });
+      k.ph.chunks(above(g, 3), 100, 22, 0.8, { r: 5, kind: 2, trails: 0.12, slabs: 0.2 }); k.ph.dustBurst(above(g, 3), 8, 24, { life: 4, up: 6 });
+      if (sec) k.ctx.destruction.debris?.(above(g, 3), target!.b.surface, 150, 18);
       k.blast(g, 30, 130, { kb: 25, up: 16, d: 100, st: ['stun', 2.5], tags: ['thrown', 'ultimate'] });
       k.scatter(g, 32, 25, 10); shrapnel(k, g, 16, 40, 20, { size: 0.8 });
     } });
   };
   const stop = k.during(8, (_dt, t) => {
-    const u = Math.min(1, t / 0.6);
-    obj.position.lerpVectors(from, above(k.pos, 2 + R * 0.7), u * u * (3 - 2 * u)); obj.rotation.y = k.p.yaw;
-    if (u < 1 && Math.random() < 0.5) k.ph.chunks(obj.position, 3, 5, 0.3, { r: 4 });
+    const u = Math.min(1, t / dur), e = u * u * (3 - 2 * u);
+    obj.position.lerpVectors(from, above(k.pos, lift), e);
+    if (sec) obj.position.y += Math.sin(u * Math.PI) * 2;
+    // A building section keeps its heading so its facade stays turned to the street.
+    if (sec) obj.rotation.set(Math.sin(t * 2) * 0.03, 0, Math.sin(t * 1.7) * 0.03); else obj.rotation.y = k.p.yaw;
+    if (u < 1 && Math.random() < 0.5) k.ph.chunks(above(obj.position, sec ? -sec.half.y : 0), 3, 5, 0.3, { r: 4 });
   }, () => { k.s.hauling = false; k.p.avatar.stop('carry'); if (!thrown && !k.dead) k.wait(0, release); else if (!thrown) k.drop(obj); });
   const t0 = k.t; k.s.releaseBlock = () => { if (!thrown && k.s.hauling && k.t - t0 > 0.4) release(); };
 }
@@ -346,6 +384,7 @@ function heaveBlock(k: K) {
 function spawnSlab(k: K): Prop {
   const at = k.ground(k.pos.clone().addScaledVector(k.facing(), 1.5));
   const p = k.ctx.props.spawn('slab', above(at, 1), 2.6, slabObj(k, 1.4, at));
+  p.mass = Math.min(p.mass, 1500);
   k.ph.cracks(at, 3, 8); k.ph.chunks(at, 12, 7, 0.15); k.ph.dustBurst(at, 1.5, 5);
   return p;
 }
@@ -361,8 +400,8 @@ function watchThrow(k: K, o: Prop | Entity, dir: Vec3) {
       const a = above(k.ground(at), 1), b = a.clone().addScaledVector(d, 16);
       k.line(a, b, 2.5 + big * 0.5, 22, { kb: 18, up: 8, dir: d, d: 15, st: ['stun', 1] });
       if (isProp(o)) k.wait(0.05, () => o.object.parent && k.fling(o, d.clone().multiplyScalar(35).setY(5), 20));
-      for (let i = 1; i <= 5; i++) k.wait(i * 0.07, () => { const g = k.ground(a.clone().lerp(b, i / 5)); k.ph.dustBurst(g, 1.5, 3, { dir: d }); k.ph.cracks(g, 2.5, 5); });
+      for (let i = 1; i <= 5; i++) k.wait(i * 0.07, () => { const g = k.ground(a.clone().lerp(b, i / 5)); k.ph.dustBurst(g, 1.2, 2, { dir: d, a: 0.4, life: 1.6 }); k.ph.cracks(g, 2.5, 5); });
     }
     if (k.use('shatter')) { shrapnel(k, at, 10, 22, 14, { dir: d, spread: 0.7, size: 0.35 }); k.ph.chunks(at, 20, 14, 0.25, { dir: d }); }
-  }, (p) => { if (k.m > 0.3) k.ph.wakeLine(prev, p, 0.3 + Math.min(0.8, o.radius * 0.3), { c: k.ph.dust, a: 0.18, life: 0.6 }); prev = p.clone(); });
+  }, (p) => { if (k.m > 0.3 && !isProp(o)) k.ph.wakeLine(prev, p, 0.3 + Math.min(0.8, o.radius * 0.3), { c: k.ph.dust, a: 0.15, life: 0.6 }); prev = p.clone(); });
 }
