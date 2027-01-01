@@ -21,23 +21,24 @@ export const v3 = (p: P2, y: number): V3 => [p[0], y, p[1]];
 export const faceRot = (d: P2) => Math.atan2(d[0], d[1]);
 
 // ---------- palette ----------
-export const BRICK = S('brick', 0xd9b4ac, { wear: 0.3, glow: 0.16 });
-export const BRICK_DK = S('brick', 0xa88a84, { wear: 0.35, glow: 0.14 });
-export const STONE = S('concrete', 0xc9bfae, { wear: 0.3, glow: 0.14 });
-export const STEEL = S('metal', 0x2c3834, { wear: 0.3, rough: 0.55 });
-export const STEEL_LT = S('metal', 0x46524e, { wear: 0.3, rough: 0.55 });
-export const CONC = S('concrete', 0x9a968e, { wear: 0.45 });
-export const CONC_DK = S('concrete', 0x6e6c68, { wear: 0.45 });
-export const DARK = S('concrete', 0x24282a, { wear: 0.2, ao: 0.6 });
-export const PAD = S('paint', 0x1f3a30, { wear: 0.2, rough: 0.7 });
-export const ROOF = S('metal', 0x4a5452, { wear: 0.5, rough: 0.6 });
-export const ORANGE = metal(0xd8602a, 0.1, 0.4, { glow: 0.9, wear: 0.1 });
-export const YELLOW = S('paint', 0xd8b030, { wear: 0.15, glow: 0.5 });
-export const SEAT = 0x1d4436;
-export const GLASS = metal(0x26323a, 0.7, 0.12, { wear: 0.1 });
+export const BRICK = S('brick', 0xd8c0b8, { wear: 0.62, glow: 0.16 });
+export const BRICK_DK = S('brick', 0xa8948e, { wear: 0.68, glow: 0.14 });
+export const STONE = S('concrete', 0xbfb6a6, { wear: 0.62, glow: 0.14 });
+export const STEEL = S('metal', 0x2c3834, { wear: 0.55, rough: 0.6 });
+export const STEEL_LT = S('metal', 0x46524e, { wear: 0.55, rough: 0.6 });
+export const CONC = S('concrete', 0x928e86, { wear: 0.68 });
+export const CONC_DK = S('concrete', 0x6a6864, { wear: 0.68 });
+export const DARK = S('concrete', 0x24282a, { wear: 0.5, ao: 0.6 });
+export const PAD = S('paint', 0x1f3a30, { wear: 0.5, rough: 0.75 });
+export const ROOF = S('metal', 0x6a706c, { wear: 0.78, rough: 0.65 });
+export const ORANGE = metal(0xc8582a, 0.1, 0.45, { glow: 0.9, wear: 0.35 });
+export const YELLOW = S('paint', 0xd0aa34, { wear: 0.4, glow: 0.5 });
+export const SEAT = 0x2c6448;
+export const SEAT_BACK = 0x1a3a2e;
+export const GLASS = metal(0x26323a, 0.7, 0.12, { wear: 0.2 });
 
 export const lit = (s: Surf, glow: number, ao?: number): Surf => ({ ...s, glow, ...(ao !== undefined ? { ao } : {}) });
-export const seats = (glow = 0.45, crowd = 14, color = SEAT): Surf => ({ kind: 'seats', color, glow, aux: crowd });
+export const seats = (glow = 0.45, crowd = 0, color = SEAT): Surf => ({ kind: 'seats', color, glow, aux: crowd });
 
 /** Quad whose winding is fixed so its face points along `hint`. */
 export function q4(b: Builder, a: V3, c: V3, d: V3, e: V3, hint: V3, uv?: P2[], ao?: number[]) {
@@ -166,55 +167,86 @@ export function stripRamp(b: Builder, st: Strip, d0: number, y0: number, d1: num
   ramp(b, a0, a1, c0, c1, y0, y1, bottom);
 }
 
-export interface TierOpts { seat: Surf; riser: Surf; row?: number; bench?: boolean; aoBack?: number; back?: Surf; aisle?: boolean; rails?: boolean }
+export interface TierOpts { seat: Surf; riser: Surf; row?: number; bench?: boolean; aoBack?: number; back?: Surf; aisle?: boolean; rails?: boolean; hole?: Hole }
+/** Rectangular gap in a tier (fractions across, depths along) left open for a vomitory. */
+export interface Hole { s0: number; s1: number; d0: number; d1: number }
+
+/** UVs held inside a single seat cell of the seats shader, so rows keep their colour at any distance. */
+const seatUV = (k: number, v0: number): P2[] => {
+  const u = (3 + (k % 20)) * 0.52;
+  return [[u + 0.16, v0 + 0.42], [u + 0.36, v0 + 0.42], [u + 0.36, v0 + 0.68], [u + 0.16, v0 + 0.68]];
+};
 
 /** Stepped seating from (d0,y0) to (d1,y1). */
 export function tier(b: Builder, st: Strip, d0: number, y0: number, d1: number, y1: number, o: TierOpts) {
   const run = d1 - d0, rows = Math.max(1, Math.round(run / (o.row ?? 0.9)));
   const mid = dist(st.P(0, (d0 + d1) / 2), st.P(1, (d0 + d1) / 2));
   const secs = Math.max(1, Math.round(mid / 13));
-  const U = secs * 14, u0 = o.aisle === false ? 1.5 : 0, u1 = o.aisle === false ? 13.8 : U;
+  const noAisle = o.aisle === false;
   const aoB = o.aoBack ?? 1;
   const aoAt = (t: number) => lerp(1, aoB, clamp((t - 0.45) / 0.55, 0, 1));
   const hint: V3 = [-st.out[0], 1, -st.out[1]];
+  const face: V3 = [-st.out[0], 0.3, -st.out[1]], rear: V3 = [st.out[0], 0, st.out[1]];
+  const bk = o.back ?? S('paint', SEAT_BACK, { glow: o.seat.glow, rough: 0.6, wear: 0.5 });
+  const gap = noAisle ? 0 : 0.09 / secs;
+  const seed = Math.abs(Math.round(st.P(0, d0)[0] * 7 + st.P(1, d1)[1] * 3));
   if (b.lo) {
-    b.set(o.seat);
-    slab(b, st, d0, y0, d1, y1, hint, [[u0, 0], [u1, 0], [u1, rows * 0.85], [u0, rows * 0.85]], [1, 1, aoB, aoB]);
+    for (let s = 0; s < secs; s++) {
+      const a = s / secs, e = (s + 1) / secs;
+      b.set(o.seat);
+      slab(b, subStrip(st, a + gap, e), d0, y0 + 0.3, d1, y1 + 0.3, hint, seatUV(seed + s, 0), [0.8, 0.8, aoB * 0.8, aoB * 0.8]);
+      if (gap > 0) { b.set(o.riser); slab(b, subStrip(st, a, a + gap), d0, y0 + 0.1, d1, y1 + 0.1, hint, undefined, [1, 1, aoB, aoB]); }
+    }
     return;
   }
-  const n = b.hi ? rows : Math.max(1, Math.round(rows / 3));
-  const per = rows / n;
+  const n = b.hi ? rows : Math.max(1, Math.round(rows / 2.5));
   const dr = run / n, dy = (y1 - y0) / n;
+  const hgt = o.bench ? 0.78 : 0.85;
+  const hole = o.hole;
   for (let i = 0; i < n; i++) {
     const da = d0 + dr * i, db = da + dr, ya = y0 + dy * i, yb = ya + dy, a = aoAt(i / n);
-    const v0 = i * per * 0.85, v1 = (i + 1) * per * 0.85;
-    b.set(o.seat);
-    if (b.hi) {
-      slab(b, st, da, ya, db, ya, UP, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], [a, a, a * 0.8, a * 0.8]);
-      b.set(o.riser);
-      riser(b, st, db, ya, yb, true, undefined, [a * 0.55, a * 0.55, a * 0.85, a * 0.85]);
-      // seat backs / benches give real relief
-      const bk = o.back ?? S('paint', SEAT, { glow: o.seat.glow, rough: 0.5 });
-      b.set(bk);
-      const gap = o.aisle === false ? 0 : 0.09 / secs;
-      for (let s = 0; s < secs; s++) {
-        const ss = subStrip(st, s / secs + gap, (s + 1) / secs - 0.004);
-        const dd = da + dr * 0.72;
-        if (o.bench) {
-          slab(b, ss, da + dr * 0.55, ya + 0.42, da + dr * 0.9, ya + 0.42);
-          riser(b, ss, da + dr * 0.55, ya + 0.3, ya + 0.42, true, undefined, [a * 0.7, a * 0.7, a, a]);
-        } else {
-          slab(b, ss, dd, ya + 0.25, dd + dr * 0.14, ya + 0.85, [-st.out[0], 0.2, -st.out[1]], undefined, [a * 0.5, a * 0.5, a, a]);
-          slab(b, ss, dd + dr * 0.2, ya + 0.25, dd + dr * 0.2, ya + 0.85, [st.out[0], 0, st.out[1]], undefined, [a * 0.5, a * 0.5, a * 0.8, a * 0.8]);
+    const v0 = i * 0.85;
+    const cut = hole && b.hi && da >= hole.d0 - 0.01 && da < hole.d1 - 0.01;
+    const spans: [number, number][] = cut ? [[0, hole.s0], [hole.s1, 1]] : [[0, 1]];
+    b.set(o.riser);
+    for (const [p, q] of spans) {
+      const sp = cut ? subStrip(st, p, q) : st;
+      if (b.hi) {
+        slab(b, sp, da, ya, db, ya, UP, undefined, [a * 0.85, a * 0.85, a * 0.6, a * 0.6]);
+        riser(b, sp, db, ya, yb, true, undefined, [a * 0.55, a * 0.55, a * 0.9, a * 0.9]);
+      } else slab(b, sp, da, ya, db, yb, hint, undefined, [a * 0.8, a * 0.8, a * 0.7, a * 0.7]);
+    }
+    const w = dist(st.P(0, da), st.P(1, da));
+    for (let s = 0; s < secs; s++) for (const [p, q] of spans) {
+      const f0 = Math.max(p, s / secs + gap), f1 = Math.min(q, (s + 1) / secs - 0.004);
+      const sw = (f1 - f0) * w;
+      if (sw < 0.6) continue;
+      const ss = subStrip(st, f0, f1);
+      if (b.hi) {
+        const dd = da + dr * 0.6, top = dd + dr * 0.16;
+        const A0 = ss.P(0, dd), A1 = ss.P(1, dd), B0 = ss.P(0, top), B1 = ss.P(1, top);
+        b.set(bk);
+        slab(b, ss, dd - dr * 0.36, ya + 0.42, dd, ya + 0.42, UP, undefined, [a, a, a * 0.6, a * 0.6]);
+        slab(b, ss, top + 0.03, ya + 0.2, top + 0.03, ya + hgt - 0.04, rear, undefined, [a * 0.5, a * 0.5, a * 0.85, a * 0.85]);
+        if (o.bench) riser(b, ss, dd - dr * 0.36, ya + 0.3, ya + 0.42, true, undefined, [a * 0.7, a * 0.7, a, a]);
+        else riser(b, ss, top + 0.01, ya + 0.4, ya + hgt - 0.06, true, undefined, [a * 0.4, a * 0.4, a * 0.5, a * 0.5]);
+        // individual seat backs (or bench planks) with small gaps between them
+        const pitch = o.bench ? 3 : 0.56;
+        const cnt = Math.max(1, Math.round(sw / pitch)), g = (o.bench ? 0.04 : 0.05) / sw;
+        b.set(o.seat);
+        for (let k = 0; k < cnt; k++) {
+          const t0 = k / cnt + g, t1 = (k + 1) / cnt - g;
+          q4(b, v3(lerp2(A0, A1, t0), ya + 0.4), v3(lerp2(A0, A1, t1), ya + 0.4), v3(lerp2(B0, B1, t1), ya + hgt), v3(lerp2(B0, B1, t0), ya + hgt), face, seatUV(seed + k * 7 + i * 3, v0), [a * 0.7, a * 0.7, a, a]);
         }
+      } else {
+        b.set(o.seat);
+        slab(b, ss, da + dr * 0.2, ya + dy * 0.2, da + dr * 0.55, ya + dy * 0.55 + hgt, face, seatUV(seed + s + i, v0), [a * 0.65, a * 0.65, a, a]);
+        b.set(bk);
+        slab(b, ss, da + dr * 0.55, ya + dy * 0.55 + hgt, db, yb, UP, undefined, [a, a, a * 0.55, a * 0.55]);
       }
-    } else {
-      slab(b, st, da, ya + dy * 0.3, db, yb, hint, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], [a, a, a, a]);
-      b.set(o.riser);
-      riser(b, st, da, ya, ya + dy * 0.3, true, undefined, [a * 0.6, a * 0.6, a * 0.8, a * 0.8]);
     }
   }
-  if (b.hi && o.rails !== false && o.aisle !== false) {
+  if (b.hi && o.rails !== false && !noAisle) {
     b.set(lit(STEEL_LT, 0.3));
     for (let s = 0; s < secs; s++) {
       const f = (s + 0.045) / secs;
@@ -226,26 +258,45 @@ export function tier(b: Builder, st: Strip, d0: number, y0: number, d1: number, 
   }
 }
 
-/** Vomitory: a dark portal cut into a tier. */
-export function vomitory(b: Builder, st: Strip, s: number, d: number, y: number, slope: number, w = 3) {
-  if (b.lo) return;
+/** Footprint of a vomitory portal, to pass to tier() so the rows stop around it. */
+export function vomHole(st: Strip, s: number, d: number, slope: number, w = 3, snap?: [number, number, number]): Hole {
   const mid = dist(st.P(0, d), st.P(1, d)), h = w / mid / 2;
-  const ss = subStrip(st, s - h, s + h);
-  const L = 2.6 / slope, top = y + 2.6;
-  b.set(lit(DARK, 0.05, 0.4));
-  riser(b, ss, d + L * 0.55, y, top);
-  b.set(lit(CONC_DK, 0.3));
-  slab(b, ss, d + L * 0.55, top, d + L + 0.3, top);
-  b.set(lit(CONC, 0.3));
-  for (const k of [0, 1] as const) {
-    const A = ss.P(k, d), B = ss.P(k, d + L), dir = norm(sub(B, A)), l = dist(A, B);
-    const across = sub(ss.P(1, d), ss.P(0, d));
-    const pts: P2[] = [[0, y - 0.2], [l, y - 0.2], [l, top + 0.9], [l * 0.55, top + 0.9], [0, y + 0.9]];
-    sidePoly(b, A, dir, pts, k ? across : mul(across, -1));
-    sidePoly(b, A, dir, pts, k ? mul(across, -1) : across);
+  let a = d, c = d + Math.min(2.4 / slope, 4.5);
+  if (snap) {
+    // align with the rows tier() will build
+    const [t0, t1, row] = snap, dr = (t1 - t0) / Math.max(1, Math.round((t1 - t0) / row));
+    a = t0 + Math.round((a - t0) / dr) * dr; c = t0 + Math.round((c - t0) / dr) * dr;
   }
-  riser(b, ss, d + L * 0.55, top, top + 0.9);
-  if (b.hi) { b.set(lamp(0xffe0b0, 0.8)); riser(b, subStrip(ss, 0.35, 0.65), d + L * 0.55 - 0.05, top - 0.5, top - 0.3); }
+  return { s0: s - h, s1: s + h, d0: a, d1: c };
+}
+
+/** Vomitory: a sunken passage running into a dark portal under the rows behind. */
+export function vomitory(b: Builder, st: Strip, h: Hole, y: number, slope: number) {
+  if (b.lo) return;
+  const ss = subStrip(st, h.s0, h.s1);
+  const L = h.d1 - h.d0, top = y + L * slope + 0.5, floor = top - 2.5;
+  const wallS = S('concrete', 0x5e5c58, { glow: 0.18, wear: 0.75 });
+  if (!b.hi) {
+    b.set(lit(DARK, 0.1, 0.5)); slab(b, ss, h.d0 + L * 0.3, y + L * 0.3 * slope + 0.9, h.d1, top + 0.9);
+    return;
+  }
+  b.set(lit(CONC_DK, 0.3, 0.55)); slab(b, ss, h.d0, floor, h.d1 + 1, floor);
+  b.set(lit(DARK, 0.08, 0.35)); riser(b, ss, h.d1 + 0.9, floor, top + 0.6);
+  b.set(lit(DARK, 0.1, 0.4)); slab(b, ss, h.d1, top + 0.1, h.d1 + 1, top + 0.1, DOWN);
+  b.set(wallS);
+  riser(b, ss, h.d0, floor, y, false);
+  riser(b, ss, h.d1 - 0.02, top - 0.25, top + 0.5);
+  slab(b, ss, h.d1 - 0.02, top + 0.5, h.d1 + 1.2, top + 0.5);
+  for (const k of [0, 1] as const) {
+    const A = ss.P(k, h.d0), B = ss.P(k, h.d1), dir = norm(sub(B, A)), l = dist(A, B);
+    const across = sub(ss.P(1, h.d0), ss.P(0, h.d0)), inn = k ? mul(across, -1) : across;
+    const pts: P2[] = [[0, floor], [l + 1.2, floor], [l + 1.2, top + 0.5], [l, top + 0.5], [0, y + 0.6]];
+    b.set(lit(wallS, 0.18, 0.75)); sidePoly(b, A, dir, pts, inn);
+    b.set(wallS); sidePoly(b, A, dir, pts, mul(inn, -1));
+    rail(b, v3(A, y + 0.6), v3(B, top + 0.5), 0.7, lit(STEEL, 0.3));
+  }
+  rail(b, v3(ss.P(0, h.d1), top + 0.5), v3(ss.P(1, h.d1), top + 0.5), 0.7, lit(STEEL, 0.3));
+  b.set(lamp(0xffe0b0, 0.7)); riser(b, subStrip(ss, 0.35, 0.65), h.d1 + 0.85, top - 0.7, top - 0.55);
 }
 
 /** Cheap railing between two points. */
@@ -268,7 +319,7 @@ export function adUV(i: number, u0 = 0.02, u1 = 0.98): P2[] {
   return decalUV('ad', u0, v0, u1, v1);
 }
 export function ad(b: Builder, i: number, x0: number, y0: number, x1: number, y1: number, z = 0.03, glow = 0.35, screen = false) {
-  b.with(screen ? { kind: 'decal', aux: 2, glow } : { kind: 'decal', aux: 0, glow, color: 0xd8d8d8 }, () => b.panel(x0, y0, x1, y1, z, adUV(i)));
+  b.with(screen ? { kind: 'decal', aux: 2, glow } : { kind: 'decal', aux: 0, glow, color: 0xc4c0b8 }, () => b.panel(x0, y0, x1, y1, z, adUV(i)));
 }
 
 /** Flat-shaded or smooth loft through rings of points (closed rings). */
