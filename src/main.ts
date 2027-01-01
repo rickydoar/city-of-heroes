@@ -233,7 +233,7 @@ async function start() {
       render.fx.autoSpeed = smoothstep(22, 80, player.velocity.length()) * 0.8;
       render.update(dt);
       sparks.setLighting(render.uniforms.sunDir.value, render.uniforms.sunColor.value, render.uniforms.fogColor.value);
-      sparks.update(dt * slow);
+      sparks.update(dt);
     }
     run(always, paused ? realDt : dt);
     if (!paused) guard('camera', () => rig.update(dt, realDt));

@@ -3,10 +3,10 @@ import { clamp, smoothstep } from './util';
 
 interface Zone { center: Vec3; radius: number; scale: number; t: number; dur: number; source?: Entity }
 
-/** Modules whose simulation slows under `powers:timeDilation`. */
-export const DILATED = new Set(['city', 'monsters', 'bosses', 'destruction']);
+/** Only traffic and civilians slow here; the emitting power already slows enemies with a status. */
+export const DILATED = new Set(['city']);
 
-/** Slows world simulation around a point while the player and powers keep full speed. */
+/** Slows the city simulation around a point while the player and powers keep full speed. */
 export class TimeDilation {
   private zones: Zone[] = [];
   /** Scale applied to the last step. */
