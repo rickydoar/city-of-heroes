@@ -1,0 +1,55 @@
+// Harness-only backdrop: trees at their real positions and inland water. In the game these belong to the nature and world modules.
+import * as THREE from 'three';
+import context from './assets/context.json';
+
+export async function addContext(scene: THREE.Scene, id: string, O: THREE.Vector3, ground: (x: number, z: number) => number, clear: (x: number, z: number) => boolean, avoid: THREE.Vector3[]) {
+  const c = (context as Record<string, { t: number[][]; w: number[][] }>)[id];
+  if (!c) return;
+  for (const r of c.w) {
+    const pts: THREE.Vector2[] = [];
+    let y = 0;
+    for (let i = 0; i < r.length; i += 2) { pts.push(new THREE.Vector2(r[i], -r[i + 1])); y += ground(O.x + r[i], O.z + r[i + 1]); }
+    y /= pts.length;
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts)).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1a2622, roughness: 0.06, metalness: 0.3 }));
+    m.position.set(O.x, Math.max(y, 2.1) + 0.05, O.z); m.receiveShadow = true; scene.add(m);
+  }
+  const trees = c.t.filter(([x, z]) => !clear(O.x + x, O.z + z) && !avoid.some((a) => Math.hypot(a.x - x, a.z - z) < 30));
+  if (!trees.length) return;
+  const tex = await new THREE.TextureLoader().loadAsync(import.meta.env.BASE_URL + 'landmarks3/leaves.webp');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
+  for (let i = 0; i < 110; i++) {
+    const e = Math.asin(-0.6 + 1.6 * rnd()), a = rnd() * 6.283, k = 0.55 + rnd() * 0.45;
+    const n = new THREE.Vector3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e));
+    const ctr = n.clone().multiplyScalar(k);
+    const f = n.clone().add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(1.6)).normalize();
+    const t = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0.3, 1, 0.1)).normalize(), u = new THREE.Vector3().crossVectors(f, t);
+    const i0 = pos.length / 3, sz = 0.2 + rnd() * 0.12;
+    for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const v = ctr.clone().addScaledVector(t, p * sz).addScaledVector(u, q * sz);
+      pos.push(v.x, v.y, v.z); const nn = v.clone().normalize(); nn.y += 0.3; nn.normalize(); nor.push(nn.x, nn.y, nn.z);
+      uv.push(p * 0.5 + 0.5, q * 0.5 + 0.5); const ao = 0.35 + 0.65 * Math.min(1, Math.max(0, (v.y + 0.8) / 1.6)) * (0.6 + k * 0.5); col.push(ao, ao, ao);
+    }
+    idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, vertexColors: true, roughness: 0.8 });
+  mat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.33))), diffuseColor.rgb, 0.6) * 0.8;'); };
+  const crown = new THREE.InstancedMesh(g, mat, trees.length);
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.6, 1, 1, 6).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: 0x4a4038, roughness: 1 }), trees.length);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), C = new THREE.Color();
+  trees.forEach(([x, z, h, r], i) => {
+    h = Math.min(h, 30); r = Math.max(1.5, Math.min(r || h * 0.3, 9));
+    const y = ground(O.x + x, O.z + z), ry = Math.min(h * 0.4, r * 1.3);
+    Q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
+    crown.setMatrixAt(i, M.compose(new THREE.Vector3(O.x + x, y + h - ry, O.z + z), Q, new THREE.Vector3(r, ry, r)));
+    crown.setColorAt(i, C.setHSL(0.15 + rnd() * 0.15, 0.2, 0.5 + rnd() * 0.25));
+    const tr = 0.12 + h * 0.015;
+    trunk.setMatrixAt(i, M.compose(new THREE.Vector3(O.x + x, y - 0.5, O.z + z), Q, new THREE.Vector3(tr, h - ry + 0.5, tr)));
+  });
+  for (const m of [crown, trunk]) { m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); }
+}

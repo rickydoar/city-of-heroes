@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" /><link rel="icon" href="data:," />
+<title>Power pack C harness</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font:12px/1.35 system-ui,sans-serif;color:#eee}
+  #ui{position:fixed;inset:0;pointer-events:none}
+  .panel{position:absolute;background:rgba(12,14,20,.72);border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:8px 10px;pointer-events:auto;backdrop-filter:blur(6px)}
+  #left{left:10px;top:10px;width:250px;max-height:calc(100% - 40px);overflow:auto}
+  #bar{left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:6px}
+  #log{right:10px;top:10px;width:230px;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:11px}
+  #cap{position:absolute;left:0;right:0;bottom:7%;text-align:center;font:600 28px system-ui;letter-spacing:.06em;text-shadow:0 2px 12px #000,0 0 3px #000}
+  #cap small{display:block;font:400 15px system-ui;opacity:.85;letter-spacing:.02em}
+  button,select{background:#232838;color:#eee;border:1px solid #3a4258;border-radius:5px;padding:3px 7px;margin:2px 1px;cursor:pointer;font:inherit}
+  button.on{background:#7a3d12;border-color:#ff9a4a}
+  .slot{width:74px;text-align:center;padding:4px;border-radius:6px;background:#1c2030;position:relative;overflow:hidden;cursor:pointer}
+  .slot svg{width:22px;height:22px}
+  .slot i{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.65)}
+  .node{display:block;width:100%;text-align:left}
+  h4{margin:8px 0 2px;color:#ffc58a}
+  #x{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border:1.5px solid #fff;border-radius:50%}
+  .clean .panel,.clean #x{display:none}
+</style>
+</head>
+<body><div id="ui"></div><script type="module" src="./main.ts"></script></body>
+</html>

@@ -1,0 +1,17 @@
+[
+ {"id":"goldenGate","name":"Golden Gate Bridge","lat":37.8199,"lon":-122.4783,"radius":0},
+ {"id":"bayBridge","name":"Bay Bridge","lat":37.7983,"lon":-122.3778,"radius":0},
+ {"id":"transamerica","name":"Transamerica Pyramid","lat":37.7952,"lon":-122.4028,"radius":45},
+ {"id":"salesforce","name":"Salesforce Tower","lat":37.7897,"lon":-122.3972,"radius":45},
+ {"id":"coit","name":"Coit Tower","lat":37.8024,"lon":-122.4058,"radius":25},
+ {"id":"ferryBuilding","name":"Ferry Building","lat":37.7955,"lon":-122.3937,"radius":40},
+ {"id":"palaceFineArts","name":"Palace of Fine Arts","lat":37.8029,"lon":-122.4484,"radius":110},
+ {"id":"paintedLadies","name":"Painted Ladies","lat":37.7762,"lon":-122.4328,"radius":35},
+ {"id":"sutro","name":"Sutro Tower","lat":37.7552,"lon":-122.4528,"radius":60},
+ {"id":"oraclePark","name":"Oracle Park","lat":37.7786,"lon":-122.3893,"radius":140},
+ {"id":"alcatraz","name":"Alcatraz","lat":37.8267,"lon":-122.4230,"radius":120},
+ {"id":"cityHall","name":"City Hall","lat":37.7793,"lon":-122.4193,"radius":80},
+ {"id":"dragonGate","name":"Dragon Gate","lat":37.7908,"lon":-122.4056,"radius":8},
+ {"id":"ghirardelli","name":"Ghirardelli Square","lat":37.8059,"lon":-122.4229,"radius":60},
+ {"id":"conservatory","name":"Conservatory of Flowers","lat":37.7726,"lon":-122.4602,"radius":50}
+]
