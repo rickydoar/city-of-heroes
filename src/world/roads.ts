@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { WorldData, RF, RK } from './data';
+import { WorldData, RF, RK, CurbTile } from './data';
+
+const WALK_H = 0.16;
 import { Geo, MODE } from './mesh';
 import { Gfx, patch, U } from './gfx';
 import { CRATER_GLSL } from './terrain';
@@ -11,7 +13,7 @@ export function roadMaterial(g: Gfx, craters: U, craterN: U) {
     params: { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 },
     vHead: `attribute vec4 aA; attribute vec4 aB; attribute vec4 aC; attribute vec4 aD; varying vec4 vA; varying vec4 vC; flat varying vec4 vB;`,
     vMain: `vA=aA; vB=aB; vC=aC;`,
-    fHead: `uniform sampler2DArray tAlb, tNrm; uniform vec4 uMat[32]; uniform sampler2D tDecal;
+    fHead: `uniform sampler2DArray tAlb, tNrm; uniform vec4 uMat[44]; uniform sampler2D tDecal, tGrime;
       varying vec4 vA; varying vec4 vC; flat varying vec4 vB; ${CRATER_GLSL}
       vec2 gdx,gdy; vec3 gAlb; vec4 gNm;
       void samp(float L, vec2 uv, float k){ float s=uMat[int(L)].w*k; gAlb=textureGrad(tAlb,vec3(uv*s,L),gdx*s,gdy*s).rgb; gNm=textureGrad(tNrm,vec3(uv*s,L),gdx*s,gdy*s); }
@@ -23,32 +25,34 @@ export function roadMaterial(g: Gfx, craters: U, craterN: U) {
     // vA: x across (m from centre), y along (m), z half width, w length
     int kind=int(vB.x+.5); int fl=int(vB.y+.5); int lanes=int(vB.z+.5); int jn=int(vB.w+.5);
     float x=vA.x, y=vA.y, hw=vA.z, len=vA.w;
+    float age=vC.r, rseed=vC.g*97.;
     vec2 uv=vec2(x,y); gdx=dFdx(uv); gdy=dFdy(uv);
     float fw=max(fwidth(x),.005);
-    vec4 nz=texture(tNoise,vW.xz*.02), nz2=texture(tNoise,vW.xz*.21);
+    vec4 nz=texture(tNoise,vW.xz*.02), nz2=texture(tNoise,vW.xz*.21), nz3=texture(tNoise,vW.xz*.9);
     float wear=texture(tGrime,vW.xz*.35).b*.4+nz2.b*.6; float fwy=max(fwidth(y),.005);
+    float fine=1.-smoothstep(25.,90.,camD);
     vec3 paint=vec3(0.); float pm=0.;
-    if(kind==20){ // sidewalk
+    if(kind==20||kind==23){ // sidewalk
       samp(2.,uv,1.);
-      sAlb=vec3(.27,.265,.255)*clamp(lum(gAlb)/uMat[2].g,.6,1.5)*(.82+.3*nz.r);
-      vec2 gq=abs(fract(vec2(x,y)/1.5)-.5)*1.5; float joint=smoothstep(.735,.745,max(gq.x,gq.y));
-      float slab=h21(floor(vec2(x,y)/1.5));
-      sAlb*=(.9+.15*slab)*(1.-.45*joint*(1.-smoothstep(20.,60.,camD)));
-      sAlb*=1.-.25*smoothstep(.5,.9,texture(tGrime,vW.xz*.08).g);
-      sAlb*=mix(.72,1.,smoothstep(0.,.6,abs(x)));
+      vec2 sz=kind==23?vec2(1.5,1.5):vec2(1.5);
+      vec2 gq=abs(fract(uv/sz)-.5)*sz; float joint=smoothstep(.735,.745,max(gq.x,gq.y));
+      float slab=h21(floor(uv/sz));
+      sAlb=vec3(.25,.245,.235)*clamp(lum(gAlb)/uMat[2].g,.6,1.5)*(.85+.25*nz.r);
+      sAlb*=(.9+.16*slab)*(1.-.4*joint*fine);
+      if(slab>.93) sAlb*=1.18; else if(slab<.06) sAlb*=.82;
+      sAlb*=1.-.22*smoothstep(.45,.9,texture(tGrime,vW.xz*.08).g);
+      sAlb*=1.-.12*smoothstep(.75,.85,nz3.g)*fine; // gum spots
+      if(kind==20) sAlb*=mix(.75,1.,smoothstep(0.,.6,abs(x)));
       sRough=.85;
     } else if(kind==21){ // curb
-      samp(3.,uv,1.); sAlb=vec3(.3,.29,.28)*clamp(.5+.5*lum(gAlb)/uMat[3].g,.5,1.5);
-      if((fl&1)!=0) sAlb=mix(sAlb,vec3(.35,.05,.04),.8*step(.3,wear));
+      samp(3.,uv,1.); sAlb=vec3(.28,.275,.265)*clamp(.6+.4*lum(gAlb)/uMat[3].g,.5,1.5);
+      if((fl&1)!=0) sAlb=mix(sAlb,vec3(.26,.06,.05),.7);
+      if(jn==1) sAlb*=.5*(.75+.4*nz2.g);
       sRough=.8;
-    } else if(kind==22){ // junction fill
-      if((fl&4)!=0){ samp(26.,uv,.8); sAlb=gAlb*vec3(2.4,1.5,1.2); }
-      else { samp(0.,uv,1.); sAlb=vec3(.085,.085,.088)*clamp(lum(gAlb)/uMat[0].g,.4,2.2)*(.92+.16*nz.r); }
-      sRough=.88; sSpec=.5;
     } else if(kind==8){ // crosswalk
-      samp(0.,vW.xz,1.); sAlb=gAlb*3.;
-      pm=dash(y,1.2,.5,fwy)*step(abs(x),hw-.2); paint=vec3(.36);
-      if(pm<.5) discard; pm*=smoothstep(.2,.5,wear+.2); sAlb=mix(sAlb,paint,pm); sRough=.7;
+      samp(0.,vW.xz,1.); sAlb=vec3(.08)*clamp(lum(gAlb)/uMat[0].g,.6,1.5);
+      pm=dash(y,1.2,.5,fwy)*step(abs(x),hw-.2); paint=vec3(.34);
+      if(pm<.5) discard; pm*=smoothstep(.25,.55,wear+.12); sAlb=mix(sAlb,paint,pm); sRough=.7;
     } else if(kind==4||kind==5){ // rails
       float r=abs(abs(x)-.72);
       if((fl&16)!=0){ samp(21.,uv,1.); sAlb=gAlb*.8; float tie=step(.6,fract(y/.6))*step(abs(x),1.3); sAlb=mix(sAlb,vec3(.09,.07,.05),tie); }
@@ -63,66 +67,94 @@ export function roadMaterial(g: Gfx, craters: U, craterN: U) {
       if(kind==7) sAlb*=.6+.4*smoothstep(0.,.3,fract(y/.35));
       sRough=.9;
     } else {
-      bool brick=(fl&4)!=0;
+      bool brick=(fl&4)!=0, fill=kind>=22;
+      vec2 wuv2=vW.xz, wdx=dFdx(vW.xz), wdy=dFdy(vW.xz);
       if(brick){ samp(26.,uv,.8); sAlb=gAlb*vec3(2.4,1.5,1.2); }
       else {
-        samp(0.,uv,1.); vec3 a=vec3(.085,.085,.088)*clamp(lum(gAlb)/uMat[0].g,.4,2.2); vec4 n0=gNm;
-        samp(1.,uv+3.1,1.);
-        float wm=smoothstep(.45,.65,nz.g*.7+nz2.r*.3);
-        sAlb=mix(a,vec3(.095,.094,.092)*clamp(lum(gAlb)/uMat[1].g,.6,1.5),wm*.35); gNm=mix(n0,gNm,wm*.5);
-        sAlb*=.92+.16*nz.r;
-        // utility patches with tar seams
-        vec2 ps=vec2(2.6,7.); vec2 pc=floor(uv/ps); float pr=h21(pc+floor(len));
-        if(pr>.88){ vec2 q=fract(uv/ps)*ps; vec2 lo=vec2(.2)+h22(pc)*.6, hi=ps-.2-h22(pc+5.)*vec2(.6,3.);
-          vec2 dd=min(q-lo,hi-q); float e2=min(dd.x,dd.y)+(nz2.b-.5)*.08;
-          if(e2>0.) sAlb*=pr>.94?.82:1.08;
-          sAlb*=1.-.4*(1.-smoothstep(.02,.05+fw,abs(e2))); }
-        // meandering cracks
-        float cr=abs(texture(tNoise,uv*vec2(.09,.05)+len).r-.5);
-        sAlb*=1.-.35*(1.-smoothstep(.001,.004+fw*.03,cr))*smoothstep(.5,.6,nz.b);
+        // world-space asphalt so ribbons and fill meet without seams
+        vec2 sdx=gdx, sdy=gdy; gdx=wdx; gdy=wdy;
+        samp(0.,wuv2,1.);
+        float tone=mix(.07,.095,age);
+        vec3 a=vec3(tone,tone,tone*1.03)*clamp(lum(gAlb)/uMat[0].g,.6,1.5); vec4 n0=gNm;
+        samp(1.,wuv2*.8+3.1,1.);
+        float wm=smoothstep(.6-.2*age,.75-.2*age,nz.g*.6+nz2.r*.4)*smoothstep(.3,.8,age);
+        sAlb=mix(a,vec3(tone*1.08,tone*1.06,tone)*clamp(lum(gAlb)/uMat[1].g,.6,1.4),wm*.6); gNm=mix(n0,gNm,wm*.6);
+        gdx=sdx; gdy=sdy;
+        sAlb*=.9+.2*nz.r;
+        sAlb*=1.-.18*smoothstep(.5,.85,texture(tGrime,wuv2*.05).g);
+        // utility trenches and patches with tar seams
+        for(int L=0;L<2;L++){ if(fill) break;
+          vec2 ps=L==0?vec2(3.2,11.):vec2(7.,5.); vec2 pu=uv+float(L)*17.3+rseed;
+          vec2 pc=floor(pu/ps); float pr=h21(pc);
+          if(pr>1.-(.04+.14*age)){ vec2 q=fract(pu/ps)*ps; vec2 lo=vec2(.15)+h22(pc)*.8, hi=ps-.15-h22(pc+5.)*ps*.45;
+            vec2 dd=min(q-lo,hi-q); float e2=min(dd.x,dd.y)+(nz2.b-.5)*.06;
+            float inP=smoothstep(-fw,fw,e2);
+            sAlb*=mix(1.,h21(pc+2.)>.4?.84:1.1,inP);
+            sAlb*=1.-.3*(1.-smoothstep(.015,.04+fw,abs(e2)))*fine; }
+        }
+        // sealed cracks
+        float cr=abs(texture(tNoise,wuv2*vec2(.07,.09)).r-.5);
+        float cr2=abs(texture(tNoise,wuv2*vec2(.13,.06)+.4).g-.5);
+        float cm=smoothstep(.62-.12*age,.7-.12*age,texture(tNoise,wuv2*.031+.7).r);
+        float crack=max(1.-smoothstep(.0015,.004+fw*.02,cr),1.-smoothstep(.001,.003+fw*.02,cr2))*cm;
+        sAlb*=1.-.4*crack*fine;
+        // damage decals
+        vec2 dc0=floor(wuv2/9.); float dr=h21(dc0+3.3);
+        if(dr<age*.3&&camD<90.){ vec2 q=(fract(wuv2/9.)*9.-1.-h22(dc0)*4.)/3.;
+          if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.){ vec4 dc=textureLod(tDecal,vec2(q.x*.5,.5+q.y*.5),log2(max(fw*170.,1.))); sAlb=mix(sAlb,vec3(tone)*clamp(lum(dc.rgb)*9.,.4,1.8),dc.a*.8); } }
       }
       // unresolved slope variance widens roughness with distance
-      sRough=clamp(.78+gNm.b*.15+smoothstep(20.,300.,camD)*.07,.7,1.); sSpec=.5;
+      sRough=clamp(.8+gNm.b*.12+smoothstep(20.,300.,camD)*.07,.7,1.); sSpec=.5;
       float e=hw-abs(x);
       if(kind<=2&&!brick){
         bool one=(fl&2)!=0; int nl=max(lanes,1);
-        float park=kind==0?1.:(one?1.2:2.3); if(hw<4.) park=.4;
+        float park=kind==0?1.:(one?1.6:2.3); if(hw<4.5) park=.3;
+        park=max(.3,min(park,hw-float(nl)*1.45));
         float span=2.*hw-2.*park; float lw=span/float(nl);
         float lx=(x+hw-park)/lw; int li=int(floor(lx));
         float inLane=step(0.,lx)*step(lx,float(nl));
         float f=fract(lx);
-        // tyre polish and oil
-        float tr=exp(-pow((abs(f-.5)-.24)*9.,2.))*inLane;
-        sAlb*=1.-.1*tr; sRough-=.06*tr;
-        sAlb*=1.-.25*exp(-pow((f-.5)*7.,2.))*inLane*nz2.g;
         float ends=1.;
         if((jn&1)!=0) ends*=smoothstep(9.,10.,y); if((jn&2)!=0) ends*=smoothstep(9.,10.,len-y);
-        if((jn&2)!=0&&(one||x>0.)&&inLane>.5){ // braking marks before the stop line
-          float sk=smoothstep(len-40.,len-12.,y)*step(y,len-10.)*step(.55,h21(vec2(float(li),floor(len))));
-          sAlb*=1.-.3*sk*exp(-pow((abs(f-.5)-.24)*14.,2.)); }
+        // tyre polish and oil drip
+        float tr=exp(-pow((abs(f-.5)-.24)*8.,2.))*inLane;
+        sAlb*=1.+.1*tr; sRough-=.1*tr;
+        float oil=exp(-pow((f-.5+(nz2.r-.5)*.1)*8.,2.))*inLane;
+        float stopd=(jn&2)!=0?smoothstep(len-45.,len-12.,y):0.;
+        sAlb*=1.-oil*(.12+.15*stopd)*(.4+nz2.g);
+        if(stopd>0.&&(one||x>0.)){ // braking marks before the stop line
+          float sk=stopd*step(y,len-10.)*step(.5,h21(vec2(float(li),rseed)));
+          sAlb*=1.-.2*sk*exp(-pow((abs(f-.5)-.24)*14.,2.)); }
         if(kind<=1||(kind==2&&hw>5.)){
           for(int k=1;k<8;k++){ if(k>=nl) break; float c=-hw+park+lw*float(k);
-            if(!one&&k==nl/2){ float m=max(line(x,c-.12,.06,fw),line(x,c+.12,.06,fw)); if(m>pm){pm=m;paint=vec3(.5,.32,.05);} }
-            else { float m=line(x,c,.06,fw)*dash(y,12.,.3,fwy); if(m>pm){pm=m;paint=vec3(.42);} } }
-          if(kind==0){ float m=line(abs(x),hw-.8,.08,fw); if(m>pm){pm=m;paint=x<0.?vec3(.5,.32,.05):vec3(.42);} }
-          if(kind<=1&&(jn&2)!=0&&(one||x>0.)){ float m=line(y,len-9.,.2,fwidth(y))*inLane; if(m>pm){pm=m;paint=vec3(.42);} }
+            if(!one&&k==nl/2){ float m=max(line(x,c-.12,.06,fw),line(x,c+.12,.06,fw)); if(m>pm){pm=m;paint=vec3(.4,.28,.08);} }
+            else { float m=line(x,c,.06,fw)*dash(y,12.,.3,fwy); if(m>pm){pm=m;paint=vec3(.4);} } }
+          if(kind==0){ float m=line(abs(x),hw-.8,.08,fw); if(m>pm){pm=m;paint=x<0.?vec3(.4,.28,.08):vec3(.4);} }
+          else if(park>1.5&&kind==1){ float m=line(abs(x),hw-park,.05,fw); if(m>pm){pm=m*.8;paint=vec3(.38);} }
+          if((jn&2)!=0&&(one||x>0.)){ float m=line(y,len-9.,.2,fwy)*inLane; if(m>pm){pm=m;paint=vec3(.4);} }
+          if((jn&1)!=0&&!one&&x<0.){ float m=line(y,9.,.2,fwy)*inLane; if(m>pm){pm=m;paint=vec3(.4);} }
         }
-        if(kind!=0) pm*=max(ends,step(abs(y-(len-9.)),.3));
-        if((fl&32)!=0&&li==nl-1&&inLane>.5){ sAlb=mix(sAlb,vec3(.28,.07,.05)*(.6+.8*lum(sAlb)*6.),.75*ends*smoothstep(.2,.5,wear+.2)); }
-        else if((fl&128)!=0&&kind<=2){ float bx=hw-park-.8; float b=step(abs(x-bx),.75)*ends; if(hw>5.){ sAlb=mix(sAlb,vec3(.08,.14,.1)*(.6+lum(sAlb)*5.),.6*b); float m=max(line(x,bx-.8,.06,fw),line(x,bx+.8,.06,fw))*ends; if(m>pm){pm=m;paint=vec3(.42);} } }
-        // gutter
-        if(kind>0){ float gt=1.-smoothstep(.45,.5,e); sAlb=mix(sAlb,vec3(.2,.195,.19)*(.7+.5*nz2.g),gt*.8); sAlb*=mix(.75,1.,smoothstep(.4,1.4,e)); }
+        if(kind!=0) pm*=max(ends,max(step(abs(y-(len-9.)),.3),step(abs(y-9.),.3)));
+        if((fl&32)!=0&&li==nl-1&&inLane>.5){ sAlb=mix(sAlb,vec3(.17,.075,.065)*(.6+lum(sAlb)*5.),.7*ends*smoothstep(.2,.5,wear+.2)); }
+        else if((fl&128)!=0&&kind<=2){ float bx=hw-park-.8; float b=step(abs(x-bx),.75)*ends; if(hw>5.){ sAlb=mix(sAlb,vec3(.08,.14,.1)*(.6+lum(sAlb)*5.),.6*b); float m=max(line(x,bx-.8,.06,fw),line(x,bx+.8,.06,fw))*ends; if(m>pm){pm=m;paint=vec3(.4);} } }
+        // gutter grime and parked-car drips
+        if(kind>0){
+          if(vC.b<.5){ float gt=1.-smoothstep(.45,.5,e); sAlb=mix(sAlb,vec3(.2,.195,.19)*(.7+.5*nz2.g),gt*.8); }
+          sAlb*=mix(.78,1.,smoothstep(.2,1.6,e+(nz2.g-.5)));
+          if(park>1.5){ vec2 q=vec2(e-1.2,mod(y,6.5)-3.2); sAlb*=1.-.3*exp(-dot(q*vec2(1.6,.8),q*vec2(1.6,.8)))*step(.4,h21(vec2(floor(y/6.5),sign(x)+rseed)))*nz2.g*1.5; }
+        }
         // manholes
-        float mh=floor(y/45.); vec2 mc=vec2((h11(mh+len)-.5)*hw,mh*45.+20.);
+        float mh=floor(y/38.); vec2 mc=vec2((h11(mh+rseed)-.5)*hw*1.2,mh*38.+18.);
         vec2 md=(uv-mc)/.9+.5;
-        if(md.x>0.&&md.x<1.&&md.y>0.&&md.y<1.&&camD<80.){ vec4 dc=textureLod(tDecal,md*.5,1.); sAlb=mix(sAlb,dc.rgb*.8,dc.a); sMetal=dc.a*.5; pm*=1.-dc.a; }
+        if(md.x>0.&&md.x<1.&&md.y>0.&&md.y<1.&&camD<80.){ vec4 dc=textureLod(tDecal,md*.5+vec2(step(.5,h11(mh*3.+rseed))*.5,0.),1.); sAlb=mix(sAlb,dc.rgb*.7,dc.a); sMetal=dc.a*.4; pm*=1.-dc.a; }
+        pm*=1.-.45*tr;
       }
-      pm*=smoothstep(.25,.55,wear+.25)*.9;
+      pm*=smoothstep(.3,.6,wear+.3-age*.2)*.9;
       sAlb=mix(sAlb,paint,pm); sRough=mix(sRough,.7,pm);
     }
     vec3 pn=unpackN(gNm,.8*(1.-smoothstep(30.,120.,camD)));
     sN=normalize(gN+vec3(pn.x,0.,pn.y)*.7);
-    float rv=texture(tVis,wuv(vW.xz)).r; sAO=mix(.65,1.,rv)*vC.a; sEmis+=sAlb*vec3(.4,.34,.28)*uSunCol*(1.-rv)*.5*(1.-uNight);
+    float rv=mix(texture(tVis,wuv(vW.xz)).r,1.,uExt); sAO=mix(.65,1.,rv)*vC.a; sEmis+=sAlb*vec3(.4,.34,.28)*uSunCol*(1.-rv)*.3*(1.-uNight);
     if((fl&1)==0||kind>=20) craters(vW.xz,true,sAlb,sRough);
     // pools of street light at night
     if(uNight>.01&&kind!=3){ float ly=mod(y,32.)-16.; float lx2=abs(x)-(kind>=20?-1.:hw); float pool=exp(-(ly*ly+lx2*lx2*.6)/60.);
@@ -180,30 +212,77 @@ function disc(g: Geo, x: number, z: number, r: number, lift: number, H: GroundFn
   }
 }
 
-const setRoad = (g: Geo, kind: number, fl: number, lanes: number, jn: number, hw: number, len: number) => {
+const setRoad = (g: Geo, kind: number, fl: number, lanes: number, jn: number, hw: number, len: number, wear = 128, seed = 0, curbed = 0) => {
+  g.cr = wear; g.cg = seed; g.cb = curbed ? 255 : 0;
   g.mode = kind; g.layer = fl; g.seed = lanes; g.aux = jn; g.w = hw; g.top = len; g.N(0, 1, 0); g.ao = 255;
 };
 
 /** Surface roads for one tile. */
+/** Surveyed curbs: asphalt between blocks, raised sidewalks and curb faces. */
+function emitCurbs(g: Geo, c: CurbTile, H: GroundFn, detail: boolean) {
+  const V = c.v, n = V.length / 2, s0 = g.n;
+  for (let k = 0; k < n; k++) {
+    const x = V[k * 2], z = V[k * 2 + 1], kk = c.k[k], walk = (kk & 3) === 1;
+    if (walk) {
+      setRoad(g, 23, 0, 0, 0, 0, 0);
+      const th = ((kk >> 2) / 63) * (Math.PI / 2), co = Math.cos(th), si = Math.sin(th);
+      g.v(x, H(x, z) + WALK_H, z, x * co + z * si, -x * si + z * co);
+    } else { setRoad(g, 24, 0, 0, 0, 0, 0, 110); g.v(x, H(x, z) + 0.03, z, x, z); }
+  }
+  for (let t = 0; t < c.i.length; t += 3) {
+    const a = c.i[t], b = c.i[t + 1], d = c.i[t + 2];
+    const cr = (V[b * 2] - V[a * 2]) * (V[d * 2 + 1] - V[a * 2 + 1]) - (V[b * 2 + 1] - V[a * 2 + 1]) * (V[d * 2] - V[a * 2]);
+    if (cr < 0) g.tri(s0 + a, s0 + b, s0 + d); else g.tri(s0 + a, s0 + d, s0 + b);
+  }
+  if (!detail) return;
+  for (const L of c.lines) {
+    let s = 0;
+    for (let k = 0; k + 3 < L.length; k += 2) {
+      const ax = L[k], az = L[k + 1], bx = L[k + 2], bz = L[k + 3], l = Math.hypot(bx - ax, bz - az);
+      if (l < 1e-3) continue;
+      const nx = (bz - az) / l, nz = -(bx - ax) / l, ay = H(ax, az), by = H(bx, bz);
+      const red = l < 4 && (Math.floor(ax / 40 + az / 40) & 1) === 0 ? 1 : 0;
+      setRoad(g, 21, red, 0, 0, 0, 0); g.N(nx, 0, nz);
+      const v = g.v(bx, by - 0.15, bz, s + l, 0, 150); g.v(ax, ay - 0.15, az, s, 0, 150); g.v(ax, ay + WALK_H, az, s, 0.3); g.v(bx, by + WALK_H, bz, s + l, 0.3);
+      g.quad(v);
+      // curb top and gutter
+      const strip = (o0: number, o1: number, h: number, ao0: number, ao1: number) => {
+        g.N(0, 1, 0);
+        const q = g.v(ax + nx * o0, ay + h, az + nz * o0, s, o0, ao0); g.v(ax + nx * o1, ay + h, az + nz * o1, s, o1, ao1);
+        g.v(bx + nx * o1, by + h, bz + nz * o1, s + l, o1, ao1); g.v(bx + nx * o0, by + h, bz + nz * o0, s + l, o0, ao0);
+        g.tri(q, q + 2, q + 1); g.tri(q, q + 3, q + 2);
+      };
+      strip(-0.2, 0, WALK_H + 0.012, 255, 255);
+      setRoad(g, 21, 0, 0, 0, 0, 0); g.aux = 1;
+      strip(0, 0.45, 0.085, 140, 220);
+      s += l;
+    }
+  }
+}
+
+/** Surface roads for one tile. */
 export function emitRoads(g: Geo, d: WorldData, tile: number, H: GroundFn, detail: boolean, blocked: (x: number, z: number) => boolean) {
   const r = d.r;
+  const ct = d.curbs.get(tile);
+  if (ct) emitCurbs(g, ct, H, detail);
   for (let i = r.tstart[tile]; i < r.tstart[tile + 1]; i++) {
-    const f = r.f[i], kind = r.kind[i];
+    const f = r.f[i], kind = r.kind[i], curbed = r.curb[i], wear = r.wear[i], seed = (i * 37) & 255;
     if (f & RF.BRIDGE) continue;
+    if (ct && kind === RK.PATH && !(f & (RF.DIRT | RF.BRICK)) && r.w[i] < 3) continue;
     if (!detail && (kind === RK.CROSSING || kind === RK.STEPS || kind === RK.PATH || kind === RK.CABLE)) continue;
     const hw = r.w[i] / 2, lanes = r.lanes[i] & 15, jn = r.lanes[i] >> 4;
     const P = roadPoints(d, i, detail ? 4 : 12);
     if (P.length < 2) continue;
     const len = P[P.length - 1].s;
-    const lift = kind === RK.CROSSING ? 0.1 : kind === RK.CABLE || kind === RK.RAIL ? 0.09 : kind <= 1 ? 0.07 : kind === 2 ? 0.06 : 0.05;
-    setRoad(g, kind, f, lanes, jn, hw, len);
+    const lift = kind === RK.CROSSING ? 0.1 : kind === RK.CABLE || kind === RK.RAIL ? 0.09 : kind <= 1 ? 0.07 : kind === 2 ? 0.06 : ct && kind === 3 ? WALK_H + 0.03 : 0.05;
+    setRoad(g, kind, f, lanes, jn, hw, len, wear, seed, curbed);
     ribbon(g, P, -hw, hw, lift, H, detail ? Math.max(1, Math.ceil(hw / 3)) : 1);
-    if (kind <= 2 || kind === 6) {
-      setRoad(g, 22, f, 1, 3, hw, 0);
+    if ((kind <= 2 || kind === 6) && !curbed) {
+      setRoad(g, 22, f, 1, 3, hw, 0, wear, seed);
       if (jn & 1) disc(g, P[0].x, P[0].z, hw, lift - 0.01, H);
       if (jn & 2) disc(g, P[P.length - 1].x, P[P.length - 1].z, hw, lift - 0.01, H);
     }
-    if (detail && f & RF.WALK && len > 16) {
+    if (detail && f & RF.WALK && len > 16 && !curbed) {
       const sw = kind === 1 ? 3.6 : 3.0, cut0 = jn & 1 ? 8 : 0, cut1 = len - (jn & 2 ? 8 : 0);
       for (const sd of [-1, 1]) {
         // split into runs that stay clear of buildings and other roads

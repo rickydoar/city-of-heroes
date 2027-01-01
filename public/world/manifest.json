@@ -17,9 +17,9 @@
  "tile": 512,
  "nt": 36,
  "start": [
-  1165.7,
+  1146.0,
   2.98,
-  -757.4
+  -772.0
  ],
  "origin_site": [
   941.3,
@@ -749,7 +749,7 @@
    "note": "No Google Maps API key available; the world is built from open data only."
   },
   "textures": {
-   "name": "Poly Haven and ambientCG PBR materials, facades, decals, HDRIs and models",
+   "name": "Poly Haven and ambientCG PBR materials, decals and HDRIs",
    "via": "github.com/zuujis-cc0 (mirror of Poly Haven and ambientCG)",
    "license": "CC0 1.0",
    "url": "https://polyhaven.com/license"
@@ -795,6 +795,12 @@
    "via": "gs://gcp-public-data-sentinel-2 S2A_MSIL2A_20251017T185831_N0511_R113_T10SEH_20251017T220317.SAFE, S2A_MSIL2A_20251017T185831_N0511_R113_T10SEG_20251017T220317.SAFE",
    "license": "Copernicus open data (free, full and open)",
    "url": "https://sentinels.copernicus.eu/"
+  },
+  "curbs": {
+   "name": "DataSF curbs, street centerlines and pavement condition (3psu-pn9h and related), with OpenStreetMap",
+   "via": "github.com/unable12/slop-sanfrancisco and github.com/duolahypercho/earthonline",
+   "license": "PDDL 1.0 (DataSF); ODbL 1.0, (c) OpenStreetMap contributors",
+   "url": "https://data.sfgov.org/"
   }
  }
 }

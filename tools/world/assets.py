@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch CC0 photo-scanned PBR materials, facades, decals and HDRIs (Poly Haven, ambientCG)
+"""Fetch CC0 photo-scanned PBR materials, decals and HDRIs (Poly Haven, ambientCG)
 and pack them for the runtime texture arrays."""
 import os, io, json, zipfile, math
 from concurrent.futures import ThreadPoolExecutor
@@ -60,24 +60,21 @@ def acg(name, m, res='1K'):
 
 # (key, source, metres per tile). Order defines the layer index.
 MATERIALS = [
-    ('asphalt', 'Asphalt025C', 4.0), ('asphaltWorn', 'Asphalt021', 5.0), ('sidewalk', 'Concrete034', 3.0), ('concrete', 'Concrete030', 3.0),
+    ('asphalt', 'Asphalt031', 3.0), ('asphaltWorn', 'Asphalt021', 5.0), ('sidewalk', 'Concrete034', 3.0), ('concrete', 'Concrete030', 3.0),
     ('grass', 'Grass004', 2.5), ('dryGrass', 'Ground037', 4.0), ('rock', 'cliff_side', 8.0), ('sand', 'coast_sand_01', 6.0),
     ('dirt', 'park_dirt', 3.0), ('forest', 'forest_ground_04', 3.0), ('stucco', 'white_stucco', 2.5), ('plaster', 'painted_plaster_wall', 3.0),
-    ('brick', 'red_brick_03', 1.6), ('brick2', 'Bricks097', 2.2), ('brick3', 'factory_brick', 2.0), ('siding', 'WoodSiding005', 2.2),
+    ('brick', 'red_brick_03', 1.6), ('brick2', 'Bricks097', 1.5), ('brick3', 'factory_brick', 2.0), ('siding', 'WoodSiding005', 2.2),
     ('stone', 'sandstone_blocks_08', 4.0), ('panel', 'concrete_wall_008', 4.0), ('cladding', 'concrete_tile_facade', 4.0), ('granite', 'granite_tile', 3.0),
     ('roof', 'bitumen', 8.0), ('gravel', 'gravel_concrete', 3.0), ('clay', 'clay_roof_tiles_02', 3.0), ('shingle', 'RoofingTiles013A', 3.0),
     ('rubble', 'rubble', 3.0), ('broken', 'damaged_concrete_floor', 3.0), ('pavers', 'brick_pavement_02', 2.5), ('corrugated', 'corrugated_iron', 2.5),
-    ('metal', 'Metal032', 2.0), ('fabric', 'Fabric030', 1.5), ('planks', 'weathered_planks', 2.5), ('bark', 'bark_brown_02', 1.5),
+    ('metal', 'Metal032', 2.0), ('fabric', 'Fabric030', 1.5), ('planks', 'weathered_planks', 2.5), ('glazed', 'long_white_tiles', 2.0),
+    ('brick4', 'Bricks085', 1.8), ('brick5', 'brick_wall_02', 2.2), ('brickPaint', 'whitewashed_brick', 2.0), ('limestone', 'marble_01', 3.0), ('precast', 'ribbed_concrete_wall', 3.0), ('slab', 'Concrete008', 4.0), ('tiles', 'rectangular_facade_tiles', 3.0), ('plasterWorn', 'white_plaster_rough_01', 3.0), ('granite2', 'large_grey_tiles', 4.0), ('plaza', 'concrete_tiles_02', 4.0), ('shutter', 'painted_metal_shutter', 2.5), ('siding2', 'WoodSiding008', 2.0),
 ]
-# (source, emission source, metres covered by one tile)
-FACADES = [('Facade001', None, 28), ('Facade006', None, 24), ('Facade017', None, 36), ('Facade018A', 'Facade018B', 22),
-           ('Facade019A', 'Facade019B', 26), ('Facade020A', 'Facade020B', 26), ('Facade021A', 'Facade021B', 34), ('Facade022A', 'Facade022B', 30),
-           ('Facade023A', 'Facade023B', 34), ('Facade024A', 'Facade024B', 28), ('Facade025A', 'Facade025B', 30), ('Facade005', None, 40)]
 ROOMS = ['hotel_room', 'lythwood_room', 'lythwood_lounge', 'reading_room', 'relax_inn_seaview_suite', 'combination_room', 'aft_lounge', 'small_empty_room_3',
-         'poly_haven_studio', 'newman_cafeteria', 'art_studio', 'phone_shop',
+         'poly_haven_studio', 'blender_institute', 'art_studio', 'newman_lobby',
          # 12.. shop interiors by trade, two each: cafe, restaurant, retail, market, bar, lobby
-         'comfy_cafe', 'newman_cafeteria', 'warm_restaurant', 'warm_restaurant_night', 'decor_shop', 'gear_store',
-         'witsand_woolshop', 'phone_shop', 'warm_bar', 'billiard_hall', 'vestibule', 'entrance_hall']
+         'comfy_cafe', 'de_balie', 'warm_restaurant', 'wooden_lounge', 'decor_shop', 'gear_store',
+         'witsand_woolshop', 'phone_shop', 'warm_bar', 'anniversary_lounge', 'cinema_lobby', 'newman_lobby']
 
 
 def load(p, n, mode='RGB', default=None):
@@ -124,28 +121,8 @@ def materials():
         meta.append(dict(key=k, src=src, scale=sc, mean=[round(float(v), 4) for v in mean]))
     for i in range(0, len(alb), 16):
         save_grid(alb[i:i + 16], f'mat_a{i // 16}.webp')
-        save_grid(nra[i:i + 16], f'mat_n{i // 16}.webp', q=90)
+        save_grid([a[::2, ::2] for a in nra[i:i + 16]], f'mat_n{i // 16}.webp', q=90)
     return meta
-
-
-def facades():
-    N = 1024
-
-    def one(f):
-        src, em, sc = f
-        c, nr, r, ao, me = maps(src, N)
-        if em:
-            e = load(acg(em, 'Emission'), N, 'L', 0.)
-        elif src == 'Facade017':
-            e = np.clip((c[..., 0] - c[..., 2] - 0.12) * 4, 0, 1) * np.clip(c.mean(-1) * 2, 0, 1)
-        else:
-            e = np.zeros((N, N), np.float32)
-        return c * (0.4 + 0.6 * ao[..., None]), np.stack([nr[..., 0], nr[..., 1], r], -1), np.stack([me, e, ao], -1)
-    with ThreadPoolExecutor(6) as ex:
-        res = list(ex.map(one, FACADES))
-    save_grid([r[0] for r in res], 'fac_a.webp'); save_grid([r[1] for r in res], 'fac_n.webp', q=88)
-    save_grid([r[2][::2, ::2] for r in res], 'fac_m.webp', q=88)
-    return [dict(src=f[0], scale=f[2], emissive=bool(f[1]) or f[0] == 'Facade017') for f in FACADES]
 
 
 def tonemap(a, exposure=None):
@@ -185,13 +162,12 @@ def rooms():
         img = hdr(n)
         img = np.roll(img, (i * 197) % img.shape[1], axis=1)
         img = np.minimum(img, np.percentile(img, 99.7) * 2)
-        return tonemap(equi(img, hit - center))
+        t = tonemap(equi(img, hit - center))
+        l = t.mean(-1, keepdims=True)
+        return np.clip(l + (t - l) * 0.7, 0, 1)  # tame saturated casts
     with ThreadPoolExecutor(8) as ex:
         tiles = list(ex.map(one, enumerate(ROOMS)))
     save_grid(tiles, 'rooms.webp', q=85)
-    # city reflection panorama for glass
-    env = tonemap(np.minimum(hdr('potsdamer_platz', '2k'), 50), None)
-    Image.fromarray(u8(env)).save(os.path.join(TEX, 'cityenv.webp'), quality=85)
 
 
 def decals():
@@ -251,13 +227,19 @@ def sky():
     shutil.copy(cache('hdr', SKY + '_2k.hdr'), os.path.join(d, 'sky.hdr'))
 
 
-ALL = [m[1] for m in MATERIALS] + [f[0] for f in FACADES] + [f[1] for f in FACADES if f[1]] + ROOMS + [
-    'potsdamer_platz', SKY, 'Leaking001', 'Leaking006', 'SurfaceImperfections003', 'concrete_floor_worn_001',
+ALL = [m[1] for m in MATERIALS] + ROOMS + [
+    SKY, 'Leaking001', 'Leaking006', 'SurfaceImperfections003', 'concrete_floor_worn_001',
     'ManholeCover001', 'ManholeCover005', 'AsphaltDamage001', 'Door001']
 
 if __name__ == '__main__':
-    meta = dict(size=1024, materials=materials(), facades=facades(), rooms=len(ROOMS))
-    rooms(); decals(); noise(); sky()
+    import sys
+    if '--refresh' in sys.argv:
+        meta = json.load(open(os.path.join(TEX, 'materials.json')))
+        meta['materials'] = materials()
+        if '--rooms' in sys.argv: rooms()
+    else:
+        meta = dict(size=1024, materials=materials(), rooms=len(ROOMS))
+        rooms(); decals(); noise(); sky()
     json.dump(meta, open(os.path.join(TEX, 'materials.json'), 'w'))
     via = 'polyhaven.com, ambientcg.com' if direct() else 'github.com/zuujis-cc0 (mirror of Poly Haven and ambientCG)'
-    used('textures', 'Poly Haven and ambientCG PBR materials, facades, decals, HDRIs and models', via, 'CC0 1.0', 'https://polyhaven.com/license')
+    used('textures', 'Poly Haven and ambientCG PBR materials, decals and HDRIs', via, 'CC0 1.0', 'https://polyhaven.com/license')

@@ -47,11 +47,12 @@ export class TerrainView {
       fHead: 'uniform sampler2D tFar; uniform vec3 uFar;',
       surf: `vec3 c=texture(tFar,(vW.xz-uFar.xy)*uFar.z).rgb;
         float nz=texture(tNoise,vW.xz*.002).g;
-        sAlb=c*(.8+.4*nz); sRough=.95;
+        sAlb=c*(.8+.4*nz)*1.15; sRough=.95;
+        sEmis=sAlb*uAmb*.25;
         float urban=smoothstep(.02,.0,abs(c.g-c.r)-.03)*smoothstep(.08,.16,lum(c))*step(vW.y,120.);
         vec2 cell=floor(vW.xz/40.);
         float l=step(.72,h21(cell))*urban;
-        sEmis=vec3(1.,.7,.4)*l*uNight*(.6+h21(cell+3.)*1.5)*smoothstep(.5,.1,length(fract(vW.xz/40.)-.5))*2.;`,
+        sEmis+=vec3(1.,.7,.4)*l*uNight*(.6+h21(cell+3.)*1.5)*smoothstep(.5,.1,length(fract(vW.xz/40.)-.5))*2.;`,
     });
     const m = new THREE.Mesh(geo, mat); m.matrixAutoUpdate = false; m.name = 'horizon';
     this.group.add(m);
@@ -97,12 +98,13 @@ export class TerrainView {
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const cx = T.minX + (i + 0.5) * this.C, cz = T.minZ + (j + 0.5) * this.C;
       const dist = Math.hypot(Math.max(0, Math.abs(cam.x - cx) - 256), Math.max(0, Math.abs(cam.z - cz) - 256), alt * 0.7) / Math.max(0.6, sc);
-      const lod = dist < 700 ? 0 : dist < 1800 ? 1 : dist < 4500 ? 2 : 3;
+      let lod = dist < 700 ? 0 : dist < 1800 ? 1 : dist < 4500 ? 2 : 3;
       const key = j * N + i, c = this.chunks.get(key);
       if (c && c.lod === lod) continue;
       if (c && budget-- <= 0) continue;
+      if (!c && lod < 3 && budget-- <= 0) lod = 3;
       if (c) { this.group.remove(c.mesh); c.mesh.geometry.dispose(); }
-      const mesh = this.build(i, j, c ? lod : Math.max(lod, budget > 0 ? lod : 3));
+      const mesh = this.build(i, j, lod);
       this.group.add(mesh); this.chunks.set(key, { mesh, lod });
     }
   }
@@ -125,23 +127,23 @@ float craters(vec2 p, bool cut, inout vec3 alb, inout float rough){
 }`;
 
 const TERRAIN_HEAD = /* glsl */ `
-uniform sampler2DArray tAlb, tNrm; uniform vec4 uMat[32]; uniform sampler2D tCover, tGround; uniform float uCoverN;
+uniform sampler2DArray tAlb, tNrm; uniform vec4 uMat[44]; uniform sampler2D tCover, tGround; uniform float uCoverN;
 ${CRATER_GLSL}
 // cover class -> material layer, tint
 void coverMat(int c, float nz, out float L, out vec3 t){
   if(c==0) {L=7.; t=vec3(.12,.11,.09);}
-  else if(c==1) {L=2.; t=vec3(.2,.195,.185);}
+  else if(c==1) {L=2.; t=vec3(.22,.215,.205);}
   else if(c==2) {if(nz>.6){L=5.;t=vec3(.16,.15,.07);}else{L=4.; t=vec3(.075,.11,.035);}}
   else if(c==3) {L=9.; t=vec3(.08,.07,.045);}
   else if(c==4) {L=5.; t=vec3(.24,.19,.10);}
   else if(c==5) {L=7.; t=vec3(.36,.31,.24);}
   else if(c==6) {L=6.; t=vec3(.17,.15,.13);}
   else if(c==7||c==12) {L=1.; t=vec3(.07);}
-  else if(c==8) {L=2.; t=vec3(.27,.26,.245);}
+  else if(c==8) {L=41.; t=vec3(.25,.24,.225);}
   else if(c==9) {L=8.; t=vec3(.16,.12,.08);}
   else if(c==10) {L=4.; t=vec3(.07,.13,.04);}
   else if(c==11) {if(nz>.5){L=4.;t=vec3(.08,.1,.04);}else{L=8.;t=vec3(.14,.11,.08);}}
-  else if(c==13) {L=2.; t=vec3(.16,.155,.15);}
+  else if(c==13) {L=2.; t=vec3(.2,.195,.185);}
   else if(c==14) {L=9.; t=vec3(.08,.09,.05);}
   else {L=4.; t=vec3(.06,.1,.035);}
 }
@@ -168,21 +170,28 @@ if(near>0.){
   vec4 n=textureGrad(tNrm,vec3(uv,L),dx*mm.w,dy*mm.w);
   // second scale breaks tiling
   float s2=mm.w*.23; vec3 a2=textureGrad(tAlb,vec3(p*s2+.37,L),dx*s2,dy*s2).rgb;
-  a=mix(a,a2,.35*smoothstep(10.,80.,camD));
+  if(L!=41.&&L!=2.) a=mix(a,a2,.35*smoothstep(10.,80.,camD));
   float det=clamp(lum(a)/max(lum(mm.rgb),.01),.3,2.5);
-  a=t*mix(vec3(det),clamp(a/max(mm.rgb,vec3(.01)),.3,2.5),.4);
+  if(L==41.) det=mix(1.,det,.45);
+  a=t*mix(vec3(det),clamp(a/max(mm.rgb,vec3(.01)),.3,2.5),L==41.?0.:.4);
   if(L==4.||L==5.||L==9.||L==8.||L==6.){ a=mix(a, macroC*det, .4); }
-  if(c==8||c==1||c==13){ vec2 g=abs(fract(p/2.)-.5); a*=(.85+.15*smoothstep(.5,.48,max(g.x,g.y)))*(.92+.12*h21(floor(p/2.))); }
+  if(c==1||c==13){ vec2 g=abs(fract(p/2.)-.5); a*=(.85+.15*smoothstep(.5,.48,max(g.x,g.y)))*(.92+.12*h21(floor(p/2.))); }
   a*=.8+.4*nz.g;
   sAlb=mix(macroC*(.85+.3*nz2.r),a,near);
-  vec3 pn=unpackN(n,near);
+  vec3 pn=unpackN(n,L==41.?near*.4:near);
   sN=normalize(gN+vec3(pn.x,0.,-pn.y));
   sRough=mix(.92,clamp(n.b,.5,1.),near);
 } else {
-  sAlb=macroC*(.85+.3*nz.g);
+  // far city grain: roof-sized variation and relief from the baked height field
+  float built=smoothstep(.03,.12,vis.g);
+  float grain=h21(floor(p/9.));
+  sAlb=macroC*(.85+.3*nz.g)*mix(1.,.8+.35*grain,built*(1.-smoothstep(3000.,7000.,camD)));
+  vec2 e=vec2(1./2048.,0.);
+  float hx=texture(tVis,w+e).g-texture(tVis,w-e).g, hz=texture(tVis,w+e.yx).g-texture(tVis,w-e.yx).g;
+  sN=normalize(gN-vec3(hx,0.,hz)*3.);
 }
 if(vW.y<1.2) { float wet=smoothstep(1.2,.2,vW.y); sAlb*=1.-.5*wet; sRough=mix(sRough,.4,wet); }
-sAO=mix(.6,1.,vis.r);
+sAO=mix(mix(.6,1.,vis.r),1.,uExt);
 craters(p,true,sAlb,sRough);
 // distant street lighting
 float cityGlow=smoothstep(.95,.6,vis.r);

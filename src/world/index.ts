@@ -70,7 +70,8 @@ export class World implements WorldSystem, GameModule {
     this.ctx.scene.add(this.root);
     progress(0.85, 'Building the Embarcadero');
     await new Promise((r) => setTimeout(r, 0));
-    this.settle(this.startPoint);
+    // build the start area now; the rest streams in
+    this.terrain.update(this.startPoint, 0); this.stream.update(this.startPoint, Infinity, 700); this.water.update(this.startPoint);
     progress(1, 'San Francisco ready');
   }
 
@@ -92,11 +93,22 @@ export class World implements WorldSystem, GameModule {
     if (!this.ctx.render?.uniforms?.time) u.uTime.value += dt;
     const night = u.uNight.value as number;
     const fog = u.uFogCol.value as THREE.Color;
-    const sc = this.ctx.render?.uniforms?.sunColor?.value;
-    const sun = u.uSunCol.value as THREE.Color;
+    const ru = this.ctx.render?.uniforms as any;
+    const sc: THREE.Color | undefined = ru?.sunColor?.value;
+    const sun = u.uSunCol.value as THREE.Color, amb = u.uAmb.value as THREE.Color;
     if (sc) { const m = Math.max(sc.r, sc.g, sc.b, 1e-3); sun.setRGB(sc.r / m, sc.g / m, sc.b / m); }
-    const fl = Math.max(0.02, fog.r * 0.3 + fog.g * 0.6 + fog.b * 0.1);
-    (u.uAmb.value as THREE.Color).setRGB(fog.r / fl, fog.g / fl, fog.b / fl).lerp(WHITE, 0.5).multiplyScalar(0.9 * (1 - night) + 0.05 * night);
+    if (ru?.skyFill && ru.interiorGlow) {
+      const s: THREE.Color = ru.skyFill.value, gr: THREE.Color = ru.groundFill.value;
+      amb.setRGB(s.r * 0.55 + gr.r * 0.35, s.g * 0.55 + gr.g * 0.35, s.b * 0.55 + gr.b * 0.35).multiplyScalar(1 - night * 0.9);
+      u.uGlow.value = ru.interiorGlow.value;
+      sun.multiplyScalar(Math.min(1, (sc ? Math.max(sc.r, sc.g, sc.b) : 5) / 4));
+      (this.ctx.render as any).groundLevel = Math.max(0, this.col.ground(this.camPos.x, this.camPos.z));
+    } else {
+      const fl = Math.max(0.02, fog.r * 0.3 + fog.g * 0.6 + fog.b * 0.1);
+      amb.setRGB(fog.r / fl, fog.g / fl, fog.b / fl).lerp(WHITE, 0.5).multiplyScalar(0.8 * (1 - night) + 0.05 * night);
+      u.uGlow.value = 0.4 + night * 1.1;
+    }
+    u.uExt.value = this.cityMat.customProgramCacheKey() !== 'sfw-city' ? 1 : 0;
     const cam = this.ctx.camera; cam.getWorldPosition(this.camPos);
     this.terrain.update(this.camPos, 2);
     this.stream.update(this.camPos);
