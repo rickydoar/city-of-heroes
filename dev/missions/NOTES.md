@@ -67,7 +67,7 @@ Emitted: `challenge:started`, `challenge:completed`, `challenge:failed`, `notify
 | `hero:charge` | `{ amount, color }` or `0` |
 | `story:line`, `ui:banner`, `ui:prompt`, `cinematic` | Only when the game UI is present. Otherwise the module draws its own overlay. |
 
-Consumed: `entity:killed`, `entity:damaged`, `world:destroyed`, `player:died`, `level:up`, `power:chosen`, `boss:defeated`, `game:reset`.
+Consumed: `entity:killed`, `entity:damaged`, `world:destroyed`, `player:died`, `level:up`, `power:chosen`, `boss:defeated`, `boss:reset`, `game:reset`.
 
 ## Debug
 
