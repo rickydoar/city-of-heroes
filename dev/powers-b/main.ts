@@ -27,7 +27,7 @@ const [{ sun, dir }, buildings] = await Promise.all([makeSky(renderer, scene, lo
 const sim = createSim(renderer, scene, camera, buildings, quality, pack);
 sim.ctx.render.sunDirection.copy(dir); sim.ctx.render.uniforms.sunDir.value.copy(dir); sim.ctx.render.uniforms.sunColor.value.setRGB(1, 0.85, 0.7);
 
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: low ? 0 : +(q.get('msaa') ?? 4) }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: low ? 0 : +(q.get('msaa') ?? 4), depthTexture: new THREE.DepthTexture(W, H, THREE.UnsignedIntType) }));
 composer.addPass(new RenderPass(scene, camera));
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), 0.22, 0.5, 2.0));
 const post = new ShaderPass({

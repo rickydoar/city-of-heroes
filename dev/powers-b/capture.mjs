@@ -11,7 +11,7 @@ const page = await browser.newPage();
 await page.setViewport({ width: +w, height: +h });
 page.on('console', (m) => { if (['error', 'warn', 'log'].includes(m.type())) console.log('[page]', m.text().slice(0, 1500)); });
 page.on('pageerror', (e) => { console.log('[pageerror]', e.message, e.stack); process.exitCode = 1; });
-await page.goto(`http://localhost:${process.env.PORT ?? 5183}/dev/powers-b/index.html?manual&clean&q=${q}`);
+await page.goto(`http://localhost:${process.env.PORT ?? 5183}/dev/powers-b/index.html?manual&clean&q=${q}${process.env.QUERY ? "&" + process.env.QUERY : ""}`);
 await page.waitForFunction('window.__game', { timeout: 120000 });
 const ev = (f, ...a) => page.evaluate(f, ...a);
 const shot = async (name) => { const t = Date.now(); await ev(() => window.__game.render()); await page.screenshot({ path: path.join(out, name + '.png') }); console.log('shot', name, Date.now() - t, 'ms'); };

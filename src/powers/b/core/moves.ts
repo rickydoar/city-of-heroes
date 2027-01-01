@@ -21,7 +21,7 @@ export function maelstrom(k: Kit, c: THREE.Vector3, o: { r: number; dur: number;
     items.push({ g, a: Math.atan2(d.z, d.x), d: Math.hypot(d.x, d.z), y: d.y, s0: g.body.object.scale.clone(), w: rand(0.8, o.orbit ? 1.8 : 1.3) });
   };
   const restore = (it: (typeof items)[0]) => it.g.body.object.scale.copy(it.s0);
-  if (o.fill) k.gather(k.ground(c), o.r, o.fill, { props: false, fill: 'slab', size: 1.6 }).forEach(take);
+  if (o.fill) k.gather(k.ground(c), o.r, o.fill, { props: false, fill: 'rubble', size: 1.8 }).forEach(take);
   let scan = 0;
   const api = {
     items, c, add: take,
@@ -49,11 +49,11 @@ export function maelstrom(k: Kit, c: THREE.Vector3, o: { r: number; dur: number;
       const g = it.g; if (!g.held) continue;
       const min = o.orbit ?? 0;
       it.d = Math.max(min * it.w, it.d - dt * (o.speed ?? 7) * (o.swallow ? 0.35 + it.w * 0.5 : 0.6 + 6 / (it.d + 4)));
-      it.a += dt * clamp(14 / (it.d + 3), 0.8, 5) * it.w;
+      it.a -= dt * clamp(14 / (it.d + 3), 0.8, 5) * it.w;
       it.y = lerp(it.y, Math.sin(it.a * 0.7 + it.w * 9) * (o.flat ?? (o.orbit ? 0.5 : 0.25)) * it.d, 1 - Math.exp(-2.5 * dt));
       g.pos.set(c.x + Math.cos(it.a) * it.d, c.y + it.y, c.z + Math.sin(it.a) * it.d);
       if (o.swallow && isProp(g.body)) {
-        const s = clamp((it.d - (o.keep ?? 0) * 0.3) / (g.radius * 2 + 2 + (o.keep ?? 0) * 0.5), 0.05, 1);
+        const s = clamp((it.d - (o.keep ?? 0) * 0.6) / (g.radius * 2 + 2 + (o.keep ?? 0) * 0.6), 0.05, 1);
         g.body.object.scale.copy(it.s0).multiplyScalar(s);
         if (s <= 0.06 || it.d < 0.8) { restore(it); o.onSwallow?.(g); g.consume(); }
       } else if (o.swallow && it.d < (o.keep ?? 2.5)) it.d = o.keep ?? 2.5;

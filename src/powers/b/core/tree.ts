@@ -137,10 +137,12 @@ export interface Stage {
 }
 function stage(ctx: GameContext, at: THREE.Vector3, build: TreeDef['preview']) {
   const fx = getFx(ctx), o = at.clone();
+  // Face the layout toward the preview camera, which may sit on any side.
+  const cam = ctx.camera?.position, yaw = cam && Math.hypot(cam.x - o.x, cam.z - o.z) > 1 ? Math.atan2(cam.x - o.x, cam.z - o.z) : 0, cs = Math.cos(yaw), sn = Math.sin(yaw);
   const ends: (() => void)[] = []; let dead = false;
   const quiet = <T>(f: () => T): T => { const m = fx.muted; fx.muted = true; try { return f(); } finally { fx.muted = m; } };
   const s: Stage = {
-    at: o, p: (x, y, z) => o.clone().set(o.x + x, o.y + y, o.z + z),
+    at: o, p: (x, y, z) => o.clone().set(o.x + x * cs + z * sn, o.y + y, o.z - x * sn + z * cs),
     every(period, f, offset = 0) { let i = 0, n = offset; const l = fx.loop((_dt, t) => { if (t >= n) { n += period; quiet(() => f(i++)); } }); ends.push(l.stop); },
     loop(f) { ends.push(fx.loop((dt, t) => quiet(() => f(dt, t))).stop); },
     after(t, f) { const l = fx.later(t, () => { if (!dead) quiet(f); }); ends.push(l.stop); },
