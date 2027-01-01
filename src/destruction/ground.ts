@@ -58,7 +58,7 @@ export function buildCrater(c: Crater, kind: SurfaceKind, look: TypeLook, ground
     const x = ca * t * c.r * wob, z = sa * t * c.r * wob;
     const n = fbm2(x / (c.r * 0.3) + 20, z / (c.r * 0.3) + 20, c.seed % 70) - 0.5;
     const n2 = fbm2(x / 0.9 + 40, z / 0.9, 11) - 0.5;
-    let h = profile(c, t) + (n * (own ? 0.14 * c.r : Math.min(0.2 * c.r, c.depth * 0.9)) + n2 * (own ? 0.25 : 0.4)) * (0.4 + 0.6 * slabs) * (1 - smooth(1.0, outer, t)) * (c.form === 'pit' ? 0.3 : 1);
+    let h = profile(c, t) + (n * (own ? 0.14 * c.r : Math.min(0.2 * c.r, c.depth * 0.9)) + n2 * (own ? 0.25 : 0.4)) * (0.25 + 0.75 * slabs) * (1 - smooth(1.0, outer, t)) * (c.form === 'pit' ? 0.3 : 1);
     // Cover the circular terrain cut, then tuck under the surface.
     const cover = 0.07 + c.r * 0.01;
     if (c.form === 'pit') h = j >= rings - 1 ? -0.02 : Math.min(h, -1.2);
@@ -89,7 +89,7 @@ export function buildCrater(c: Crater, kind: SurfaceKind, look: TypeLook, ground
   };
   for (let j = 0; j < rings; j++) for (let i = 0; i < segs; i++) {
     const t = grid[j][i].t;
-    const layer = look.index === 4 && t < 0.6 ? L.ice : c.scorch > 0.5 && t < 0.7 ? L.burned : paved ? (t > 0.6 ? L.rubble : L.debris) : L.dirt;
+    const layer = look.index === 4 && t < 0.6 ? L.ice : c.scorch > 0.5 && t < 0.7 ? L.burned : paved ? (t > 0.6 || slabs < 0.5 ? L.rubble : L.debris) : L.dirt;
     emit(i, j, layer); emit(i + 1, j, layer); emit(i + 1, j + 1, layer);
     if (j > 0) { emit(i, j, layer); emit(i + 1, j + 1, layer); emit(i, j + 1, layer); }
   }
