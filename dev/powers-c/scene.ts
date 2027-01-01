@@ -127,6 +127,8 @@ export function buildRender(quality: Quality, w: number, h: number, A: Assets) {
     setWeather(wx) { stormT = Math.max(wx.storm ?? 0, wx.overcast ?? 0, (wx.fog ?? 0) * 0.6); },
     uniforms: { time: { value: 0 }, night: { value: 0.3 }, fogColor: { value: fog.color }, sunDir: { value: dir }, sunColor: { value: new THREE.Color(1, 0.78, 0.55) } },
   };
+  const depthRT = new THREE.WebGLRenderTarget(w, h, { depthTexture: new THREE.DepthTexture(w, h, THREE.FloatType) });
+  (render as RenderSystem & { depthTexture: THREE.Texture }).depthTexture = depthRT.depthTexture!;
   const base = fog.color.clone(), dark = new THREE.Color(0.08, 0.09, 0.11);
   return {
     renderer, scene, camera, render, state, composer,
@@ -139,7 +141,16 @@ export function buildRender(quality: Quality, w: number, h: number, A: Assets) {
       sun.intensity = 2.2 * (1 - storm * 0.8); scene.environmentIntensity = 1 - storm * 0.5; scene.backgroundIntensity = 1 - storm * 0.6;
       fog.color.copy(base).lerp(dark, storm); fog.density = 0.0022 + storm * 0.006;
     },
-    draw() { composer.render(); },
+    draw() {
+      // Depth prepass of opaque geometry, exposed like the engine's render.depthTexture.
+      const fxr = scene.getObjectByName('powersC.fx'), bg = scene.background, hidden: THREE.Object3D[] = [];
+      if (fxr) for (const c of fxr.children) if (c.visible && !(c as THREE.InstancedMesh).isInstancedMesh) { c.visible = false; hidden.push(c); }
+      scene.background = null; renderer.shadowMap.autoUpdate = false;
+      renderer.setRenderTarget(depthRT); renderer.render(scene, camera); renderer.setRenderTarget(null);
+      scene.background = bg; renderer.shadowMap.autoUpdate = true;
+      for (const c of hidden) c.visible = true;
+      composer.render();
+    },
   };
 }
 
@@ -199,7 +210,7 @@ export function buildEnv(scene: THREE.Scene, A: Assets, quality: Quality, w: num
     });
     refl.material = sm; refl.rotation.x = -Math.PI / 2; refl.position.y = 0.005; refl.renderOrder = -1;
     const orig = refl.onBeforeRender; let last = -1;
-    refl.onBeforeRender = function (r, s, c, ...rest) { const f = r.info.render.frame; if (r.getRenderTarget() && (r.getRenderTarget() as THREE.WebGLRenderTarget).texture.generateMipmaps) return; if (f === last) return; last = f; (orig as any).call(this, r, s, c, ...rest); };
+    refl.onBeforeRender = function (r, s, c, ...rest) { const f = r.info.render.frame; if (r.getRenderTarget() && ((r.getRenderTarget() as THREE.WebGLRenderTarget).texture.generateMipmaps || r.getRenderTarget()!.depthTexture)) return; if (f === last) return; last = f; (orig as any).call(this, r, s, c, ...rest); };
     scene.add(refl);
   }
   return { update(t: number) { uT.value = t; } };

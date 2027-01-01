@@ -5,6 +5,7 @@
 | File | Source | License |
 |---|---|---|
 | `flipbook.webp` | [Unity Labs Paris VFX flipbooks](https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks) (explosions, flame, fireballs, smoke, wisps, dust), repacked into one atlas | CC0 |
+| `flames.webp` | Unity Labs flame and fireball flipbooks; one wide-blaze variant generated for this project | CC0 |
 | `scorch_c.jpg`, `scorch_mask.jpg` | Poly Haven `burned_ground_01`; ambientCG `Lava001`, `AsphaltDamage001` | CC0 |
 | `ice_mask.jpg`, `ice_n.jpg`, `snow_n.jpg` | ambientCG `Ice002`, `Ice003`, `Snow006` | CC0 |
 | `rock_c.jpg`, `rock_n.jpg`, `concrete_c.jpg`, `concrete_n.jpg` | ambientCG `Rock035`, `Concrete034` | CC0 |

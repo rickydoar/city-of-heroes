@@ -36,6 +36,8 @@ export class Hub {
   private acc = 0; private raf = 0; users = 0; drivers: object[] = [];
   maxCells: number;
   stats: Record<string, number> = {};
+  /** Long cooldowns that survive runtime reinstalls. */
+  memo: Record<string, any> = {};
 
   static baseMods(): WorldMods { return { spread: 1, burnAny: false, fireLife: 1, frostLife: 1, conduct: 1, superconductor: false, meltwater: true, carBombs: false, noQuench: false }; }
 
@@ -292,7 +294,16 @@ export class Hub {
     this.emit('propExplode', p, pr);
     this.ignite(g, 3, 5);
   }
-  reset() { this.cells.clear(); this.burning.clear(); this.frozenProps.clear(); this.fx.clear(); }
+  private wx: { prev: object; n: number } | null = null;
+  /** Override the weather; overlapping effects share one saved state. */
+  weather(w: { fog?: number; overcast?: number; storm?: number; tint?: number }) {
+    const r = this.ctx.render; if (!r?.setWeather) return () => {};
+    const st = (this.wx ??= { prev: r.weather ? { ...r.weather } : {}, n: 0 });
+    st.n++; r.setWeather(w, 1.5);
+    let done = false;
+    return () => { if (done) return; done = true; if (--st.n === 0) { this.wx = null; r.setWeather(st.prev, 3); } };
+  }
+  reset() { this.memo = {}; this.cells.clear(); this.burning.clear(); this.frozenProps.clear(); this.fx.clear(); }
 }
 
 const hubs = new WeakMap<GameContext, Hub>();

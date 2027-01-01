@@ -65,7 +65,7 @@ export const scenes: Record<string, Scene> = {
   phoenix: { title: 'Phoenix Wings', sub: 'Fire + Flight', dur: 4, setup(s) {
     const g = stage(s, ['fire', 'flight'], SYN, V(0, 0, 40)); g.foes([[0, 10], [2, -10], [-2, -30], [0, -60], [3, -80]]); s.aim.p = V(0, 8, -120);
     const c = V(6, 4, 50), l = V(0, 2, 30);
-    return tl(s, () => [c, l], [[0.1, () => g.cast('syn.phoenixWings')]], (dt) => { const p = s.player.position; c.lerp(V(p.x + 9, p.y + 4, p.z + 14), Math.min(1, dt * 6)); l.lerp(V(p.x, p.y + 1, p.z - 6), Math.min(1, dt * 8)); });
+    return tl(s, () => [c, l], [[0.1, () => g.cast('syn.phoenixWings')]], (dt, t) => { const p = s.player.position; const back = t > 2.8 ? 10 : 0; c.lerp(V(p.x + 7 + back * 0.6, p.y + 3.5 + back * 0.5, p.z + 6 + back * 1.4), Math.min(1, dt * 6)); l.lerp(V(p.x, p.y + 1, p.z - 6 - back * 0.4), Math.min(1, dt * 6)); });
   } },
   orbit: { title: 'Inferno Orbit', sub: 'Fire + Telekinesis', dur: 4, setup(s) {
     const g = stage(s, ['fire', 'telekinesis'], SYN, V(0, 0, 4)); const f = g.foes(group(0, -18, 5, 6)); s.aim.e = f[0];

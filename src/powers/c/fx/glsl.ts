@@ -31,8 +31,9 @@ export const PREMUL = {
   blending: THREE.CustomBlending,
   blendSrc: THREE.OneFactor,
   blendDst: THREE.OneMinusSrcAlphaFactor,
-  blendSrcAlpha: THREE.OneFactor,
-  blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+  // Leave destination alpha alone: the engine stores material data there.
+  blendSrcAlpha: THREE.ZeroFactor,
+  blendDstAlpha: THREE.OneFactor,
 };
 
 // Flipbook atlas (4096x2048, premultiplied). See dev/powers-c/bake/pack_flipbook.py.
@@ -57,6 +58,30 @@ vec4 seq(Seq q, float f, vec2 uv, bool loop, float lod){
   float i = floor(f); float j = loop ? mod(i+1.,q.n) : min(i+1.,q.n-1.);
   return mix(seqCell(q,i,uv,lod), seqCell(q,j,uv,lod), f-i);
 }
+// Flame variants (2048x1024), one temperature field per channel. See dev/powers-c/bake/pack_flames.py.
+uniform sampler2D uFlames;
+vec3 flameCell(float i, vec2 uv, float lod){
+  vec2 px = (vec2(mod(i,16.), floor(i/16.)) + vec2(uv.x, 1.-uv.y))*vec2(128.,192.);
+  return textureLod(uFlames, vec2(px.x/2048., 1.-px.y/1024.), lod).rgb;
+}
+float flameSeq(float f, vec2 uv, float v, float lod){
+  uv = clamp(uv, 0.01, 0.99); f = mod(f,64.);
+  float i = floor(f);
+  vec3 c = mix(flameCell(i,uv,lod), flameCell(mod(i+1.,64.),uv,lod), f-i);
+  return v<0.4 ? c.r : v<0.72 ? c.g : c.b;
+}
+float ballCell(float i, vec2 uv, float lod){
+  float j = mod(i,32.);
+  vec2 px = vec2(0.,768.) + (vec2(mod(j,16.), floor(j/16.)) + vec2(uv.x, 1.-uv.y))*128.;
+  vec2 c = textureLod(uFlames, vec2(px.x/2048., 1.-px.y/1024.), lod).rg;
+  return i<32. ? c.r : c.g;
+}
+float ballSeq(float f, vec2 uv, float lod){
+  uv = clamp(uv, 0.01, 0.99); f = mod(f,64.);
+  float i = floor(f);
+  return mix(ballCell(i,uv,lod), ballCell(mod(i+1.,64.),uv,lod), f-i);
+}
+float h1(float x){ return fract(sin(x*917.13)*4375.85); }
 `;
 
 export const PARTICLE_VS = /* glsl */`
@@ -73,6 +98,7 @@ varying vec4 vCol;
 varying vec4 vInfo; // age01, kind, seed, heat
 varying vec4 vL;    // light dir in sprite space xy, fade, age
 varying vec2 vH;    // height above floor, softness
+varying float vZ;   // view depth
 void main(){
   float age = uTime - aPos.w;
   float life = aVel.w;
@@ -88,6 +114,9 @@ void main(){
   p += vec3(sin(age*3.1+sd*3.), sin(age*2.3+sd*5.)*0.6, cos(age*2.7+sd*7.))*tb;
   float kind = aSize.z;
   float size = mix(aSize.x, aSize.y, 1.0-(1.0-t)*(1.0-t));
+  float r1 = fract(aSize.w*13.71), r2 = fract(aSize.w*57.13), r3 = fract(aSize.w*131.7);
+  bool isFlame = kind>0.5 && kind<1.5, isStreak = kind>5.5 && kind<6.5, isPuff = kind>8.5 && kind<9.5;
+  if(isFlame || isStreak || isPuff) size *= 0.75+0.5*r1;
   vec4 mv = viewMatrix*vec4(p,1.0);
   vec2 q = position.xy;
   vUv = q*0.5+0.5;
@@ -104,16 +133,17 @@ void main(){
   } else if(kind>5.5 && kind<6.5){ // flame streak along velocity
     vec3 vv = (viewMatrix*vec4(vel,0.)).xyz;
     vec2 d = vv.xy; float l = length(d);
-    d = l>1e-4 ? d/l : vec2(0.,1.);
-    if(aSize.w>0.5) vUv.x = 1.-vUv.x;
-    float len = size*(1.2+min(1.8, l*aPhys.w));
-    off = d*q.y*len + vec2(-d.y,d.x)*q.x*size;
+    // Seen end-on the streak has no stable direction; let it rise like a flame.
+    d = normalize(d + vec2(0., 0.15*length(vv)+1e-3));
+    if(r2>0.5) vUv.x = 1.-vUv.x;
+    float len = size*(1.1+0.5*r3+min(1.8, l*aPhys.w));
+    off = d*q.y*len + vec2(-d.y,d.x)*q.x*size*(0.8+0.4*r2);
   } else if(kind>0.5 && kind<1.5){ // upright flame, leaning into velocity
     vec3 vv = (viewMatrix*vec4(vel,0.)).xyz;
-    rot = clamp(-vv.x/(abs(vv.y)+6.),-1.2,1.2)*0.8 + (aSize.w-0.5)*0.3;
-    if(aSize.w>0.5) vUv.x = 1.-vUv.x;
+    rot = clamp(-vv.x/(abs(vv.y)+6.),-1.2,1.2)*0.8 + (r3-0.5)*0.5;
+    if(r2>0.5) vUv.x = 1.-vUv.x;
     float c=cos(rot), s=sin(rot);
-    off = mat2(c,s,-s,c)*(q*vec2(size*0.85,size*1.4));
+    off = mat2(c,s,-s,c)*(q*vec2(size*(0.7+0.45*r2),size*(1.05+0.5*r3)));
   } else {
     bool upright = (kind>10.5 && kind<11.5) || kind>13.5;
     rot = upright ? (aSize.w-0.5)*0.5 : sd + age*aPhys.w;
@@ -123,10 +153,14 @@ void main(){
   mv.xy += off;
   float c=cos(-rot), s=sin(-rot);
   vec2 l2 = mat2(c,s,-s,c)*sunV.xy;
-  vL = vec4(l2, smoothstep(0.6+min(size,4.)*0.4, 2.0+size*1.3, -mv.z), age);
+  // Fade out before a sprite can fill the view.
+  float vol = (kind<0.5 || isFlame || isStreak || isPuff || (kind>1.5&&kind<2.5) || (kind>4.5&&kind<5.5) || (kind>10.5&&kind<11.5) || kind>13.5) ? 1. : 0.;
+  float nearF = mix(smoothstep(0.3, 1.0+size*0.8, -mv.z), smoothstep(0.6+size*0.5, 2.0+size*1.6, -mv.z), vol);
+  vL = vec4(l2, nearF, age);
   // world height of this corner for soft ground contact
-  vec3 upW = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-  vH = vec2(p.y + dot(upW.xy, off) - aEx.x, max(0.15, size*0.45));
+  vec2 upW = vec2(viewMatrix[1][0], viewMatrix[1][1]);
+  vH = vec2(p.y + dot(upW, off) - aEx.x, max(0.2, size*0.6));
+  vZ = -mv.z;
   gl_Position = projectionMatrix*mv;
   vCol = aCol;
 }`;
@@ -138,6 +172,9 @@ varying vec4 vCol;
 varying vec4 vInfo;
 varying vec4 vL;
 varying vec2 vH;
+varying float vZ;
+uniform sampler2D uDepth;
+uniform vec4 uDepthP; // near, far, 1/width, 1/height (z = 0 when unavailable)
 vec3 toLin(vec3 c){ return c*c*(c*0.3+0.7); }
 // Emissive boost for baked fire colour (straight, display-referred).
 vec3 fireHDR(vec3 c, float k){ vec3 l = toLin(c); float y = dot(l, vec3(0.4,0.5,0.1)); return punch(l)*(0.8+y*1.6)*k*uExposure; }
@@ -152,6 +189,14 @@ void main(){
   float r = length(c);
   float t = vInfo.x, kind = vInfo.y, sd = vInfo.z, heat = vInfo.w;
   float soft = clamp(vH.x/vH.y, 0., 1.);
+  if(uDepthP.z>0.){
+    float d = textureLod(uDepth, gl_FragCoord.xy*uDepthP.zw, 0.).r;
+    float n = uDepthP.x, f = uDepthP.y;
+    float gap = (n*f)/(f-d*(f-n)) - vZ;
+    // Grazing views stretch the gap, so scale the fade with distance as well as size.
+    soft = smoothstep(0., vH.y*1.6 + vZ*0.02, gap);
+  }
+  soft = soft*soft*(3.-2.*soft);
   float lod = clamp(log2(max(length(dFdx(vUv)),length(dFdy(vUv)))*128.), 0., 3.);
   vec2 uv = vUv; if(fract(sd*7.31)>0.5) uv.x = 1.-uv.x;
   vec4 o = vec4(0.);
@@ -160,14 +205,16 @@ void main(){
   if(kind<0.5){ // glow
     float g = exp(-r*r*5.)*smoothstep(1.,0.6,r);
     float a = smoothstep(0.,0.1,t)*(1.-t)*(1.-t);
-    o = vec4(vCol.rgb*g*a*vCol.a*uExposure, 0.);
+    o = vec4(vCol.rgb*g*a*vCol.a*uExposure, 0.)*soft;
   } else if(kind<1.5){ // flame
-    vec4 f = seq(S_FLAME, sd*64.+vL.w*26., vUv, true, lod+0.5);
+    float v = h1(sd), sp = h1(sd+0.37);
+    vec2 w = vUv + (nz(vUv*0.5+vec2(sd*9., -vL.w*0.6)).rg-0.5)*0.12*vUv.y;
+    float f = flameSeq(sp*64.+vL.w*(18.+18.*h1(sd+0.71)), w, v, lod+0.3);
     float env = smoothstep(0.,0.2,t)*smoothstep(1.,0.5,t);
-    float T = clamp(pow(max(f.r*0.6+f.g*0.6-0.06,0.),0.7), 0., 1.1);
-    T = max(T-(1.-env)*0.6, 0.)*smoothstep(0.02,0.3,vUv.y+ (0.5-abs(c.x))*0.15);
+    float T = clamp(pow(max(f*1.3-0.04,0.),0.7), 0., 1.1);
+    T = max(T-(1.-env)*0.6-(1.-soft)*0.3, 0.)*smoothstep(0.02,0.22,vUv.y - abs(c.x)*0.12);
     float m = smoothstep(0.0,0.3,T)*env;
-    o = vec4(fireRamp((0.36+T*0.5)*heat)*vCol.rgb*m*vCol.a*1.1, m*0.5*min(vCol.a,1.));
+    o = vec4(fireRamp((0.36+T*0.5)*heat*(0.92+0.16*sp))*vCol.rgb*m*vCol.a*1.1, m*0.45*min(vCol.a,1.))*soft;
   } else if(kind<2.5){ // smoke billow
     vec4 f = seq(S_SMOKE, sd*32.+vL.w*8., uv, true, lod);
     float shade = clamp(f.g/max(f.a,1e-3)*1.6-0.3, 0., 1.2);
@@ -189,11 +236,15 @@ void main(){
     float shade = clamp(f.g/max(f.a,1e-3)*1.5-0.2,0.,1.2);
     o = vec4(vCol.rgb*smokeLight(shade)*a*vCol.a, a*min(vCol.a,1.))*soft;
   } else if(kind<6.5){ // jet streak
-    vec4 f = seq(S_FLAME, sd*64.+vL.w*40., vUv, true, lod+0.5);
+    float v = h1(sd), sp = h1(sd+0.37);
+    vec2 w = vUv + (nz(vUv*0.5+vec2(sd*9., -vL.w)).rg-0.5)*0.14;
+    // heat > 1.12 marks the dense jet core.
+    float f = heat>1.12 ? ballSeq(sp*64.+vL.w*40., w, lod)*win*1.3 : v<0.8 ? flameSeq(sp*64.+vL.w*(30.+25.*sp), w, v*1.25, lod+0.3) : ballSeq(sp*64.+vL.w*30., w, lod)*win;
     float env = smoothstep(0.,0.08,t)*smoothstep(1.,0.4,t);
-    float T = clamp(pow(max(f.r*0.6+f.g*0.6-0.06,0.),0.7), 0., 1.1);
-    float m = smoothstep(0.05,0.4,T)*env*smoothstep(0.,0.25,vUv.y);
-    o = vec4(fireRamp((0.3+T*0.55)*(1.1-t*0.4)*heat)*vCol.rgb*m*vCol.a, m*0.75)*soft;
+    float T = clamp(pow(max(f*1.3-0.04,0.),0.7), 0., 1.1);
+    T = max(T-(1.-soft)*0.3, 0.);
+    float m = smoothstep(0.04,0.35,T)*env*smoothstep(0.,0.3,vUv.y-abs(c.x)*0.12);
+    o = vec4(fireRamp((0.3+T*0.55)*(1.1-t*0.4)*min(heat,1.1))*vCol.rgb*m*vCol.a, m*0.65)*soft;
   } else if(kind<7.5){ // glint
     vec2 a = abs(c);
     float g = (exp(-a.x*30.)*exp(-a.y*4.)+exp(-a.y*30.)*exp(-a.x*4.))*0.5 + exp(-r*r*30.);
@@ -204,18 +255,23 @@ void main(){
     vec3 col = vCol.rgb*(uAmb*0.8+uSunCol*(c.x>0.?1.2:0.3))*vCol.a;
     o = vec4(col*a, a*0.6);
   } else if(kind<9.5){ // rolling fire, cooling into soot
-    vec4 f = seq(S_BALL, sd*64.+vL.w*30., uv, true, lod);
-    vec4 l = seq(S_LICK, sd*32.+vL.w*16., uv.yx, true, lod);
+    float v = h1(sd), fr = h1(sd+0.37)*64.+vL.w*(22.+18.*v);
+    vec2 w = uv + (nz(uv*0.6+vec2(sd*5., vL.w*0.5)).rg-0.5)*0.16;
+    vec4 l = seq(S_LICK, fr*0.5, w.yx, true, lod);
+    float L = l.r*0.5+l.g*0.8;
+    float B;
+    if(v<0.4){ vec4 f = seq(S_BALL, fr, w, true, lod); B = f.r*0.5+f.g*0.8; }
+    else if(v<0.75) B = ballSeq(fr, w, lod)*1.15;
+    else B = L*1.7;
+    B *= smoothstep(1.,0.6,r);
     float env = smoothstep(0.,0.06,t);
     float burn = 1.-smoothstep(0.25,0.85,t);
-    vec3 col = mix(f.rgb, l.rgb*1.6, smoothstep(0.2,0.8,t));
-    col *= mix(vec3(1.,0.45,0.2), vec3(1.), burn)*mix(0.6,1.,clamp(heat,0.,1.));
-    float m = clamp(max(col.r,col.g)*1.3,0.,1.);
-    float T = clamp(col.r*0.5+col.g*0.8,0.,1.2);
-    m = smoothstep(0.15,0.6,T);
+    float T = clamp(mix(B, L*1.6, smoothstep(0.2,0.8,t))*mix(0.6,1.,burn)*mix(0.6,1.,clamp(heat,0.,1.)),0.,1.2);
+    T = max(T-(1.-soft)*0.4, 0.);
+    float m = smoothstep(0.15,0.6,T);
     vec3 e = fireRamp((0.18+T*0.68)*heat)*m*burn*env*vCol.rgb*vCol.a*1.1;
-    float soot = f.a*smoothstep(0.3,0.7,t)*smoothstep(1.,0.7,t)*0.5;
-    o = vec4(e + vec3(0.06)*soot, max(soot, m*burn*env*0.7))*soft;
+    float soot = clamp(B,0.,1.)*smoothstep(0.3,0.7,t)*smoothstep(1.,0.7,t)*0.5;
+    o = vec4(e + vec3(0.06)*soot, max(soot, m*burn*env*0.6))*soft;
   } else if(kind<10.5){ // electric crackle
     float fr = floor(uTime*24.+sd*50.);
     float n = nz(vUv*0.35+vec2(fr*0.137,fr*0.291)).b;
@@ -229,12 +285,13 @@ void main(){
     float a = f.a*smoothstep(1.,0.8,t)*smoothstep(1.0,0.8,r);
     vec3 sm = (vec3(dot(toLin(col),vec3(0.33)))*1.7 + vec3(0.05,0.048,0.047))*smokeLight(0.8);
     vec3 e = fireHDR(col*vec3(1.,0.9,0.75), 1.15*heat);
-    o = vec4(mix(sm, e, hot)*a*mix(vec3(1.),vec3(vCol.a),hot), a)*mix(1.,soft,0.5);
+    if(vCol.a<1.) a *= vCol.a;
+    o = vec4(mix(sm, e, hot)*a*mix(vec3(1.),vec3(max(vCol.a,1.)),hot), a)*soft;
   } else { // dust / debris burst
     vec4 f = seq(S_DUST, 1.+t*23., uv, false, lod);
     float shade = clamp(f.g/max(f.a,1e-3)*1.8-0.3,0.,1.2);
     float a = f.a*vCol.a*smoothstep(1.,0.7,t)*smoothstep(0.95,0.5,r+(nz(vUv*0.6+sd).r-0.5)*0.3)*win;
-    o = vec4(vCol.rgb*smokeLight(shade)*(0.5+shade)*a, a)*mix(1.,soft,0.6);
+    o = vec4(vCol.rgb*smokeLight(shade)*(0.5+shade)*a, a)*soft;
   }
   o *= vL.z;
   if(o.a+o.r+o.g+o.b<0.002) discard;

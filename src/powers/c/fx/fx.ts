@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { GameContext, Quality, Vec3 } from '@/contracts';
+import type { GameContext, Quality, ScreenFx, Vec3 } from '@/contracts';
 import { T, model, onTex } from './assets';
 import { hazeMaterial, iceMaterial } from './refract';
 import { COMMON, FLIP, PREMUL, PARTICLE_VS, PARTICLE_FS, RIBBON_VS, RIBBON_FS, DECAL_VS, DECAL_FS } from './glsl';
@@ -217,7 +217,8 @@ export class Fx {
     this.root.name = 'powersC.fx';
     const uRes = { value: new THREE.Vector2(1, 1) };
     this.shared = { uNoise: T.noise(), uFlip: T.flip(), uTime: { value: 0 }, uExposure: { value: 1 }, uSat: { value: 1 }, uRes, uAmb: { value: new THREE.Color(0.55, 0.6, 0.7) }, uSun: { value: V(0.3, 0.8, 0.2).normalize() }, uSunCol: { value: new THREE.Color(1, 0.95, 0.9) } };
-    const pm = new THREE.ShaderMaterial({ ...PREMUL, side: THREE.DoubleSide, vertexShader: PARTICLE_VS, fragmentShader: COMMON + FLIP + PARTICLE_FS, uniforms: this.shared });
+    const uDepth = { value: T.noise().value as THREE.Texture }, uDepthP = { value: new THREE.Vector4() };
+    const pm = new THREE.ShaderMaterial({ ...PREMUL, side: THREE.DoubleSide, vertexShader: PARTICLE_VS, fragmentShader: COMMON + FLIP + PARTICLE_FS, uniforms: { ...this.shared, uFlames: T.flames(), uDepth, uDepthP } });
     const pa: [string, number][] = [['aPos', 4], ['aVel', 4], ['aCol', 4], ['aSize', 4], ['aPhys', 4], ['aEx', 2]];
     this.alpha = new QuadBatch(b.vol, pa, pm);
     this.add = new QuadBatch(b.parts, pa, pm);
@@ -225,6 +226,16 @@ export class Fx {
       uniforms: { ...this.shared, uIceMask: T.iceMask(), uIceN: T.iceN(), uSnowN: T.snowN(), uScorchC: T.scorchC(), uScorchM: T.scorchMask() } });
     this.decals = new QuadBatch(b.decals, [['aPos', 4], ['aCol', 4], ['aP', 4], ['aN', 3]], dm);
     this.batches = [this.add, this.alpha];
+    // Soft particles against the host's scene depth (raw 0..1), when it exposes one.
+    const vp = new THREE.Vector4();
+    const bindDepth = (r: THREE.WebGLRenderer, _s: THREE.Scene, cam: THREE.Camera) => {
+      const d = (ctx.render as { depthTexture?: THREE.Texture } | undefined)?.depthTexture, c = cam as THREE.PerspectiveCamera;
+      r.getCurrentViewport(vp);
+      const img = d?.image as { width: number; height: number } | undefined;
+      if (!d || !img || cam !== ctx.camera || img.width !== vp.z || img.height !== vp.w) { uDepthP.value.z = 0; return; }
+      uDepth.value = d; uDepthP.value.set(c.near, c.far, 1 / vp.z, 1 / vp.w);
+    };
+    this.add.mesh.onBeforeRender = this.alpha.mesh.onBeforeRender = bindDepth;
     if (b.refract) {
       this.haze = new QuadBatch(160, pa, hazeMaterial(this.shared));
       this.haze.mesh.renderOrder = -1; this.haze.mesh.visible = false;
@@ -286,7 +297,7 @@ export class Fx {
     a = B.arr(3); a[i] = o.s0 ?? 0.5; a[i + 1] = o.s1 ?? o.s0 ?? 0.5; a[i + 2] = kind; a[i + 3] = Math.random();
     a = B.arr(4); a[i] = o.g ?? 0; a[i + 1] = o.drag ?? 0; a[i + 2] = o.turb ?? 0; a[i + 3] = o.spin ?? (kind === P.spark ? 0.04 : kind === P.shard ? 0.03 : 0.3);
     let fl = o.floor ?? -1e4;
-    if (o.floor === undefined && this.floorAt && (B === this.alpha || kind === P.wisp) && kind !== P.flame) {
+    if (o.floor === undefined && this.floorAt && (B === this.alpha || kind === P.glow)) {
       const key = `${Math.round(x / 4)},${Math.round(y / 4)},${Math.round(z / 4)}`;
       if (key !== this.floorKey) { this.floorKey = key; this.floorCache = this.floorAt(x, y, z); }
       fl = this.floorCache;
@@ -437,14 +448,30 @@ export class Fx {
   light(p: Vec3, col: Col | number, intensity: number, range: number, dur: number) {
     if (this.lights >= this.maxLights || !this.ctx.render?.light) return null;
     this.lights++;
-    const h = this.ctx.render.light(p, col, lightI(intensity), range, dur);
+    // The engine normalizes lights by range, so very wide ones flood whole streets.
+    range = Math.min(range, 45);
+    const at = p.clone();
+    if (this.floorAt) at.y = Math.max(at.y, this.floorAt(at.x, at.y, at.z) + 1.5);
+    const h = this.ctx.render.light(at, col, lightI(intensity), range, dur);
     let done = false;
     const rel = () => { if (!done) { done = true; this.lights--; } };
     if (isFinite(dur)) this.after(dur, rel);
     return { get position() { return h.position; }, set intensity(v: number) { h.intensity = lightI(v); }, release: () => { if (!done) { rel(); h.release(); } } };
   }
   shake(i: number, d = 0.3) { if (!this.quiet) this.ctx.cam?.shake(Math.min(1, i), d); }
-  get sfx() { return this.quiet ? null : this.ctx.render?.fx ?? null; }
+  private sfxCap: ScreenFx | null = null;
+  /** Screen effects with strengths kept inside what the engine renders cleanly. */
+  get sfx() {
+    const f = this.ctx.render?.fx;
+    if (this.quiet || !f) return null;
+    return (this.sfxCap ??= {
+      flash: (c, s, d) => f.flash(c, Math.min(0.3, s), Math.min(0.5, d)),
+      shockwave: (p, s, d, r) => f.shockwave(p, Math.min(0.5, s * 0.6), d, r),
+      chromatic: (s, d) => f.chromatic(Math.min(0.5, s), d),
+      speedLines: (s) => f.speedLines(s), desaturate: (a, d) => f.desaturate(a, d), tint: (c, a, d) => f.tint(c, a, d),
+      hitStop: (d, s) => f.hitStop(d, s), slowMo: (s, d) => f.slowMo(s, d),
+    });
+  }
   sound(name: string, at?: Vec3, volume = 1, pitch = 1) { if (!this.quiet) this.ctx.audio?.play(name, { at, volume, pitch }); }
 
   clear() {
@@ -466,11 +493,11 @@ export class Fx {
       const fill = (ru as any).skyFill?.value as Col | undefined;
       if (fill) {
         // Engine convention: sunColor and skyFill are irradiance (sun ~5). Convert to our radiance scale.
-        amb.copy(fill).multiplyScalar(0.6);
-        sun.copy(ru.sunColor.value).multiplyScalar(0.28);
+        amb.copy(fill).multiplyScalar(0.55);
+        sun.copy(ru.sunColor.value).multiplyScalar(0.25);
         this.shared.uSat.value = 1.35;
         const ex = (this.ctx.render as any).lighting?.exposure ?? 1;
-        this.shared.uExposure.value = Math.min(1.8, Math.max(0.6, 1 / ex)) * 0.8 * (1 - night * 0.3);
+        this.shared.uExposure.value = Math.min(1.8, Math.max(0.6, 1 / ex)) * 0.8;
       } else {
         amb.setRGB(0.55, 0.6, 0.7).multiplyScalar(1 - night * 0.85);
         if (ru.sunColor) sun.copy(ru.sunColor.value).multiplyScalar(1 - night * 0.8);
@@ -536,7 +563,7 @@ export const ICE = new THREE.Color(1, 1, 1);
 export const ROCK = new THREE.Color(0.32, 0.29, 0.26);
 /** Multiplier from our light strength to ctx.render.light's artistic 1-4 scale. */
 export let LIGHT_UNIT = 1;
-const lightI = (i: number) => (i <= 3 ? i : 3 + Math.log2(1 + i - 3)) * LIGHT_UNIT;
+const lightI = (i: number) => (i <= 2.5 ? i : Math.min(4, 2.5 + (i - 2.5) * 0.3)) * LIGHT_UNIT;
 export function setLightUnit(u: number) { LIGHT_UNIT = u; }
 
 const STYLE_DEF: Record<ShapeStyle, [number, number]> = {

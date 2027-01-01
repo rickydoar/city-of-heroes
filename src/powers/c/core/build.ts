@@ -130,7 +130,8 @@ export function makeSynergy(s: { id: string; name: string; desc: string; powers:
   if (s.ab) def.ability = makeAbility({ slot: 'synergy1', ...s.ab, id: s.id, name: s.name, desc: s.desc, icon: s.icon }, 'syn', 'synergy');
   def.install = (rt) => {
     const k = new K(rt, `syn.${s.id}`, s.el, s.powers[0]); k.ownsHits = false; rt.state.k = k;
-    k.m = Math.max(0.5, k.m); k.s = 0.75 + k.m * 1.25;
+    // Averaged mastery tops out at 0.75 for pairs and 0.5 for triples.
+    k.m = Math.min(1, Math.max(0.5, (k.m * s.powers.length) / 1.5)); k.s = 0.75 + k.m * 1.25;
     k.cur = def.id; s.install?.(k); k.cur = '';
     k.start();
   };

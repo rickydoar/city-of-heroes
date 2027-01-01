@@ -26,9 +26,9 @@ export function jet(k: K, from: Vec3, dir: Vec3, range: number, dt: number, widt
   }
   // Tight anchored core so the stream stays attached to the hand.
   const core = Math.min(range * 0.35, 8);
-  for (let i = Math.max(1, k.fx.n(rate * 0.7 * dt)); i > 0; i--) {
-    const u = Math.random(), w = (0.07 + u * u * big * 0.45) * Math.min(1.2, width + 0.3), d = u * core + w * 1.5;
-    k.fx.emit(P.streak, from.x + dir.x * d, from.y + dir.y * d, from.z + dir.z * d, { vx: dir.x * 30, vy: dir.y * 30, vz: dir.z * 30, s0: w, s1: w * 1.3, life: 0.14, spin: 0.1, heat: 1.15, a: 0.8, floor: -1e4 });
+  for (let i = Math.max(2, k.fx.n(rate * 0.9 * dt)); i > 0; i--) {
+    const u = Math.pow(Math.random(), 1.8), w = (0.16 + u * big * 0.45) * Math.min(1.2, width + 0.3), d = u * core + w * 1.5;
+    k.fx.emit(P.streak, from.x + dir.x * d, from.y + dir.y * d, from.z + dir.z * d, { vx: dir.x * 12, vy: dir.y * 12, vz: dir.z * 12, s0: w, s1: w * 1.3, life: 0.16, spin: 0.12, heat: 1.2, a: 0.8 });
   }
   if (Math.random() < dt * 8) { const e = from.clone().addScaledVector(dir, range * rnd(0.55, 0.9)); k.fx.at(P.smoke, e, { vx: dir.x * 5, vy: 4, vz: dir.z * 5, drag: 1, s0: big, s1: big * 3, life: 2.5, col: SOOT, a: 0.5, heat: 1, delay: 0.2 }); }
   if (Math.random() < dt * 6) haze(k.fx, from.clone().addScaledVector(dir, range * 0.5), range * 0.3, 0.8);
@@ -119,11 +119,13 @@ export const fire = makePower({
         fireBolt(k, charged ? k.muzzle() : from, p, e, { big: charged });
       } },
     { id: 'jet', name: 'Flame Jet', desc: 'Hold to pour a continuous jet of fire from both hands, setting alight everything in its path.', icon: 'breath', kind: 'hold', cd: 6, cost: 20, range: 18, max: 3, maxCap: 5, anim: 'castForward', slot: 'slot1',
-      cast(k, s) { s.acc = 1; s.snd = k.ctx.audio?.play('fire.loop', { at: k.pos, loop: true, volume: 0.8 }); s.light = k.fx.light(k.chest, F.hex, 3, 25, Infinity); if (k.has('pressure')) s.max = 5; },
+      cast(k, s) { s.acc = 1; s.snd = k.ctx.audio?.play('fire.loop', { at: k.pos, loop: true, volume: 0.8 }); s.light = k.fx.light(k.chest, F.hex, 3, 25, Infinity); if (k.has('pressure')) s.max = 5;
+        s.off = k.drawer((fx) => { if (s.from) fx.strip([s.from, s.from.clone().addScaledVector(s.dir, 3), s.from.clone().addScaledVector(s.dir, 7)], (u: number) => 0.15 + u * 0.9, WHITE, (u: number) => 1.1 - u * 0.6, R.fire); }); },
       hold(k, dt, t, s) {
         k.pl.faceAim(); k.st.jetHeld = t;
         const from = k.muzzle(), dir = k.aimDir(from, 40), range = 14 + k.m * 14, wide = k.has('fan');
         s.dir = dir; s.range = range;
+        s.from = from;
         if (wide) for (const j of [-0.4, 0, 0.4]) jet(k, from, dir.clone().applyAxisAngle(UPV, j), range, dt, 1, 32);
         else jet(k, from, dir, range, dt, 1 + k.m * 0.4, 70);
         s.light?.position.copy(from).addScaledVector(dir, 5);
@@ -133,13 +135,13 @@ export const fire = makePower({
           const hit = k.ctx.world.raycast(from, dir, range);
           const end = hit ? hit.point.clone() : from.clone().addScaledVector(dir, range * rnd(0.5, 1));
           s.end = end;
-          k.impact(end, 3 + k.m * 3, 5 + k.m * 12, 'fire', dir);
+          if (k.count('jetImp', 3)) k.impact(end, 3 + k.m * 3, 5 + k.m * 12, 'fire', dir);
           if (hit) { fireball(k.fx, end, 2, 1.5 + k.m, 5, 0.8); k.fire('impact', { ab: 'fire.jet', p: end, e: null }); }
           const g = k.ground(end); if (end.y - g.y < 6) k.hub.ignite(g, 2 + k.m * 3 + (wide ? 3 : 0), 4);
           for (const pr of k.hub.props(end, 5)) k.hub.igniteProp(pr);
         }
       },
-      stop(k, t, s) { k.st.jetHeld = 0; s.snd?.stop(0.3); s.light?.release(); if (s.end && t > 0.4 && !k.disposed) k.fire('end', { ab: 'fire.jet', p: s.end }); } },
+      stop(k, t, s) { k.st.jetHeld = 0; s.off?.(); s.snd?.stop(0.3); s.light?.release(); if (s.end && t > 0.4 && !k.disposed) k.fire('end', { ab: 'fire.jet', p: s.end }); } },
     { id: 'ring', name: 'Ring of Fire', desc: 'Send fire racing along the ground to enclose your target in a wall of flame. Enemies that try to cross it are burned and driven back.', icon: 'ring', cd: 12, cost: 20, range: 45, anim: 'castGround', slot: 'slot2',
       cast(k) {
         const g = k.aimGround(45), r = 6 + k.m * 6, life = 7, h = 2.5 + k.m * 3.5;

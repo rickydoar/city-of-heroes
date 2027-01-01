@@ -95,7 +95,7 @@ export function slash(fx: Fx, p: Vec3, dir: Vec3, el: El, r: number, roll = 0, l
     const u = i / n, a = (u - 0.5) * 2.4;
     const q = V(Math.sin(a) * r * 0.9, 0, -Math.cos(a) * r * 0.9).applyQuaternion(s.mesh.quaternion).add(p);
     const o = { delay: u * life * 0.4, vx: dir.x * 3, vy: 1, vz: dir.z * 3 };
-    if (el === 'fire') fx.at(i % 2 ? P.streak : P.flame, q, { ...o, s0: r * 0.16, s1: r * 0.26, life: 0.4, a: 0.8, spin: 0.1 });
+    if (el === 'fire') { const z = r * rnd(0.1, 0.24); fx.at(i % 3 ? P.streak : P.puff, q, { ...o, delay: o.delay + rnd(0, 0.08), vx: dir.x * rnd(2, 6), vy: rnd(-0.5, 2.5), vz: dir.z * rnd(2, 6), s0: z, s1: z * 1.6, life: rnd(0.3, 0.55), a: 0.8, spin: i % 3 ? 0.1 : 2 }); }
     else if (el === 'ice') fx.at(i % 2 ? P.smoke : P.shard, q, { ...o, vx: dir.x * 6, vz: dir.z * 6, s0: i % 2 ? r * 0.15 : 0.04, s1: i % 2 ? r * 0.4 : 0.02, life: 0.5, col: i % 2 ? VAPOR : WHITE, a: i % 2 ? 0.35 : 1.5 });
   }
   return s;
@@ -126,7 +126,7 @@ export function sparks(fx: Fx, p: Vec3, col: Col, n = 12, speed = 12, dir?: Vec3
 }
 export const fireSparks = (fx: Fx, p: Vec3, n = 12, speed = 12, dir?: Vec3) => sparks(fx, p, SPARK, n, speed, dir);
 export function flames(fx: Fx, p: Vec3, n: number, size: number, speed = 2, life = 0.8, spread = size * 0.5) {
-  fx.burst(P.flame, p, n, speed, { s0: size, s1: size * 0.8, life, a: 1, g: -4, drag: 1.5, up: 0.8, spread, turb: 0.3 });
+  fx.burst(P.flame, p, n, speed, { s0: size, s1: size * 0.8, life, a: 1, g: -4, drag: 1.5, up: 0.8, spread, turb: 0.3, jit: 0.5 });
 }
 export function fireball(fx: Fx, p: Vec3, n: number, size: number, speed: number, life = 1, dir?: Vec3) {
   fx.burst(P.puff, p, n, speed, { s0: size * 0.6, s1: size * 1.3, life, drag: 3, g: -2.5, spread: size * 0.3, dir, spin: 0.6, a: 0.75 });
@@ -204,17 +204,19 @@ export function explosion(fx: Fx, p: Vec3, el: El, r: number, g: Vec3 | null, m 
   if (r > 2.5) lens(fx, p, r * 1.8, 0.45 + r * 0.015, Math.min(1.5, 0.5 + r * 0.08));
   switch (el) {
     case 'fire': {
-      flash(fx, p, pl.a, r * 1.5, 0.25, 1.2);
-      const c = g ? up(g, r * 0.45) : p;
+      flash(fx, p, pl.a, r * 1.2, 0.25, 0.8);
+      const c = g ? up(g, r * 0.6) : p;
       const nb = r < 4 ? 1 : Math.min(4, 2 + Math.floor(r / 6));
+      // Keep blasts that go off around the hero from swallowing the view.
+      const cam = fx.ctx.camera?.position, close = cam ? Math.min(1, Math.max(0.45, cam.distanceTo(c) / (r * 3))) : 1;
       for (let i = 0; i < nb; i++) {
         const main = i === 0, a = (i / nb) * 6.283 + rnd(0, 1), d = main ? 0 : r * rnd(0.3, 0.5), s = r * (main ? 1.7 : rnd(1.0, 1.25));
-        fx.emit(P.blast, c.x + Math.cos(a) * d, c.y + (main ? 0 : rnd(-0.1, 0.35) * r), c.z + Math.sin(a) * d, { vx: Math.cos(a) * d * 1.2, vy: r * 0.25 + 1, vz: Math.sin(a) * d * 1.2, drag: 1.2, s0: s * 0.8, s1: s * 1.25, life: (1.8 + r * 0.1) * rnd(0.9, 1.15), col: SOOT, a: 1, heat: 1.0, delay: main ? 0 : rnd(0.03, 0.25), floor: g?.y });
+        fx.emit(P.blast, c.x + Math.cos(a) * d, c.y + (main ? 0 : rnd(-0.1, 0.35) * r), c.z + Math.sin(a) * d, { vx: Math.cos(a) * d * 1.2, vy: r * 0.25 + 1, vz: Math.sin(a) * d * 1.2, drag: 1.2, s0: s * 0.8, s1: s * 1.25, life: (1.8 + r * 0.1) * rnd(0.9, 1.15), col: SOOT, a: close, heat: 1.0, delay: main ? 0 : rnd(0.03, 0.25), floor: g?.y });
       }
       fx.burst(P.puff, c, (3 + r * 0.5) * k, r * 1.8, { s0: r * 0.3, s1: r * 0.6, life: 0.8 + r * 0.03, drag: 3.5, g: -2, spread: r * 0.3, up: g ? 0.2 : 0 });
       fireSparks(fx, c, (16 + r * 4) * k, r * 3 + 8);
       embers(fx, c, (14 + r * 4) * k, r * 2 + 4, EMBER, 2.5);
-      fx.burst(P.smoke, up(c, r * 0.6), 2 + r * 0.3, r * 0.4, { s0: r * 0.5, s1: r * 1.0, life: 3 + r * 0.12, col: SOOT, a: 0.5, drag: 1, g: -1.2, up: 0.8, delay: 0.6, spread: r * 0.4, heat: 0.8 });
+      fx.burst(P.smoke, up(c, r * 0.6), 2 + r * 0.3, r * 0.4, { s0: r * 0.5, s1: r * 1.0, life: 3 + r * 0.12, col: SOOT, a: 0.5 * close, drag: 1, g: -1.2, up: 0.8, delay: 0.6, spread: r * 0.4, heat: 0.8 });
       haze(fx, up(c, r * 0.5), r * 1.6, 1.8);
       if (g) {
         fx.decal(D.light, g, r * 2.5, 0.8, pl.a, 1);
@@ -307,8 +309,10 @@ export function trailFx(fx: Fx, p: Vec3, el: El, s: number, dt: number, vel?: Ve
     const x = p.x + rnd(-0.15, 0.15) * s - (vel ? vel.x * j : 0), y = p.y + rnd(-0.15, 0.15) * s - (vel ? vel.y * j : 0), z = p.z + rnd(-0.15, 0.15) * s - (vel ? vel.z * j : 0);
     switch (el) {
       case 'fire':
-        if (vel && i % 2) fx.emit(P.streak, x, y, z, { vx: -bx * 2, vy: -by * 2 + 1, vz: -bz * 2, drag: 3, s0: 0.45 * s, s1: 0.7 * s, life: rnd(0.3, 0.45), spin: 0.1, a: 0.8 });
-        else fx.emit(P.puff, x, y, z, { vx: bx, vy: by + 1, vz: bz, drag: 3, s0: 0.5 * s, s1: 0.7 * s, life: rnd(0.3, 0.5), spin: 2, a: 0.8 });
+        { const z = s * rnd(0.6, 1.3);
+        if (vel && Math.random() < 0.5) fx.emit(P.streak, x, y, z, { vx: -bx * 2 + rnd(-2, 2), vy: -by * 2 + rnd(0, 3), vz: -bz * 2 + rnd(-2, 2), drag: 3, s0: 0.45 * z, s1: 0.7 * z, life: rnd(0.25, 0.5), spin: rnd(0.06, 0.14), a: 0.8 });
+        else if (!vel && Math.random() < 0.4) fx.emit(P.flame, x, y + 0.3 * z, z, { vx: rnd(-0.6, 0.6), vy: rnd(1.5, 3.5), vz: rnd(-0.6, 0.6), s0: 0.5 * z, s1: 0.45 * z, life: rnd(0.35, 0.6), a: 0.85 });
+        else fx.emit(P.puff, x, y, z, { vx: bx, vy: by + 1, vz: bz, drag: 3, s0: 0.45 * z, s1: 0.7 * z, life: rnd(0.25, 0.55), spin: rnd(-3, 3), a: 0.75 }); }
         if (Math.random() < 0.5) fx.emit(P.spark, x, y, z, { vx: bx + rnd(-3, 3), vy: by + rnd(-2, 4), vz: bz + rnd(-3, 3), s0: 0.02, s1: 0.01, life: 0.6, col: SPARK, a: 7, g: 4, drag: 1 });
         if (Math.random() < 0.25) fx.emit(P.smoke, x, y, z, { vy: 1.2, s0: 0.3 * s, s1: 1.1 * s, life: 1.4, col: SOOT, a: 0.45, delay: 0.08, heat: 0.5 });
         break;
@@ -334,7 +338,7 @@ export function groundFx(fx: Fx, g: Vec3, el: El, r: number, dt: number, k = 1) 
     switch (el) {
       case 'fire': {
         const s = rnd(0.7, 1.5) * sc * (1.15 - (d / r) * 0.5);
-        fx.emit(P.flame, x, y + s * 1.05, z, { vy: rnd(0.3, 0.9), s0: s, s1: s * 0.95, life: rnd(0.9, 1.5) });
+        fx.emit(P.flame, x, y + s * 1.0, z, { vy: rnd(0.3, 0.9), s0: s, s1: s * 0.95, life: rnd(0.8, 1.6), heat: rnd(0.9, 1.08) });
         if (Math.random() < 0.5) fx.emit(P.ember, x, y + s, z, { vx: rnd(-0.5, 0.5), vy: rnd(2, 5), vz: rnd(-0.5, 0.5), s0: 0.04, s1: 0.015, life: 2.2, col: EMBER, a: 8, turb: 1.2 });
         if (Math.random() < 0.12) fx.emit(P.smoke, x, y + s * 2.4, z, { vx: 0.8, vy: rnd(2.5, 4), s0: s * 1.2, s1: s * 4, life: 4.5, col: SOOT, a: 0.45, turb: 0.4, heat: 1 });
         if (Math.random() < 0.03) haze(fx, V(x, y + s * 2.5, z), s * 2, 1.5, 0.7);

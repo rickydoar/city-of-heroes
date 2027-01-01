@@ -25,13 +25,15 @@ Emitted with `emitAny`:
 - `ability:cooldown {abilityId, seconds}` from the Stoke talent.
 - `powersC:<kind> {point, data}` for world reactions: `ignite`, `spread`, `propIgnite`, `propExplode`, `steam`, `melt`, `quench`, `freezeWater`, `conduct`.
 
-Consumed: `entity:damaged`, `entity:killed`.
+Consumed: `entity:damaged`, `entity:killed`, `kit:throwImpact`.
 
 ## Integration assumptions
 
-- Lights use the engine's artistic 1-4 scale. When `render.uniforms.skyFill` exists, `sunColor` and `skyFill` are treated as irradiance and emission is compensated with `render.lighting.exposure`.
+- Particles fade softly against `render.depthTexture` when the host exposes it, and against the floor height otherwise.
+- Lights use the engine's artistic 1-4 scale, capped at 4 with range capped at 45 m. Screen flashes and shockwaves are capped too. When `render.uniforms.skyFill` exists, `sunColor` and `skyFill` are treated as irradiance and emission is compensated with `render.lighting.exposure`.
 - Statuses go through `combat.applyStatus` when present.
 - Ice refraction and heat haze ride three's transmission pass, which adds one extra scene render while such an object is visible. Haze is off at `low`.
+- Dodge frames and invulnerability (`player.iframes`, `player.invulnerable`) suppress defensive procs, and Jet Hover yields while `player.drive` is set.
 - Flammable and fuel props are recognized by `surface` and by keywords in `Prop.kind` (`tree`, `crate`, `car`, `barrel`, `fuel`...).
 - Fire spread reads `world.surfaceAt`; grass, foliage and wood burn readily.
 
@@ -48,11 +50,12 @@ None.
 `npx vite`, then open `/dev/powers-c/index.html`. Params: `q`, `points`, `level`, `powers`, `clean`. `window.__game` exposes `sim`, `ctx`, `pack`, `procLog`, `scene(name)`, `suite(filter)`.
 
 - `node dev/powers-c/capture.mjs suite [filter]` runs every ability, talent and synergy.
+- In the real engine, `await import('/dev/powers-c/engine-driver.ts')` exposes `window.__c` for staging abilities.
 - `node dev/powers-c/capture.mjs shots <dir> hero@2.5` and `video <dir> 20 hero,storm`.
 
 ## Known gaps
 
-- Synergies were tested against stub partner powers only.
+- Primal Cataclysm and Inferno Orbit were checked with the real lightning and telekinesis packs. Ice and flight were stand-ins.
 - Ground decals are flat quads and can clip on steep slopes.
 - The fire simulation is separate from pack G's ice, so fire does not melt ice that pack G lays down. Enemy statuses do interact.
 - Performance was measured only on software GL.

@@ -54,6 +54,7 @@ export const assetsReady = () => Promise.all(pending).then(() => undefined);
 export const T = {
   noise: () => tex('noise.png'),
   flip: () => tex('flipbook.webp', { clamp: true, data: true, fill: [0, 0, 0, 0] }),
+  flames: () => tex('flames.webp', { clamp: true, fill: [0, 0, 0] }),
   iceMask: () => tex('ice_mask.jpg', { fill: [60, 60, 128] }),
   iceN: () => tex('ice_n.jpg', { fill: [128, 128, 255] }),
   snowN: () => tex('snow_n.jpg', { fill: [128, 128, 255] }),

@@ -4,9 +4,9 @@ import { makeSynergy } from './core/build';
 import { K, center } from './core/kit';
 import { imbueThrow } from './core/moves';
 import { fireFront, whirl } from './fire';
-import { D, P, V, WHITE, rnd, type Col } from './fx/fx';
+import { D, P, R, V, WHITE, rnd, type Col } from './fx/fx';
 import { boulder } from './fx/models';
-import { PAL, STEAM, arcs, cataclysm, crystals, explosion, fireSparks, fireball, flames, hitFx, lens, mist, pillar, shatter, shockRing, skyBolt, steam, trailFx } from './fx/recipes';
+import { PAL, STEAM, arcs, cataclysm, crystals, explosion, fireSparks, fireball, flames, hitFx, lens, mist, shatter, shockRing, skyBolt, steam, trailFx } from './fx/recipes';
 
 const F = PAL.fire, E = PAL.elec;
 const above = (p: Vec3, y: number) => V(p.x, p.y + y, p.z);
@@ -69,17 +69,28 @@ const thermalShock = makeSynergy({
   } },
 });
 
-/** Two swept wings of flame behind the shoulders, emitted for one frame. */
+/** Point on a wing: u runs from shoulder (0) to tip (1). */
+function wingAt(k: K, s: number, u: number, span: number, out: Vec3) {
+  const f = k.fwd(), flap = Math.sin(k.now * 5) * 0.25, w = 0.2 + u * span;
+  const lift = Math.sin(u * 2.3) * span * 0.28 + flap * w, back = 0.3 + u * u * span * 0.4;
+  return out.set(k.pos.x - f.z * s * w - f.x * back, k.pos.y + 1.3 + lift, k.pos.z + f.x * s * w - f.z * back);
+}
+const WING = [0, 1].map(() => Array.from({ length: 8 }, () => V()));
+function drawWings(k: K, span: number) {
+  WING.forEach((pts, i) => {
+    pts.forEach((q, j) => wingAt(k, i ? 1 : -1, j / 7, span, q));
+    k.fx.strip(pts, (u) => span * (0.24 - u * 0.18), WHITE, (u) => 1.1 - u * 0.5, R.fire);
+  });
+}
+/** Flames streaming off the wings for one frame. Short-lived and carried with the hero so they stay attached. */
 function wings(k: K, dt: number, span: number) {
-  const f = k.fwd(), side = V(-f.z, 0, f.x), root = above(k.pos, 1.4).addScaledVector(f, -0.3), v = k.pl.velocity;
-  const flap = Math.sin(k.now * 5) * 0.35;
-  for (let i = k.fx.n(110 * dt); i > 0; i--) {
-    const s = i % 2 ? 1 : -1, u = Math.random(), w = u * span;
-    const lift = Math.sin(u * 2.4) * span * 0.35 + flap * w, back = u * u * span * 0.5;
-    const x = root.x + side.x * s * w - f.x * back, y = root.y + lift, z = root.z + side.z * s * w - f.z * back;
-    const sz = (0.9 - u * 0.5) * span * 0.22;
-    k.fx.emit(P.streak, x, y, z, { vx: v.x * 0.92 - f.x * 10, vy: v.y * 0.92 - 2, vz: v.z * 0.92 - f.z * 10, s0: sz, s1: sz * 1.3, life: 0.3, spin: 0.12, floor: -1e4 });
-    if (Math.random() < 0.15) k.fx.emit(P.ember, x, y, z, { vx: v.x * 0.5, vy: rnd(-1, 2), vz: v.z * 0.5, s0: 0.05, s1: 0.02, life: 1.4, col: F.a, a: 8, turb: 1 });
+  const f = k.fwd(), v = k.pl.velocity, q = V();
+  for (let i = k.fx.n(150 * dt); i > 0; i--) {
+    const s = i % 2 ? 1 : -1, u = 0.1 + Math.random() * 0.9;
+    wingAt(k, s, u, span, q).addScaledVector(f, -rnd(0, 0.2) * span * (1 - u * 0.6));
+    const sz = (0.8 - u * 0.45) * span * rnd(0.13, 0.2), out = 8 + u * 6;
+    k.fx.emit(P.streak, q.x, q.y, q.z, { vx: v.x - f.x * 6 - f.z * s * out, vy: v.y - 3, vz: v.z - f.z * 6 + f.x * s * out, s0: sz, s1: sz * 1.15, life: rnd(0.12, 0.22), spin: 0.05, a: 0.85 });
+    if (Math.random() < 0.12) k.fx.emit(P.ember, q.x, q.y, q.z, { vx: v.x * 0.7, vy: rnd(-1, 2), vz: v.z * 0.7, s0: 0.05, s1: 0.02, life: 1, col: F.a, a: 8, turb: 1 });
   }
 }
 
@@ -87,9 +98,11 @@ const phoenixWings = makeSynergy({
   id: 'phoenixWings', name: 'Phoenix Wings', powers: ['fire', 'flight'], icon: 'wing', el: 'fire',
   desc: 'Spread wings of fire and surge forward on their thrust for three seconds, steering with your aim. Everything you pass burns, and the run ends in a diving blast. Passively, fast flight leaves a burning wake that scorches the ground below.',
   install(k) {
+    const wake = () => k.pl.flying && k.pl.velocity.length() >= 18 && k.now >= (k.st.wingT ?? 0);
+    k.drawer(() => { if (k.now < (k.st.wingT ?? 0)) drawWings(k, 4); else if (wake()) drawWings(k, 2.5); });
     k.on('frame', ({ dt }) => {
-      if (!k.pl.flying || k.pl.velocity.length() < 18 || k.now < (k.st.wingT ?? 0)) return;
-      wings(k, dt * 0.4, 3);
+      if (!wake()) return;
+      wings(k, dt * 0.5, 2.5);
       if (k.cd('wake', 0.4)) {
         const g = k.ground(k.pos);
         if (k.pos.y - g.y < 40) {
@@ -101,11 +114,11 @@ const phoenixWings = makeSynergy({
   },
   ab: { cd: 22, cost: 40, range: 100, anim: 'flyFast', cast(k) {
     const dur = 3, dir = k.aimDir(), hit = new Set<Entity>(), start = k.pos.clone();
-    k.st.wingT = k.now + dur + 0.2;
+    k.st.wingT = k.now + dur;
     if (k.pl.onGround) dir.y = Math.max(dir.y, 0.25);
     dir.normalize();
     k.sound('fire.ultimate', start, 1); k.sound('flight.takeoff', start, 1);
-    fireball(k.fx, k.chest, 14, 2, 8, 0.8); k.fx.sfx?.speedLines(0.8); k.ctx.cam?.fovKick(10, 1);
+    fireSparks(k.fx, k.chest, 30, 14); fireball(k.fx, k.chest.addScaledVector(dir, -1.5), 6, 1.2, 6, 0.6); k.fx.sfx?.speedLines(0.6); k.ctx.cam?.fovKick(10, 1);
     const off = () => k.fx.sfx?.speedLines(0); k.onDispose(off);
     const light = k.fx.light(k.chest, F.hex, 4, 30, dur);
     const vel = V(); let acc = 0;
@@ -113,25 +126,34 @@ const phoenixWings = makeSynergy({
     k.dash(() => vel.copy(dir).multiplyScalar(45), dur, {
       frame: (t, dt) => {
         const want = k.pl.aimRay().dir.clone().normalize();
-        if (t > dur - 0.7) want.y = Math.min(want.y, -0.6);
-        else want.y = k.air < 5 ? Math.max(want.y, 0.25) : Math.max(-0.15, Math.min(0.4, want.y));
+        if (t > dur - 0.7) want.y = Math.min(want.y, -0.35);
+        else {
+          want.y = k.air < 6 ? Math.max(want.y, 0.25) : Math.max(-0.15, Math.min(0.25, want.y));
+          // Climb over trees and walls in the way.
+          const f = k.fwd(), ahead = k.pos.clone().addScaledVector(f, 15);
+          if (k.ctx.world.raycast(k.chest, f, 18) || k.ctx.world.treesNear?.(ahead, 12).length) if (k.air < 14) want.y = Math.max(want.y, 0.4);
+        }
         dir.lerp(want.normalize(), Math.min(1, dt * 3.5)).normalize();
         k.pl.yaw = Math.atan2(-dir.x, -dir.z);
-        wings(k, dt, 6); trailFx(k.fx, k.chest.addScaledVector(dir, -2), 'fire', 1.6, dt, vel);
+        wings(k, dt, 4);
+        for (let i = k.fx.n(25 * dt); i > 0; i--) k.fx.at(P.streak, k.chest.addScaledVector(dir, -1.5), { vx: vel.x * 0.9, vy: vel.y * 0.9, vz: vel.z * 0.9, s0: rnd(0.25, 0.4), s1: 0.5, life: 0.3, spin: 0.1, a: 0.6 });
         light?.position.copy(k.chest);
-        for (const e of k.foes(k.chest, 7)) if (!hit.has(e)) { hit.add(e); k.dmg(e, 45, { kb: 14, up: 8, dir, tags: ['ultimate'] }); k.afflict(e, 2); hitFx(k.fx, center(e), 'fire', 2); }
+        for (const e of k.foes(k.chest, 7)) if (!hit.has(e)) { hit.add(e); k.dmg(e, 45, { kb: 14, up: 8, dir, tags: ['ultimate'] }); k.afflict(e, 2); hitFx(k.fx, center(e), 'fire', 1.2); }
         if ((acc += dt) > 0.15) {
           acc = 0;
-          k.impact(k.chest.addScaledVector(dir, 4), 6, 35, 'fire', dir);
+          if (k.count('wingImp', 3)) k.impact(k.chest.addScaledVector(dir, 4), 6, 35, 'fire', dir);
           const g = k.ground(k.pos);
-          if (k.pos.y - g.y < 30) { k.hub.ignite(g, 4, 5); flames(k.fx, above(g, 1), 4, 2, 3); for (const e of k.aoe(g, 7, 20, { fx: false, destr: 8 })) k.afflict(e); }
+          if (k.pos.y - g.y < 30) { if (Math.random() < 0.4) k.hub.ignite(g, 2, 3); flames(k.fx, above(g, 1), 2, 1.2, 3); for (const e of k.aoe(g, 7, 20, { fx: false, destr: 8 })) k.afflict(e); }
         }
       },
       end: () => {
-        off(); k.pl.avatar?.stop('flyFast');
-        const g = k.ground(k.pos), c = k.pos.y - g.y < 25 ? g : k.chest;
-        for (const e of k.aoe(c, 16, 80, { kb: 20, up: 12, world: true, destr: 55, tags: ['ultimate'] })) k.afflict(e, 2);
-        if (c === g) { pillar(k.fx, g, 'fire', 3, 24, 1); k.nova(g, 22, 20, { dur: 0.7 }); }
+        off(); k.st.wingT = 0; k.pl.avatar?.stop('flyFast');
+        // The blast goes off ahead of the hero so the camera keeps a clear view.
+        const ahead = k.pos.clone().addScaledVector(k.fwd(), 16), g = k.ground(ahead), low = k.pos.y - g.y < 18, c = low ? g : above(ahead, -2);
+        if (low) k.hub.ignite(g, 6, 5);
+        for (const e of k.aoe(c, 18, 80, { fx: false, kb: 20, up: 12, destr: 55, tags: ['ultimate'] })) k.afflict(e, 2);
+        explosion(k.fx, above(c, 2), 'fire', 8, low ? g : null, 1);
+        if (low) k.nova(g, 14, 20, { dur: 0.6, h: 2, destr: 0 });
         k.fx.sfx?.hitStop(0.06);
       },
     });
@@ -156,13 +178,13 @@ const infernoOrbit = makeSynergy({
     const life = 10, n = 8, R0 = 5;
     k.st.orbitT = k.now + life;
     k.sound('telekinesis.cast', k.pos, 1); k.sound('fire.ignite', k.pos, 1);
-    const loose = k.hub.props(k.pos, 25, 2500).filter((p) => !p.held).slice(0, 4);
+    const loose = k.hub.props(k.pos, 25, 2500).filter((p) => !p.held && !p.anchored && p.radius < 2.6 && p.surface !== 'foliage' && !/tree|palm/.test(p.kind)).slice(0, 3);
     type Body = { o: THREE.Object3D; prop?: Prop; p: Vec3; a: number; r: number; gone: boolean };
     const bodies: Body[] = [];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.283, prop = loose[i];
       if (prop) { prop.setHeld(true, k.pl); bodies.push({ o: prop.object, prop, p: prop.position, a, r: prop.radius, gone: false }); continue; }
-      const r = rnd(0.5, 0.8), o = k.attach(ember(k, r));
+      const r = rnd(0.45, 0.7), o = k.attach(ember(k, r));
       o.position.set(k.pos.x + Math.cos(a) * R0, k.hub.floor(k.pos.x + Math.cos(a) * R0, k.pos.z + Math.sin(a) * R0, k.pos.y + 2), k.pos.z + Math.sin(a) * R0);
       k.fx.debris('rubble', o.position, 5, 6, 0.12, { floor: o.position.y });
       bodies.push({ o, p: o.position, a, r, gone: false });
@@ -194,7 +216,8 @@ const infernoOrbit = makeSynergy({
         goal.set(k.pos.x + Math.cos(b.a) * R0, k.pos.y + 1.8 + Math.sin(t * 2 + b.a * 3) * 0.8, k.pos.z + Math.sin(b.a) * R0);
         b.p.lerp(goal, Math.min(1, dt * (t < 1 ? 4 : 12)));
         b.o.rotation.x += dt * 2; b.o.rotation.z += dt * 1.3;
-        trailFx(k.fx, b.p, 'fire', 0.6 + Math.min(1.2, b.r) * 0.4, dt * 0.4);
+        const fs = 1.1 + Math.min(1.2, b.r) * 0.5; trailFx(k.fx, b.p, 'fire', fs, dt * 0.8, V(-Math.sin(b.a) * 10, 4, Math.cos(b.a) * 10));
+        if (Math.random() < dt * 14) k.fx.at(P.flame, above(b.p, fs * 0.4), { vy: rnd(2, 4), s0: fs * rnd(0.5, 0.9), s1: fs * 0.6, life: rnd(0.35, 0.6) });
         for (const e of k.foes(b.p, b.r + 0.8)) { const m = k.of(e); if ((m.orb ?? 0) > k.now) continue; m.orb = k.now + 0.6; k.dmg(e, 14, { kb: 12, up: 5, proc: true }); k.afflict(e); hitFx(k.fx, center(e), 'fire', 1.2); }
       }
       if (t > next && t < life) {
@@ -229,7 +252,7 @@ const primalCataclysm = makeSynergy({
     const r = 22 + k.m * 8, g = k.aimFar(90, r + 10), top = above(g, 45), dur = 6;
     const spot = (f = 1) => { const a = rnd(0, 6.283), d = Math.sqrt(Math.random()) * r * f; return k.ground(V(g.x + Math.cos(a) * d, g.y + 6, g.z + Math.sin(a) * d)); };
     const pick = () => { const f = k.foes(g, r); return f.length && Math.random() < 0.6 ? k.ground(f[(Math.random() * f.length) | 0].position) : spot(); };
-    k.weather({ overcast: 0.8, storm: 0.5 }, dur + 2);
+    k.weather({ overcast: 0.8, storm: 0.2 }, dur + 2);
     k.sound('syn.primalCataclysm', g, 1); k.sound('thunder', g, 1);
     k.hub.mods.noQuench = true; k.onDispose(() => { k.hub.mods.noQuench = false; });
     // Storm cell: a slowly turning deck of cloud lit from inside.
@@ -253,7 +276,7 @@ const primalCataclysm = makeSynergy({
       if (i < 3) return;
       const p = pick(); glow = 1;
       skyBolt(k.fx, p, 1.1, E.a, 48); k.sound('lightning.strike', p, 0.8, rnd(0.8, 1.2));
-      k.aoe(p, 7, 30, { el: 'elec', destr: 30, proc: true, tags: ['ultimate'], status: ['stun', 1, 1], kb: 6, up: 6 });
+      k.aoe(p, 7, 30, { el: 'elec', destr: i % 2 ? 0 : 30, proc: true, tags: ['ultimate'], status: ['stun', 1, 1], kb: 6, up: 6 });
       if (i % 3 === 0) { arcs(k.fx, top, 18, 4, E.a, 0.6); k.fx.light(top, E.hex, 6, 90, 0.4); }
     }, false);
     // Phase 3: fire.
