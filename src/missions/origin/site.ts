@@ -1,0 +1,438 @@
+import * as THREE from 'three';
+import type { GameContext, Vec3 } from '@/contracts';
+import { model, prop, makeMats, tex, type ModelMats } from '../assets';
+import { Fx, Volume, glowSprite, scorchDecal, GAMMA, shared, randDir, lightScale } from '../fx';
+
+export const ARC = new THREE.Color(0.8, 3.2, 1.3);
+import { V, rand, smooth, groundAt, isOpen, damp } from '../util';
+
+export interface SiteFrame { shore: THREE.Vector3; out: THREE.Vector3; along: THREE.Vector3; water: boolean; gap: number }
+
+/** Locate open water near the start point and derive a frame on the shoreline. */
+export function findSite(ctx: GameContext): SiteFrame {
+  const w = ctx.world, s = w.startPoint;
+  const wet = (x: number, z: number) => w.isWater(x, z);
+  const fits = (c: Vec3, out: Vec3) => {
+    const al = V(out.z, 0, -out.x);
+    for (let i = -40; i <= 40; i += 8) for (const j of [-9, 0, 9]) if (!wet(c.x + al.x * i + out.x * j, c.z + al.z * i + out.z * j)) return false;
+    return true;
+  };
+  let best: SiteFrame | null = null, bestScore = 1e9;
+  for (let k = 0; k < 48; k++) {
+    const a = (k / 48) * Math.PI * 2, d = V(Math.cos(a), 0, Math.sin(a));
+    let hit = -1;
+    for (let r = 4; r < 420; r += 4) if (wet(s.x + d.x * r, s.z + d.z * r)) { hit = r; break; }
+    if (hit < 0 || hit > bestScore) continue;
+    let lo = hit - 4, hi = hit;
+    for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (wet(s.x + d.x * m, s.z + d.z * m)) hi = m; else lo = m; }
+    const shore = V(s.x + d.x * lo, 0, s.z + d.z * lo);
+    // shoreline normal from the local water distribution
+    const n = V();
+    for (let i = 0; i < 24; i++) {
+      const b = (i / 24) * Math.PI * 2;
+      for (const r of [15, 30, 50]) { const sg = wet(shore.x + Math.cos(b) * r, shore.z + Math.sin(b) * r) ? 1 : -1; n.x += Math.cos(b) * sg; n.z += Math.sin(b) * sg; }
+    }
+    if (n.lengthSq() < 1e-3) n.copy(d);
+    n.normalize();
+    for (let gap = 20; gap <= 70; gap += 6) {
+      const c = shore.clone().addScaledVector(n, gap);
+      if (!fits(c, n)) continue;
+      const land = shore.clone().addScaledVector(n, -8);
+      const score = hit + gap * 1.5 + (isOpen(ctx, land, 2) ? 0 : 80);
+      if (score < bestScore) { bestScore = score; best = { shore, out: n, along: V(n.z, 0, -n.x), water: true, gap }; }
+      break;
+    }
+  }
+  if (best) { best.shore.y = groundAt(ctx, best.shore.x - best.out.x * 3, best.shore.z - best.out.z * 3); return best; }
+  // No usable water: stage the rig on land ahead of the start point.
+  const out = V(1, 0, 0);
+  const shore = V(s.x + 20, 0, s.z);
+  shore.y = groundAt(ctx, shore.x, shore.z);
+  return { shore, out, along: V(0, 0, -1), water: false, gap: 14 };
+}
+
+function label(text: string, sub: string, w = 1024, h = 256, fg = '#d8d4c8'): THREE.Mesh {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d')!;
+  g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `700 ${h * 0.46}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`;
+  g.fillText(text, w / 2, sub ? h * 0.38 : h / 2, w * 0.94);
+  if (sub) { g.font = `600 ${h * 0.17}px Arial, sans-serif`; g.fillText(sub, w / 2, h * 0.8, w * 0.9); }
+  g.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 2600; i++) { g.globalAlpha = Math.random() * 0.5; g.fillRect(Math.random() * w, Math.random() * h, rand(1, 7), rand(1, 4)); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, h / w), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  return m;
+}
+
+function signBoard(): THREE.Mesh {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 320;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#c9c4b4'; g.fillRect(0, 0, 512, 320);
+  g.fillStyle = '#b8891c'; g.fillRect(0, 0, 512, 96);
+  g.fillStyle = '#1b1a18'; g.textAlign = 'center';
+  g.font = '700 64px Arial'; g.fillText('CAUTION', 256, 72);
+  g.font = '700 34px Arial'; g.fillText('RESTRICTED TEST AREA', 256, 150);
+  g.font = '500 24px Arial'; g.fillText('HALCYON DYNAMICS  ·  PROJECT LANTERN', 256, 196);
+  g.fillText('AUTHORIZED PERSONNEL ONLY', 256, 232);
+  g.font = '700 22px Arial'; g.fillStyle = '#7a1d14'; g.fillText('IONIZING RADIATION HAZARD', 256, 284);
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(60,45,30,${Math.random() * 0.18})`; g.fillRect(Math.random() * 512, Math.random() * 320, rand(1, 10), rand(1, 30)); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1), new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide }));
+}
+
+interface Petal { o: THREE.Object3D; home: THREE.Vector3; v: THREE.Vector3; w: THREE.Vector3; flying: boolean; dir: THREE.Vector3 }
+
+/** The R/V Meridian and its containment rig. Local frame: +Z seaward, +X along shore, origin on the shore. */
+export class OriginSite {
+  root = new THREE.Group();
+  ship = new THREE.Group();
+  rig = new THREE.Group();
+  quay = new THREE.Group();
+  shipMats: ModelMats; rigMats: ModelMats;
+  core: Volume; column: Volume; blast: Volume;
+  flare = glowSprite(GAMMA, 0.5);
+  petals: Petal[] = [];
+  /** 0 idle .. 1 critical */
+  charge = 0;
+  /** 0..1 after the detonation */
+  wrecked = 0;
+  beam = 0;
+  fires: { p: THREE.Vector3; s: number }[] = [];
+  coreLocal = V(0, 5.3, 0);
+  coreWorld = V();
+  light: ReturnType<Fx['light']> = null;
+  fireLight: ReturnType<Fx['light']> = null;
+  t = 0; arcT = 0; ventT = 0;
+  scorch: ReturnType<typeof scorchDecal>;
+  deckY: number;
+  loose: { o: THREE.Object3D; v: THREE.Vector3; w: number }[] = [];
+
+  constructor(public ctx: GameContext, public fx: Fx, public frame: SiteFrame) {
+    this.root.position.set(frame.shore.x, 0, frame.shore.z);
+    this.root.rotation.y = Math.atan2(frame.out.x, frame.out.z);
+    ctx.scene.add(this.root);
+    this.root.add(this.ship, this.quay);
+    this.shipMats = makeMats(); this.rigMats = makeMats();
+    const sea = ctx.world.seaLevel ?? 0;
+
+    if (frame.water) {
+      // ship bow points along -X so the aft deck (reactor at ship x=-15) sits at site x=0
+      this.ship.position.set(-15, sea, frame.gap);
+      this.ship.rotation.y = Math.PI;
+      this.ship.add(model('ship', this.shipMats));
+      this.deckY = 3;
+      this.rig.position.set(-15, 3, 0);
+      this.dressShip();
+    } else {
+      const c = this.toWorld(0, frame.gap);
+      this.ship.position.set(15, c.y, frame.gap);
+      this.deckY = 0;
+      this.rig.position.set(-15, 0, 0);
+    }
+    this.ship.add(this.rig);
+    const r = model('reactor', this.rigMats);
+    this.rig.add(r);
+    this.root.updateMatrixWorld(true);
+    for (let i = 0; i < 8; i++) {
+      const o = r.getObjectByName(`petal${i}`);
+      if (!o) continue;
+      // re-pivot each petal around its centroid
+      const box = new THREE.Box3().setFromObject(o), c = box.getCenter(V());
+      const piv = new THREE.Group();
+      this.rig.add(piv); piv.position.copy(this.rig.worldToLocal(c.clone()));
+      piv.updateMatrixWorld(true); piv.attach(o);
+      this.petals.push({ o: piv, home: piv.position.clone(), v: V(), w: V(), flying: false, dir: V(piv.position.x, 0, piv.position.z).normalize() });
+    }
+    this.core = new Volume(0, GAMMA, fx.steps);
+    for (const p of this.petals) p.o.position.addScaledVector(p.dir, 0.25);
+    this.core.mesh.position.copy(this.coreLocal); this.core.mesh.scale.setScalar(2.1);
+    this.rig.add(this.core.mesh);
+    this.flare.position.copy(this.coreLocal); this.rig.add(this.flare);
+    this.column = new Volume(1, GAMMA, Math.round(fx.steps * 1.5));
+    this.column.mesh.scale.set(22, 260, 22); this.column.intensity = 0; this.column.u.uSpeed.value = 1.6;
+    this.blast = new Volume(0, GAMMA, fx.steps); this.blast.intensity = 0;
+    fx.root.add(this.column.mesh, this.blast.mesh);
+
+    this.dressQuay();
+    this.root.updateMatrixWorld(true);
+    this.updateCore();
+    for (const m of [this.shipMats, this.rigMats]) m.weathering.center.value.copy(this.coreWorld);
+    this.shipMats.weathering.radius.value = 26; this.rigMats.weathering.radius.value = 12;
+
+    this.scorch = scorchDecal(16);
+    const sp = this.toWorld(0, -8);
+    this.scorch.position.set(sp.x, sp.y + 0.06, sp.z); this.scorch.visible = false;
+    fx.root.add(this.scorch);
+    this.light = fx.light(this.coreWorld, GAMMA, 1, 60, Infinity);
+    this.setCharge(0.1);
+  }
+
+  /** Site-local (x along shore, z seaward) to world, on the ground. */
+  toWorld(x: number, z: number, y?: number): THREE.Vector3 {
+    const f = this.frame;
+    const p = V(f.shore.x + f.along.x * x + f.out.x * z, 0, f.shore.z + f.along.z * x + f.out.z * z);
+    p.y = y ?? groundAt(this.ctx, p.x, p.z);
+    return p;
+  }
+  toLocal(p: Vec3) {
+    const f = this.frame, dx = p.x - f.shore.x, dz = p.z - f.shore.z;
+    return { x: dx * f.along.x + dz * f.along.z, z: dx * f.out.x + dz * f.out.z };
+  }
+  updateCore() { this.rig.updateMatrixWorld(true); this.rig.localToWorld(this.coreWorld.copy(this.coreLocal)); }
+
+  private put(parent: THREE.Object3D, o: THREE.Object3D, x: number, y: number, z: number, ry = 0) {
+    o.position.set(x, y, z); o.rotation.y = ry; parent.add(o); return o;
+  }
+
+  private dressShip() {
+    const S = this.ship, D = 3;
+    // hull lettering on both sides
+    for (const s of [1, -1]) {
+      const a = label('MERIDIAN', 'HALCYON DYNAMICS  ·  MARINE RESEARCH');
+      a.scale.setScalar(9); this.put(S, a, -11, 1.45, s * 6.9, s > 0 ? 0 : Math.PI);
+      const b = label('RV-07', ''); b.scale.setScalar(4.5); this.put(S, b, -24, 1.6, s * 6.86, s > 0 ? 0 : Math.PI);
+      const leakMat = new THREE.MeshStandardMaterial({ map: tex('tex/leak.webp', true, false), color: 0x6a4a30, transparent: true, opacity: 0.55, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3 });
+      for (let i = 0; i < 6; i++) {
+        const l = new THREE.Mesh(new THREE.PlaneGeometry(7, 2.2), leakMat);
+        this.put(S, l, -26 + i * 6.5, 1.75, s * 6.88, s > 0 ? 0 : Math.PI);
+      }
+      this.put(S, prop('lifebuoy'), 4.4, D + 1.0, s * 5.3, s > 0 ? 0 : Math.PI);
+      this.put(S, prop('lifebuoy'), 18.5, D + 1.0, s * 5.3, s > 0 ? 0 : Math.PI);
+    }
+    // lab modules and deck clutter
+    this.put(S, model('lab', this.shipMats), -3.2, D, 2.6, Math.PI / 2);
+    this.put(S, model('container', this.shipMats, { container: 'container2' }), -23.5, D, 0, Math.PI / 2);
+    this.put(S, model('container', this.shipMats), -23.5, D + 2.59, 0.2, Math.PI / 2 + 0.03);
+    this.put(S, prop('generator', 1.6), -8.5, D, -4.6, 0.3);
+    this.put(S, prop('compressor', 1.5), -8.2, D, 4.8, 2.8);
+    this.put(S, prop('utility2', 1.3), -21.5, D, 4.6, 0.4);
+    this.put(S, prop('utility', 1.3), -21.8, D, -4.4, -0.4);
+    for (let i = 0; i < 6; i++) this.put(S, prop(i % 2 ? 'barrel' : 'barrel2'), -6.2 - (i % 3) * 0.7, D, -1.5 + Math.floor(i / 3) * 0.7, rand(0, 6));
+    this.put(S, prop('crate', 1.2), -31.5, D, 2.5, 0.2);
+    this.put(S, prop('crate', 1.2), -31, D, -2.8, 1.4);
+    this.put(S, prop('welder', 1.2), -10.5, D, 5.2, 1);
+    this.put(S, prop('aircon', 1.4), 3.5, D + 3.2, 1.5, Math.PI / 2);
+    this.put(S, prop('aircon', 1.4), 3.5, D + 3.2, -2, Math.PI / 2);
+    this.put(S, prop('propane', 1.5), 1.2, D, 0.8);
+    this.put(S, prop('propane', 1.5), 1.2, D, -0.2);
+    for (const z of [-5.6, 5.6]) this.put(S, prop('seclight', 1.5), 1.8, D + 2.6, z * 0.6, -Math.PI / 2);
+  }
+
+  private dressQuay() {
+    const f = this.frame;
+    const place = (o: THREE.Object3D, x: number, z: number, ry = 0, force = false) => {
+      const w = this.toWorld(x, z);
+      if (!force && !isOpen(this.ctx, w, 0.8)) return null;
+      return this.put(this.quay, o, x, w.y, z, ry);
+    };
+    // cordon of jersey barriers parallel to the shore, gap in the middle
+    for (let i = -9; i <= 9; i++) {
+      if (Math.abs(i) < 2) continue;
+      place(prop(i % 3 ? 'barrier2' : 'barrier'), i * 1.75 + (i > 0 ? 1 : -1), -7 + Math.sin(i) * 0.05, (i % 2) * Math.PI);
+    }
+    for (const s of [-1, 1]) {
+      const sb = signBoard();
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.2, 8), new THREE.MeshStandardMaterial({ color: 0x555555, metalness: 0.8, roughness: 0.5 }));
+      post.position.set(0, -0.9, -0.03); sb.add(post);
+      const w = this.toWorld(s * 11, -7.6);
+      if (isOpen(this.ctx, w, 0.5)) this.put(this.quay, sb, s * 11, w.y + 1.5, -7.6, Math.PI);
+      place(prop('utility'), s * 12, -4, Math.PI);
+      place(prop('generator', 1.5), s * 9, -3.5, 0.4 * s);
+      place(prop('crate'), s * 15, -3.2, 0.3);
+      place(prop('crate'), s * 15.3, -4.6, -0.2);
+      for (let i = 0; i < 4; i++) place(prop(i % 2 ? 'barrel' : 'barrel2'), s * (19 + (i % 2) * 0.7), -3.5 - (i >> 1) * 0.7, i);
+      place(prop('storage'), s * 7, -4.5, 0.5);
+      const c = place(model('lab', this.shipMats), s * 26, -6, 0.1 * s);
+      if (c) c.rotation.y = s > 0 ? Math.PI : 0;
+    }
+    place(prop('radio', 1.3), -6.2, -5.6, 2.6);
+    place(prop('cart'), 6.5, -5.8, 0.2);
+    if (f.water) for (const x of [-30, -14, 14, 30]) place(model('bollard'), x, -1.2, 0, true);
+    // mooring lines and power umbilicals from quay to ship
+    if (f.water) {
+      const sea = this.ctx.world.seaLevel ?? 0;
+      const rope = new THREE.MeshStandardMaterial({ color: 0x4a4236, roughness: 1 });
+      const cable = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.6 });
+      const line = (a: THREE.Vector3, b: THREE.Vector3, sag: number, r: number, m: THREE.Material) => {
+        const pts: THREE.Vector3[] = [];
+        for (let i = 0; i <= 12; i++) { const t = i / 12; const p = a.clone().lerp(b, t); p.y -= Math.sin(t * Math.PI) * sag; pts.push(p); }
+        const mesh = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, r, 6), m);
+        mesh.castShadow = true; this.lines.add(mesh);
+      };
+      const y = f.shore.y;
+      line(V(14, y + 0.6, -1.2), V(16, sea + 3.4, f.gap - 6), 1.2, 0.05, rope);
+      line(V(-30, y + 0.6, -1.2), V(-25, sea + 3.4, f.gap - 6), 1.2, 0.05, rope);
+      for (let i = 0; i < 3; i++) for (const s of [-1, 1])
+        line(V(s * (9 + i * 0.3), y + 0.8, -3.2), V(s * (5 + i * 0.4), sea + 3.6, f.gap - 5), 2.5 + i * 0.3, 0.07, cable);
+      this.quay.add(this.lines);
+    }
+  }
+  lines = new THREE.Group();
+
+  setCharge(c: number) { this.charge = c; }
+
+  blowPetal(i: number, power = 14) {
+    const p = this.petals[i % this.petals.length];
+    if (!p || p.flying) return;
+    p.flying = true;
+    p.v.copy(p.dir).multiplyScalar(power * rand(0.7, 1.3)); p.v.y = rand(4, 12);
+    p.w.set(rand(-6, 6), rand(-6, 6), rand(-6, 6));
+    const wp = p.o.getWorldPosition(V());
+    this.fx.sparkBurst(wp, 40, 12);
+    this.fx.explosion(wp, 1.6, { debris: 4, floor: wp.y - 5, light: false });
+  }
+
+  detonate() {
+    this.petals.forEach((_, i) => this.blowPetal(i, 40));
+    this.wrecked = 0.001; this.charge = 0;
+    this.lines.visible = false;
+    const c = this.coreWorld.clone();
+    const floor = this.frame.water ? (this.ctx.world.seaLevel ?? 0) : this.frame.shore.y;
+    this.fx.fireball(c.clone().add(V(0, 3, 0)), 11, new THREE.Color(0.4, 1.3, 0.5));
+    this.fx.explosion(c, 8, { floor, debris: 30, tint: new THREE.Color(0.45, 1.3, 0.55) });
+    this.fx.explosion(c.clone().add(V(5, -3, 3)), 8, { floor, debris: 16, light: false });
+    this.fx.explosion(c.clone().add(V(-5, -3, -2)), 7, { floor, debris: 10, light: false });
+    this.fx.sparkBurst(c, 350, 60, new THREE.Color(1.5, 4, 2), { life: 3, w: 0.08, g: 6, up: 0.4 });
+    // ground-hugging blast front of dust and spray
+    for (let i = 0, n = this.fx.n(70); i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rand(-0.05, 0.05), sp = rand(45, 75);
+      this.fx.puffs.add({ pos: V(c.x + Math.cos(a) * 8, floor + 3, c.z + Math.sin(a) * 8), vel: V(Math.cos(a) * sp, rand(1, 5), Math.sin(a) * sp),
+        size: rand(3, 6), grow: 3, life: rand(3, 5), color: this.frame.water ? 0x9a9c9c : 0x8a8074, alpha: 0.32, drag: 1.4, rise: 0.6, floor });
+    }
+    for (const [x, y, z, s] of [[0, 3.5, 0, 2.4], [3.5, 1.5, 2, 1.8], [-3, 2, -2.5, 2], [6.5, 0.5, -3, 1.8], [-6.5, 0.5, 3, 1.8], [11.8, 2.8, 2.6, 1.6], [-8.5, 5.2, 0, 1.5]] as const)
+      this.fires.push({ p: V(x, y, z), s });
+    this.scorch.visible = true;
+    this.rigMats.lamp.emissiveIntensity = 0; this.shipMats.lamp.emissiveIntensity = 0.3;
+    this.fireLight = this.fx.light(c.clone().add(V(0, 2, 0)), 0xff7a30, 0.5, 40, Infinity);
+    // knock quay clutter about
+    for (const o of this.quay.children) {
+      if (o === this.lines || Math.abs(o.position.x) > 22) continue;
+      if ((o as THREE.Mesh).isMesh) { o.visible = false; continue; }
+      const sx = Math.sign(o.position.x) || 1;
+      this.loose.push({ o, v: V(sx * rand(6, 12), rand(3, 7), -rand(2, 7)), w: rand(-5, 5) });
+    }
+  }
+
+  /** Jump straight to the aftermath. */
+  setWrecked() {
+    if (!this.wrecked) this.detonate();
+    this.fx.clear();
+    this.wrecked = 1; this.beam = 0;
+    for (const p of this.petals) p.o.visible = false;
+    for (const l of this.loose) { l.o.position.addScaledVector(l.v, 0.6); l.o.position.y = this.toWorld(l.o.position.x, l.o.position.z).y; l.o.rotation.z = Math.PI / 2 * (Math.random() < 0.5 ? 1 : 0); }
+    this.loose = [];
+    this.applyWreck();
+  }
+
+  private applyWreck() {
+    const k = this.wrecked;
+    this.shipMats.weathering.scorch.value = k * 0.8; this.rigMats.weathering.scorch.value = k;
+    if (this.frame.water) { this.ship.rotation.x = -0.07 * k; this.ship.rotation.z = 0.025 * k; this.ship.position.y = (this.ctx.world.seaLevel ?? 0) - 0.8 * k; }
+    this.rig.rotation.z = 0.06 * k;
+  }
+
+  update(dt: number) {
+    this.t += dt;
+    const fx = this.fx, c = this.charge, t = this.t;
+    const flick = 0.85 + 0.15 * Math.sin(t * 23) * Math.sin(t * 7.3) + (Math.random() - 0.5) * 0.3 * c;
+    if (this.wrecked > 0 && this.wrecked < 1) { this.wrecked = Math.min(1, this.wrecked + dt * 0.5); this.applyWreck(); }
+    else if (this.frame.water && !this.wrecked) { this.ship.rotation.x = Math.sin(t * 0.7) * 0.004; }
+    this.updateCore();
+    const cw = this.coreWorld;
+
+    const alive = this.wrecked ? 0.25 : 1;
+    const inten = (this.wrecked ? 0.5 : 0.7 + c * 1.1) * flick;
+    this.core.intensity = inten;
+    this.core.u.uFill.value = this.wrecked ? 0.35 : 0.45 + c * 0.3;
+    this.core.u.uSpeed.value = 0.6 + c * 3;
+    this.core.mesh.scale.setScalar(this.wrecked ? 2.2 : 1.9 + c * 0.6);
+    this.flare.material.uniforms.uI.value = (this.wrecked ? 0.1 : 0.12 + c * c * 0.6) * flick;
+    this.flare.material.uniforms.uSize.value = 4 + c * 10;
+    this.rigMats.glow.emissiveIntensity = this.wrecked ? 0.2 : 1.5 + c * 4 * flick;
+    this.rigMats.lampR.emissiveIntensity = c > 0.25 ? (Math.sin(t * 10) > 0 ? 12 : 0.5) : 3;
+    if (c > 0.25) { this.rigMats.lamp.emissive.set(0xff4020); this.rigMats.lamp.emissiveIntensity = 3 + 6 * Math.max(0, Math.sin(t * 8)); }
+    if (this.light) { this.light.position.copy(cw); this.light.intensity = (0.1 + c * 1.2) * alive * flick * lightScale(60); }
+    shared.uGlowPos.value.copy(cw);
+    shared.uGlowCol.value.copy(GAMMA).multiplyScalar((0.2 + c * 1.2) * (this.wrecked ? 0.5 : 1) + this.beam * 0.8);
+    shared.uGlowR.value = 30 + this.beam * 60;
+
+    // column
+    this.column.intensity = damp(this.column.u.uI.value, this.beam * 1.3, 6, dt);
+    this.column.mesh.position.set(cw.x, cw.y + 258, cw.z);
+    this.column.u.uFill.value = 0.45 + this.beam * 0.35;
+
+    // pre-detonation distress
+    if (!this.wrecked && c > 0.2) {
+      for (const p of this.petals) if (!p.flying) {
+        const open = 0.25 + smooth(0.3, 1, c) * 0.45;
+        p.o.position.copy(p.home).addScaledVector(p.dir, open + (Math.random() - 0.5) * 0.06 * c);
+      }
+      this.rig.position.x = -15 + (Math.random() - 0.5) * 0.05 * c;
+      this.arcT -= dt;
+      if (this.arcT < 0) {
+        this.arcT = rand(0.08, 0.6) * (1.3 - c);
+        const a = rand(0, 6.28);
+        const far = c > 0.5 && Math.random() < c * 0.4;
+        const tgt = far ? this.toWorld(rand(-25, 25), rand(-10, -1)) : this.rig.localToWorld(V(Math.cos(a) * 4.2, rand(1, 10), Math.sin(a) * 4.2));
+        if (Math.random() < 0.25 * c) tgt.copy(cw).add(V(rand(-15, 15), rand(15, 40), rand(-15, 15)));
+        fx.arcs.add(cw, tgt, ARC, far ? 0.5 : 0.3, rand(0.08, 0.22), 0.16, far ? 4 : 1);
+        fx.sparkBurst(tgt, far ? 30 : 8, 8);
+      }
+      this.ventT -= dt;
+      if (this.ventT < 0 && c > 0.4) {
+        this.ventT = rand(0.4, 1.4) * (1.4 - c);
+        const a = rand(0, 6.28), src = this.rig.localToWorld(V(Math.cos(a) * 2.4, rand(2.5, 8), Math.sin(a) * 2.4));
+        const d = V().subVectors(src, cw).setY(0.3).normalize();
+        fx.run(0.7, (_, dt2) => fx.emit(40, dt2, () => fx.puffs.add({ pos: src, vel: d.clone().multiplyScalar(rand(10, 18)).add(randDir().multiplyScalar(2)), size: 0.6, grow: 6, life: rand(1.5, 2.8), color: 0xb0b0ac, alpha: 0.28, drag: 2.2, rise: 1.5 })));
+        fx.sparkBurst(src, 25, 10, undefined, { dir: d });
+      }
+      fx.emit(30 * c, dt, () => {
+        const d = randDir(); const p = cw.clone().addScaledVector(d, rand(8, 16));
+        fx.sparks.add(p, d.multiplyScalar(-14), new THREE.Color(1.5, 4, 2), 0.8, 0.05, 0, 0, 0.08);
+      });
+    }
+
+    for (const p of this.petals) if (p.flying && p.o.visible) {
+      p.v.y -= 14 * dt; p.o.position.addScaledVector(p.v, dt);
+      p.o.rotation.x += p.w.x * dt; p.o.rotation.y += p.w.y * dt; p.o.rotation.z += p.w.z * dt;
+      if (p.o.position.y < -8) p.o.visible = false;
+    }
+    for (let i = this.loose.length - 1; i >= 0; i--) {
+      const l = this.loose[i], o = l.o;
+      l.v.y -= 14 * dt; o.position.addScaledVector(l.v, dt); o.rotation.x += l.w * dt; o.rotation.y += l.w * 0.5 * dt;
+      const g = this.toWorld(o.position.x, o.position.z).y;
+      if (o.position.y < g && l.v.y < 0) { o.position.y = g; o.rotation.x = Math.round(o.rotation.x / (Math.PI / 2)) * (Math.PI / 2); if (Math.cos(o.rotation.x) < 0.5) o.position.y += 0.3; this.loose.splice(i, 1); }
+    }
+
+    if (this.wrecked) {
+      const near = this.ctx.camera.position.distanceToSquared(cw) < 900 * 900;
+      this.rigMats.weathering.heat.value = 0.6 + 0.15 * Math.sin(t * 2);
+      this.shipMats.weathering.heat.value = 0;
+      this.scorch.material.uniforms.uHeat.value = 0.25 * smooth(0.5, 1, this.wrecked);
+      if (this.fireLight) this.fireLight.intensity = 0.5 * lightScale(40) * (0.8 + 0.2 * Math.sin(t * 13) + Math.random() * 0.15);
+      if (near) {
+        for (const f of this.fires) {
+          const wp = this.rig.localToWorld(f.p.clone());
+          fx.emit(10 * f.s, dt, () => fx.puffs.add({ pos: wp.clone().add(V(rand(-1, 1) * f.s, 0, rand(-1, 1) * f.s)), vel: V(rand(-0.5, 0.8), rand(3, 6), rand(-0.5, 0.5)),
+            size: f.s * rand(0.5, 0.9), grow: 1.5, life: rand(0.8, 1.5), color: 0x1c1a18, alpha: 0.8, heat: 1.5, cool: 1.5, drag: 0.5, rise: 2, floor: -1e4 }));
+        }
+        fx.emit(7, dt, () => fx.puffs.add({ pos: cw.clone().add(V(rand(-6, 6), 3, rand(-4, 4))), vel: V(rand(1.5, 3.5), rand(6, 10), rand(0.5, 2)),
+          size: rand(4, 6), grow: 5, life: rand(9, 14), color: 0x3a3633, alpha: 0.75, floor: -1e4, drag: 0.15, rise: 0.4, heat: 0.5, cool: 0.5, spin: rand(-0.15, 0.15) }));
+        fx.emit(14, dt, () => fx.sparks.add(cw.clone().add(V(rand(-5, 5), 0, rand(-5, 5))), V(rand(-1, 3), rand(3, 8), rand(-1, 2)), new THREE.Color(5, 1.8, 0.4), rand(2, 4), 0.06, -0.5, 0.3, 0.03));
+        if (this.beam > 0.1 && Math.random() < dt * 6 * this.beam) {
+          const a = cw.clone().add(V(0, rand(5, 120), 0));
+          fx.arcs.add(a, a.clone().add(V(rand(-50, 50), rand(-30, 30), rand(-50, 50))), ARC, 1.6, 0.2, 0.2, 3);
+        }
+      }
+    }
+  }
+
+  dispose() {
+    this.light?.release(); this.fireLight?.release();
+    this.core.dispose(); this.column.dispose(); this.blast.dispose();
+    this.scorch.removeFromParent();
+    this.root.removeFromParent();
+    shared.uGlowCol.value.setRGB(0, 0, 0);
+  }
+}

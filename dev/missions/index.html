@@ -1,0 +1,19 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Missions harness</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif;color:#eee}
+canvas{display:block}
+#ui{position:fixed;inset:0;pointer-events:none}
+#hud{position:fixed;right:16px;top:16px;width:300px;font-size:13px;pointer-events:none;text-shadow:0 1px 2px #000}
+#hud .o{background:rgba(10,12,14,.6);padding:8px 10px;margin-bottom:6px;border-left:3px solid #e8b04a}
+#hud .o.event{border-color:#e0604a}#hud .o.challenge{border-color:#6ab0e0}#hud .o.boss{border-color:#d03a3a}
+#hud b{display:block;margin-bottom:2px}
+#notes{position:fixed;left:16px;top:16px;width:340px;font-size:13px;text-shadow:0 1px 2px #000}
+#notes div{background:rgba(10,12,14,.6);padding:6px 10px;margin-bottom:4px}
+#panel{position:fixed;left:8px;bottom:8px;display:flex;flex-wrap:wrap;gap:4px;max-width:70vw}
+#panel button{background:#222c;color:#ddd;border:1px solid #555;font-size:11px;padding:3px 6px;cursor:pointer}
+body.clean .mx-root *{transition:none!important}
+body.clean #panel,body.clean #hud,body.clean #notes{display:none}
+</style></head>
+<body><div id="ui"></div><div id="hud"></div><div id="notes"></div><div id="panel"></div>
+<script type="module" src="./main.ts"></script></body></html>
