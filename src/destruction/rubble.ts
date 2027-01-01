@@ -136,8 +136,8 @@ export function buildPile(sp: PileSpec, ground: (x: number, z: number) => number
   if (sp.glow) d.glowCol(sp.glow);
   let covered = 0; for (const h of P.h) if (h > 0.05) covered++;
   const area = covered * dx * dz;
-  const scale = clamp(0.4 + sp.height * 0.22, 0.5, 2.2);
-  const count = Math.floor(clamp((area * 5) / (scale * scale), 150, 1400) * detail);
+  const scale = clamp(0.4 + sp.height * 0.22, 0.5, 2.2) * (sp.talus ? 0.75 : 1);
+  const count = Math.floor(clamp((area * 6) / (scale * scale), 150, 1600) * detail);
   const yaw0 = -Math.atan2(sp.s, sp.c);
   const face = sp.fabric === 'glass' || sp.fabric === 'metal' ? sp.core : sp.face.clone().lerp(sp.core, 0.35);
   const grey = new THREE.Color(0xa29c92);
@@ -170,15 +170,15 @@ export function buildPile(sp: PileSpec, ground: (x: number, z: number) => number
       else { setc(L.plaster, face, 0.85); const s = (0.3 + big * 1.2) * lim; lay(S.slab[i % 5], s, 0.8, s, 0.8); }
       continue;
     }
-    if (sp.fabric === 'brick' && roll < 0.55) {
-      setc(L.brick, r() < 0.7 ? sp.core : _brick2, 0.8);
-      if (big > 0.6 && !loose) { const s = (0.2 + big * 0.4) * Math.min(scale, 1.5); lay(S.block[i % 5], s * 1.3, s * 0.6, s, 0.9); }
-      else { const s = 0.12 + r() * 0.1; lay(S.brick[i % 3], s, s * 1.1, s, 1.2); }
+    if (sp.fabric === 'brick' && roll < 0.45) {
+      setc(L.brick, r() < 0.5 ? sp.core : r() < 0.6 ? _brick2 : moundCol, 0.8);
+      if (big > 0.75 && !loose) { const s = (0.15 + big * 0.3) * Math.min(scale, 1.5); lay(S.block[i % 5], s * 1.3, s * 0.55, s, 0.9); }
+      else { const s = 0.1 + r() * 0.07; lay(S.brick[i % 3], s, s * 1.1, s, 1.2); }
       continue;
     }
     if (roll < (sp.fabric === 'brick' ? 0.6 : 0.16) && !loose) {
       // broken floor or wall plate
-      const s = (0.35 + big * 1.3) * scale;
+      const s = (0.3 + big * (sp.talus ? 0.8 : 1.3)) * scale;
       const outer = r() < 0.4;
       setc(outer ? L.cracked : L.concrete, outer ? face : grey, 0.8);
       lay(S.slab[i % 5], s * 0.8, clamp(1 + s * 0.6, 1, 2.4), s * (0.5 + r() * 0.4), 0.6 + r() * 0.8, 0.25);
@@ -189,11 +189,11 @@ export function buildPile(sp: PileSpec, ground: (x: number, z: number) => number
           d.tube([[lx, gy, lz], [ex, gy + 0.2 + r() * 0.4, ez], [ex + Math.cos(a) * 0.5, gy + r() * 0.9, ez + Math.sin(a) * 0.5]], 0.025);
         }
       }
-    } else if (roll > 0.975 && sp.height > 1.5 && !loose && beams++ < (sp.ring ? 10 : 2)) {
+    } else if (roll > 0.975 && sp.height > 1.5 && !sp.talus && !loose && beams++ < (sp.ring ? 10 : 2)) {
       setc(L.rust, _steel, 0.8);
       const s = (1 + r() * 2) * Math.min(1.5, scale);
       place(d, BEAM, lx, gy + s * 0.15, lz, s, 1.5 + s * 0.4, 1.5 + s * 0.4, r() * 3, r() < 0.5 ? yaw0 + r() : r() * 6.3, 0.15 + r() * 0.6);
-    } else if (roll > 0.965 && roll <= 0.975 && sp.height > 1.2 && !loose && beams < 14) {
+    } else if (roll > 0.965 && roll <= 0.975 && sp.height > 1.2 && !sp.talus && !loose && beams < 14) {
       beams += 0.5;
       setc(L.concrete, grey, 0.8);
       const s = (0.8 + r() * 1.6) * Math.min(scale, 1.6);
@@ -201,7 +201,7 @@ export function buildPile(sp: PileSpec, ground: (x: number, z: number) => number
     } else if (roll > 0.95 && !loose) {
       setc(L.wood, _wood, 0.6); lay(S.plank[i % 3], 0.6 + r(), 1.5, 1.2, 0.8);
     } else {
-      const s = (0.07 + big * 0.4) * (0.6 + scale * 0.6) * (loose ? 0.6 : 1);
+      const s = (0.06 + big * (sp.talus ? 0.28 : 0.4)) * (0.6 + scale * 0.6) * (loose ? 0.6 : 1);
       setc(L.broken, r() < 0.35 ? face : r() < 0.5 ? sp.core : grey, 0.75);
       lay(r() < 0.5 ? S.block[i % 5] : S.rock[i % 6], s * 1.3, s, s, 1.4);
     }

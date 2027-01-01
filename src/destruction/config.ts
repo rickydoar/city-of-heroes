@@ -84,7 +84,7 @@ export function fabricOf(surface: SurfaceKind, style = ''): Fabric {
 
 export const FABRIC: Record<Fabric, { dust: number; core: number; tough: number; burn: number; debris: SurfaceKind }> = {
   concrete: { dust: 0xa8a49e, core: 0xa39d93, tough: 1, burn: 0.6, debris: 'concrete' },
-  brick: { dust: 0xa69a90, core: 0xa8705a, tough: 0.92, burn: 0.8, debris: 'brick' },
+  brick: { dust: 0xa69a90, core: 0x9c7462, tough: 0.92, burn: 0.8, debris: 'brick' },
   wood: { dust: 0xaaa296, core: 0x9a7c5c, tough: 0.85, burn: 1.4, debris: 'wood' },
   glass: { dust: 0xa3a3a1, core: 0x9c9892, tough: 1, burn: 0.5, debris: 'glass' },
   metal: { dust: 0x8e8a84, core: 0x8a8680, tough: 1, burn: 0.5, debris: 'metal' },

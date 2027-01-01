@@ -137,7 +137,7 @@ const FACADE_SURF = /* glsl */ `
     float n3 = dxNoise(vDxP * 17.);
     float near = 1. - smoothstep(0.04, 0.25, px);
     // Spalled band of raw material around every opening.
-    float band = (0.12 + 0.6 * n1 * n1 * 1.6) * dxCore.a;
+    float band = (0.05 + 0.9 * n1 * n1 * n1 * 2.) * dxCore.a;
     float chip = dxChips(vDxP * 3.1 + 500.);
     float chip2 = dxChips(vDxP * 9. + 700.);
     float spall = step(dxEdge + (chip - .5) * .4 + (chip2 - .5) * .12, band);
@@ -203,18 +203,18 @@ const FACADE_SURF = /* glsl */ `
   }
   // Soot settles over wall, frame and glass alike, as one soft irregular plume.
   if ((kind.y > 0.3 && dmg > 0.001) || dxMisc.w > 0.) {
-    vec2 w2 = vec2(dxNoise(vDxP * .35), dxNoise(vDxP * .35 + 17.)) - .5;
-    vec2 sp = tuv + w2 * 3.;
-    float body = dxFbm(vec3(sp * vec2(.55, .32), 1.));
-    float wisp = dxNoise(vec3(sp.x * 1.8, sp.y * .45, 4.)) * .6 + dxNoise(vec3(sp * vec2(4., 1.5), 8.)) * .4;
-    float src = kind.y > 0.3 ? max(dxSootUp, smoothstep(.3, 1., dxHalo) * .8) : 0.;
-    float v = src * 1.7 + (body - .5) * 1.5 + (wisp - .5) * .4;
-    float st = smoothstep(.15, 1.05, v) * smoothstep(0., .25, src) * stain.a;
+    vec2 w2 = vec2(dxNoise(vDxP * .25), dxNoise(vDxP * .25 + 17.)) - .5;
+    vec2 sp = tuv + w2 * 4.;
+    float body = dxFbm(vec3(sp * vec2(.4, .22), 1.));
+    float wisp = dxNoise(vec3(sp.x * 1.5, sp.y * .3, 4.)) * .6 + dxNoise(vec3(sp * vec2(3.5, 1.), 8.)) * .4;
+    float src = kind.y > 0.3 ? dxSootUp : 0.;
+    float v = src * 1.6 + (body - .5) * 1.0 + (wisp - .5) * .6;
+    float st = smoothstep(.1, 1.25, v) * smoothstep(0., .35, src) * stain.a * .96;
     st = max(st, dxMisc.w * smoothstep(0.35, 0.75, body + dxMisc.w * 0.3));
     vec3 sc = mix(stain.rgb, vec3(.012, .011, .01), .4) * (0.7 + 0.9 * wisp);
     // Perceptual falloff: a half-covered wall should look half dark.
-    float cov = 1. - (1. - st) * (1. - st);
-    diffuseColor.rgb = mix(diffuseColor.rgb, sc + diffuseColor.rgb * 0.03, cov);
+    float cov = 1. - pow(1. - st, 1.7);
+    diffuseColor.rgb = mix(diffuseColor.rgb, sc + diffuseColor.rgb * 0.05, cov);
     dxSoot = cov;
     roughnessFactor = mix(roughnessFactor, 0.9, st);
     metalnessFactor *= 1. - st;

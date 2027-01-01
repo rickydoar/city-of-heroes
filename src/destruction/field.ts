@@ -81,10 +81,10 @@ export function woundSdf(w: Wound, x: number, y: number, z: number) {
   if (d > w.amp * 1.6 || d < -w.amp * 1.6) return d;
   return d + jag(x, y, z, jagScale(w.amp)) * w.amp;
 }
-/** How far slabs and columns reach into a wound compared with the facade. */
 /** Overall half size of a wound. */
 export const woundSize = (w: Wound) => w.r + (w.ex + w.ey + w.ez) / 3;
-export const coreInset = (w: Wound) => { const s = woundSize(w); return w.section ? Math.min(1 + s * 0.3, 4) : Math.min(s * 0.55, 3.5); };
+/** How far slabs and columns reach into a wound compared with the facade. */
+export const coreInset = (w: Wound) => { const s = woundSize(w); return w.section ? Math.min(1 + s * 0.3, 4) : Math.min(s * 0.7, 4.5); };
 
 export class Field {
   wounds: Wound[] = [];
@@ -200,16 +200,18 @@ float dxField(vec3 p, bool full){
       float avg=(ext.x+ext.y+ext.z)/3.;
       float e=cut?mix(k,(length(rel/ext)-1.)*avg,.65):length(rel);
       float h=1.-clamp(e/span,0.,1.);
-      // Soot plume: hugs the opening, then rises in a widening, meandering column.
+      // Soot plume: starts at the opening and rises in a widening, meandering column.
       float hw=max(max(ext.x,ext.z),.6);
-      float rise=rel.y-ext.y*.3;
+      float rise=rel.y-ext.y*.2;
       float tall=min(hw*3.5+span*1.5+6.,60.);
       float tr=clamp(rise/tall,0.,1.);
-      vec2 lat=rel.xz+vec2(sin(rise*.3+A.x)+.5*sin(rise*.8+A.z),cos(rise*.27+A.z)+.5*sin(rise*.7+A.x))*tr*hw*.6;
-      float width=hw*(1.05+tr*.9)+1.2;
+      vec2 lat=rel.xz+vec2(sin(rise*.3+A.x)+.5*sin(rise*.8+A.z),cos(rise*.27+A.z)+.5*sin(rise*.7+A.x))*tr*hw*.7;
+      float width=hw*(1.+tr*1.1)+1.;
       float across=length(lat)/width;
-      float su=rise>0.?(1.-smoothstep(.45,1.25,across))*pow(1.-tr,.6):(1.-smoothstep(.3,1.1,length(rel/(ext*vec3(1.,.8,1.)+1.2))));
-      su=max(su,(1.-smoothstep(.7,1.6,length(rel/(ext+1.2))))*.85);
+      float su=(1.-smoothstep(.4,1.35,across))*pow(1.-tr,.8)*smoothstep(-ext.y*.8,0.,rise);
+      // a thin fringe around the rest of the opening, fading out below it
+      float fringe=(1.-smoothstep(-.2,1.6,cut?k:b))*smoothstep(-ext.y*1.2,ext.y*.3,rel.y);
+      su=max(su,fringe*.7);
       int ty=int(C.x+.5);
       // Staining damage outranks plain fractures where wounds overlap.
       float pri=max(h,su*.8)*(ty>2?1.6:1.)+(ty>2&&max(h,su)>0.?.25:0.);

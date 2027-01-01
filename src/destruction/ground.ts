@@ -25,7 +25,7 @@ export interface Crater {
 /** Height offset of a crater at distance fraction t = d / r. */
 export function profile(c: { depth: number; rim: number; sunk: boolean; form?: Crater['form'] }, t: number) {
   if (c.form === 'pit') return t < 0.97 ? -c.depth : 0;
-  if (c.form === 'bed') return t < 1 ? -c.depth * Math.pow(1 - t * t, 0.8) : 0;
+  if (c.form === 'bed') return t < 1 ? -c.depth * (1 - smooth(0.35, 1, t)) : 0;
   if (c.sunk) {
     const bowl = t < 1 ? -c.depth * Math.pow(1 - t * t, 1.2) : 0;
     const lip = c.rim * Math.exp(-(((t - 1.02) / 0.16) ** 2));
@@ -45,7 +45,7 @@ export function buildCrater(c: Crater, kind: SurfaceKind, look: TypeLook, ground
   const paved = kind === 'asphalt' || kind === 'concrete' || kind === 'brick' || kind === 'metal';
   const segs = Math.floor(clamp(c.r * 8, 28, 64) * Math.max(0.7, detail)), rings = Math.floor(clamp(c.r * 3, 10, 22));
   const own = c.form === 'bowl';
-  const outer = own ? 1.3 : c.form === 'pit' ? 1.0 : 1.12;
+  const outer = own ? 1.3 : c.form === 'pit' ? 1.0 : 1.2;
   const hot = look.glowAmt > 0.5;
   if (hot) b.glowCol(new THREE.Color(look.glow).multiplyScalar(look.glowAmt * 0.6));
   const soil = new THREE.Color(kind === 'grass' ? 0x7a6650 : paved ? 0x8f877c : 0x8c7a66);
@@ -54,11 +54,11 @@ export function buildCrater(c: Crater, kind: SurfaceKind, look: TypeLook, ground
   const pt = (i: number, j: number) => {
     const a = (i / segs) * Math.PI * 2, t = (j / rings) * outer;
     const ca = Math.cos(a), sa = Math.sin(a);
-    const wob = own ? 1 + ((fbm2(ca * 2.5 + 5, sa * 2.5 + 5, c.seed % 50) - 0.5) * 0.5 + (fbm2(ca * 9, sa * 9, 3) - 0.5) * 0.25) * smooth(0.97, 1.25, t) : 1;
+    const wob = c.form !== 'pit' ? 1 + ((fbm2(ca * 2.5 + 5, sa * 2.5 + 5, c.seed % 50) - 0.5) * 0.5 + (fbm2(ca * 9, sa * 9, 3) - 0.5) * 0.25) * smooth(0.97, 1.25, t) : 1;
     const x = ca * t * c.r * wob, z = sa * t * c.r * wob;
     const n = fbm2(x / (c.r * 0.3) + 20, z / (c.r * 0.3) + 20, c.seed % 70) - 0.5;
     const n2 = fbm2(x / 0.9 + 40, z / 0.9, 11) - 0.5;
-    let h = profile(c, t) + (n * (own ? 0.14 * c.r : Math.min(0.14 * c.r, c.depth * 0.6)) + n2 * 0.25) * (1 - smooth(1.0, outer, t)) * (c.form === 'pit' ? 0.3 : 1);
+    let h = profile(c, t) + (n * (own ? 0.14 * c.r : Math.min(0.2 * c.r, c.depth * 0.9)) + n2 * (own ? 0.25 : 0.4)) * (1 - smooth(1.0, outer, t)) * (c.form === 'pit' ? 0.3 : 1);
     // Cover the circular terrain cut, then tuck under the surface.
     const cover = 0.07 + c.r * 0.01;
     if (c.form === 'pit') h = j >= rings - 1 ? -0.02 : Math.min(h, -1.2);
@@ -110,11 +110,11 @@ export function buildCrater(c: Crater, kind: SurfaceKind, look: TypeLook, ground
         place(b, S.slab[i % 5], x, G(x, z) + Math.max(c.sunk ? -c.depth : 0, profile(c, t)) + 0.05, z, s, clamp(s * 1.1, 0.7, 1.8), s * 0.8, (r() - 0.5) * 0.3, -a + (r() - 0.5), -lift);
       }
     }
-    const m = Math.floor(clamp(c.r * 16, 24, 180) * detail);
+    const m = Math.floor(clamp(c.r * (own ? 16 : 30), 24, own ? 180 : 260) * detail);
     for (let i = 0; i < m; i++) {
-      const a = r() * 6.283, t = Math.pow(r(), 0.6) * (own ? 1.7 : 0.85);
+      const a = r() * 6.283, t = Math.pow(r(), 0.6) * (own ? 1.7 : 1.05);
       const x = Math.cos(a) * t * c.r, z = Math.sin(a) * t * c.r;
-      const s = clamp(c.r * 0.04, 0.06, 0.5) * (0.4 + r() ** 2 * 1.6);
+      const s = clamp(c.r * (own ? 0.04 : 0.05), 0.08, 0.5) * (0.4 + r() ** 2 * 1.6);
       b.char = c.scorch * clamp(1.4 - t, 0, 1);
       b.glow = hot && t < 0.8 && r() < 0.4 ? 1 : 0;
       if (look.index === 4 && r() < 0.5) { b.mat(L.ice, 0xbcd8ea, 0.6); b.char = 0; place(b, S.rock[i % 6], x, G(x, z) + profile(c, t) + s, z, s * 0.6, s * 2.5, s * 0.6, (r() - 0.5), r() * 6, (r() - 0.5)); continue; }

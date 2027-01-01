@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Builder, fragment, inset, inRing, nearest, triangulate, type Ring, type Shape, type V3 } from './geo';
 import { edgesOf, type Massing } from './shape';
 import { L } from './assets';
-import { clamp, rng, FABRIC } from './config';
+import { clamp, rng, FABRIC, LOOK_LIST } from './config';
 import { baseSdf, woundSize, type Field, type Wound } from './field';
 
 export const WALL = 0.5;
@@ -81,7 +81,7 @@ export function buildInterior(m: Massing, f0: number, f1: number, detail: number
       else b.mat(L.concrete, office ? 0x77736c : 0x85807a, 0.9, 0.8);
       cap(b, ring, tris, y0 + 0.02, true);
     }
-    b.mat(wood ? L.wood : L.concrete, wood ? 0x8a7868 : 0xa09a90, wood ? 0.5 : 0.9, 0.6);
+    b.mat(wood ? L.wood : L.cracked, wood ? 0x8a7868 : 0x9a948a, wood ? 0.5 : 0.9, 0.6);
     cap(b, ring, tris, y1 - SLAB, false);
     // slab fascia just inside the facade
     b.mat(coreLayer(m), coreColor(m), 0.6, 0.8);
@@ -133,7 +133,7 @@ export function buildInterior(m: Massing, f0: number, f1: number, detail: number
         const n = Math.floor((e.len - 2) / 4.5), segL = (e.len - 2) / Math.max(1, n);
         for (let k = 0; k < n; k++) {
           const q = rng(m.info.id * 53 + f * 11 + i * 7 + k);
-          if (q() < (office ? 0.45 : 0.2)) continue;
+          if (q() < (office ? 0.3 : 0.08)) continue;
           const u0 = 1 + k * segL, u1 = u0 + segL * (q() < 0.4 ? 0.7 : 1), dd = depth + (q() < 0.3 ? 1.5 : 0);
           const P = (u: number, d: number, y: number): V3 => [e.ax + e.tx * u - e.nx * d, y, e.az + e.tz * u - e.nz * d];
           const A = P(u0, dd, y0), B = P(u1, dd, y0);
@@ -336,6 +336,9 @@ export function buildBreach(m: Massing, field: Field, detail: number, char: numb
     const size = Math.max(g.x1 - g.x0, g.y1 - g.y0, g.z1 - g.z0);
     const step = clamp(size / (26 * Math.max(0.6, detail)), 0.22, 1.6);
     const thick = wood ? 0.25 : WALL;
+    // Smoke chars the upper lip of a burnt opening.
+    const burn = g.w && LOOK_LIST[g.w.type]?.soot > 0.5 ? g.w : null;
+    const lipChar = (y: number) => (burn ? Math.max(char * 0.35, 0.75 * clamp((y - burn.y) / (burn.ey + burn.r) + 0.2, 0, 1)) : char * 0.35);
 
     // ---- wall thickness
     for (const t of m.tiers) {
@@ -362,8 +365,8 @@ export function buildBreach(m: Massing, field: Field, detail: number, char: numb
           if (len < 1e-3) return;
           // orient so the strip faces the hole
           if ((bu - au) * gv - (bv - av) * gu > 0) { [au, bu] = [bu, au]; [av, bv] = [bv, av]; }
-          const o = 0.05;
-          b.char = char * 0.35;
+          const o = 0.05, lc = lipChar(mv);
+          b.char = lc;
           b.mat(layer, cc, brick ? 0.45 : wood ? 0.5 : 0.75, 1);
           // Solid cross-section of the wall, from just proud of the facade to behind the lining.
           const A0 = P(au + gu * o, av + gv * o, -0.03), B0 = P(bu + gu * o, bv + gv * o, -0.03);
@@ -371,24 +374,24 @@ export function buildBreach(m: Massing, field: Field, detail: number, char: numb
           const A2 = P(au + gu * 0.12, av + gv * 0.12, thick + 0.08), B2 = P(bu + gu * 0.12, bv + gv * 0.12, thick + 0.08);
           b.quad(A0, B0, B1, A1);
           b.quad(A1, B1, B2, A2, [1, 1, 0.85, 0.85]);
-          b.quad(P(au + gu * 0.22, av + gv * 0.22, -0.03), P(bu + gu * 0.22, bv + gv * 0.22, -0.03), B0, A0);
+          b.quad(P(au + gu * 0.1, av + gv * 0.1, -0.03), P(bu + gu * 0.1, bv + gv * 0.1, -0.03), B0, A0);
           budget -= 1;
           acc += len;
-          const gap = (brick ? 0.28 : 0.4) * Math.max(1, step / 0.4) / Math.max(0.6, detail);
+          const gap = ((brick ? 0.25 : 0.3) + r() * r() * 0.9) * Math.max(1, step / 0.4) / Math.max(0.6, detail);
           while (acc > gap) {
             acc -= gap;
             const t = r(), cu = au + (bu - au) * t + gu * 0.05, cv = av + (bv - av) * t + gv * 0.05;
             const q = P(cu, cv, thick * 0.5);
             const yaw = Math.atan2(-e.tz, e.tx);
-            const tone = 0.85 + r() * 0.3;
-            b.char = char * 0.35 * r();
+            const tone = 0.7 + r() * 0.45;
+            b.char = lc * (0.5 + r() * 0.6);
             if (brick) {
               // courses of brick stepping out of the break
               b.mat(L.brick, cc, 0.75, 1); b.rgb(cc.r * tone, cc.g * tone, cc.b * tone);
-              const rows = 1 + Math.floor(r() * 3), push = r() * 0.18;
+              const rows = 1 + Math.floor(r() * r() * 5), push = 0.04 + r() * r() * 0.4, row0 = Math.round(cv / 0.13) * 0.13;
               for (let k = 0; k < rows; k++) {
-                const w3 = P(cu - gu * push * (1 - k * 0.3), cv + (k - rows / 2) * 0.16, thick * (0.3 + r() * 0.4));
-                place(b, S.brick[(k + rows) % 3], w3[0], w3[1], w3[2], 0.2 + r() * 0.08, 0.24, 0.42, 0, yaw + (r() - 0.5) * 0.25, (r() - 0.5) * 0.12);
+                const w3 = P(cu - gu * push * (1 - k / rows) * (0.6 + r() * 0.6), row0 + (k - (rows >> 1)) * 0.13, thick * (0.3 + r() * 0.4));
+                place(b, S.brick[(k + rows) % 3], w3[0], w3[1], w3[2], 0.17 + r() * 0.06, 0.19, 0.4, 0, yaw + (r() - 0.5) * 0.15, (r() - 0.5) * 0.06);
               }
             } else if (wood) {
               b.mat(L.wood, cc, 0.6, 1);
@@ -452,11 +455,11 @@ export function buildBreach(m: Massing, field: Field, detail: number, char: numb
           b.char = 0; b.mat(L.rust, 0x7a5a4c, 0.6, 1);
           rebar(px, yy + (r() - 0.5) * 0.12, pz, -gx, 0, -gz, 0.5 + r() * 1.1, 0.15 + r() * 0.3);
           const roll = r();
-          if (roll < 0.035 && size > 6) {
+          if (roll < 0.015 && size > 8) {
             // thick slab fragment sagging on its rebar
-            const s = 0.7 + r() * 0.7;
-            b.char = char * 0.3; b.mat(L.concrete, sc, 0.8, 1);
-            place(b, S.slab[Math.floor(r() * 5)], px - gx * s * 0.55, yy - s * 0.35, pz - gz * s * 0.55, s, 1.5, s, (r() - 0.5) * 0.2, yaw, -0.45 - r() * 0.35);
+            const s = 0.6 + r() * 0.5;
+            b.char = char * 0.3; b.mat(L.broken, sc, 0.8, 1);
+            place(b, S.slab[Math.floor(r() * 5)], px - gx * s * 0.4, yy - s * 0.2, pz - gz * s * 0.4, s, 1.2, s, (r() - 0.5) * 0.2, yaw, -0.25 - r() * 0.3);
           } else if (roll < 0.07) {
             b.mat(L.concrete, 0x2a2a2a, 1, 1);
             const L2 = 1 + r() * 1.6, sx = (r() - 0.5) * 0.6, sz = (r() - 0.5) * 0.6;

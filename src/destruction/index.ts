@@ -244,9 +244,16 @@ class Destruction implements Host {
     if (dir) { if (dir.lengthSq() > 1e-6) dir.normalize(); else dir = null; }
     const tags = i.tags ?? [];
     const explosive = i.explosive ?? (tags.includes('explosive') || tags.includes('explosion') || i.kind === 'explosion' ||
-      (!dir && radius >= 5 && power >= 25 && (look.index === 3 || look.index === 6 || look.index === 0 || look.index === 8)));
+      // Every area attack arrives undirected, so only fiery ones count as blasts.
+      (!dir && radius >= 5 && power >= 25 && (look.index === 3 || (look.index === 6 && power >= 50))));
     const byPlayer = !!i.byPlayer;
     const at = new THREE.Vector3(p.x, p.y, p.z);
+    // The living city draws its own vehicle explosions; only scorch the street under them.
+    if (!dir && (this.ctx.props as any)?.isSelf?.(i)) {
+      const g = this.ground(at.x, at.z);
+      if (at.y - g < 3) this.decals.forType(look, at.setY(g), UP, clamp(radius * 0.4, 2, 5), -1, 0.8);
+      return;
+    }
 
     let hitAny = false, onRoof = false;
     if (this.access) {
@@ -431,6 +438,16 @@ class Destruction implements Host {
     }
 
     const craterAt = soft ? 12 : 16;
+    // Impacts travelling flat along the ground (charges, fissures) scuff a trail instead of digging a row of bowls.
+    const trail = !!dir && Math.abs(dir.y) < 0.35 && pw >= craterAt;
+    // Chasms drawn by another module own the ground around them.
+    const chasm = this.craters.some((c) => c.form === 'pit' && Math.hypot(c.x - p.x, c.z - p.z) < 30 + c.r * 4);
+    if (trail || chasm) {
+      if (!soft && !chasm) this.decals.forType(look, p, UP, clamp(1 + pw * 0.08, 1, 5), -1, 0.7);
+      this.fx.burst(p, UP, clamp(pw * 0.05, 0.8, 3), 3, dust, { floor: f, life: 2.5 });
+      this.fx.chunks.burst('concrete', _o.copy(p).setY(f + 0.2), this.fx.n(6, p), 1, UP, 6, 0.12, soft ? _soil : _asph, soft ? _soil : _grey);
+      return;
+    }
     if (pw < craterAt || onDeck) {
       if (pw < 3) return;
       const size = clamp(0.7 + pw * 0.13 + Math.min(radius, 10) * 0.15, 0.7, 9);
@@ -459,7 +476,7 @@ class Destruction implements Host {
       if (c.external !== undefined) continue;
       const d = Math.hypot(c.x - p.x, c.z - p.z);
       if (d < Math.max(c.r, r) * 0.9) {
-        if (d < c.r * 0.5) { rr0 = Math.min(24, Math.max(rr0, c.r * 1.12)); p.x = (p.x + c.x) / 2; p.z = (p.z + c.z) / 2; }
+        if (d < c.r * 0.5) { rr0 = Math.min(24, Math.max(rr0, c.r * (this.time - c.born < 1 ? 1 : 1.12))); p.x = (p.x + c.x) / 2; p.z = (p.z + c.z) / 2; }
         if (d + c.r * 0.3 < rr0 || d < c.r * 0.5 || c.r <= rr0) this.removeCrater(c);
       }
     }
@@ -544,16 +561,29 @@ class Destruction implements Host {
       return;
     }
     // Take over any crater of ours from the same blow.
-    for (const c of [...this.craters]) if (c.external === undefined && this.time - c.born < 1.5 && Math.hypot(c.x - x, c.z - z) < Math.max(c.r, R2)) this.removeCrater(c);
+    for (const c of [...this.craters]) {
+      if (c.external !== undefined) continue;
+      const d = Math.hypot(c.x - x, c.z - z);
+      if (pit ? d < c.r + R2 + 12 && this.time - c.born < 3 : d < c.r + R2 * 0.5) this.removeCrater(c);
+    }
     let kind: SurfaceKind = 'dirt';
     try { kind = this.world.surfaceAt(x, z) ?? 'dirt'; } catch { /* default */ }
     const asked = Number(e.depth) > 0 ? clamp(Number(e.depth), 0.1, 40) : 0;
     if (pit) {
-      this.makeCrater(x, z, R2, kind, lookOf(e.type), Math.max(scorch, 0.6), true, { external: id, expires, form: 'pit', depth: asked || clamp(R2 * 2, 2, 5), rim: 0, collide: e.collide === true }, true);
+      this.makeCrater(x, z, R2, kind, lookOf(e.type), scorch, true, { external: id, expires, form: 'pit', depth: asked || clamp(R2 * 2, 2, 5), rim: 0, collide: e.collide === true }, true);
     } else {
       // Callers that probe the floor to confirm the hole may ignore offsets beyond half a metre.
-      const depth = asked || clamp(R2 * 0.16, 0.45, 1.4);
-      this.makeCrater(x, z, R2, kind, lookOf(e.type), scorch, true, { external: id, expires, form: 'bed', depth, rim: 0, collide: e.collide !== false, maxSink: asked ? Infinity : 0.4 }, e.debris === false);
+      // A second blow inside an existing bed is measured from that bed's floor, so sink a little further.
+      let below = 0, R3 = R2;
+      for (const c of [...this.craters]) {
+        if (c.form !== 'bed' || c.external === undefined) continue;
+        const d = Math.hypot(c.x - x, c.z - z);
+        below = Math.max(below, -craterOffset(c, x, z));
+        if (d < Math.min(c.r, R2) * 0.5) { R3 = Math.max(R3, c.r); this.removeCrater(c); }
+      }
+      const sink = Math.min(1.2, below + 0.38);
+      const depth = asked || Math.max(clamp(R3 * 0.14, 0.5, 1.1), sink + 0.1);
+      this.makeCrater(x, z, R3, kind, lookOf(e.type), scorch * 0.6, true, { external: id, expires, form: 'bed', depth, rim: 0, collide: e.collide !== false, maxSink: asked ? Infinity : sink }, e.debris === false);
     }
   }
 

@@ -293,7 +293,9 @@ export class Building {
           const o = rr(-0.6, 0.6) * r, d = 0.3;
           const x = o0.x - ln.z * o - ln.x * d, z = o0.z + ln.x * o - ln.z * d;
           if (this.field.sdf(x + ln.x * d, y + 1.5, z + ln.z * d, false, false) > -0.3) continue;
-          this.H.fx.ignite(m.world(x, y + 0.05, z), h.n, clamp(r * 0.5, 1.2, 3.2), rr(25, 45) + h.power * 0.4, this.id, m.levels[f + 1] - y - SLAB);
+          const fire = this.H.fx.ignite(m.world(x, y + 0.05, z), h.n, clamp(r * 0.5, 1.2, 3.2), rr(25, 45) + h.power * 0.4, this.id, m.levels[f + 1] - y - SLAB);
+          // One fire per opening feeds the tongues; the rest burn inside.
+          if (fire.owner === this.id) fire.lips = lit ? (fire.lips ?? []) : this.lips(fire.pos, h.n, r);
           lit++; break;
         }
       }
@@ -315,6 +317,21 @@ export class Building {
     }
   }
 
+  /** Points along the top edge of the opening around a fire, where flames escape. */
+  private lips(p: THREE.Vector3, n: THREE.Vector3, r: number): [number, number][] {
+    const out: [number, number][] = [];
+    const N = clamp(Math.round(r * 1.2), 3, 6);
+    for (let i = 0; i < N; i++) {
+      const u = ((i + rr(0.2, 0.8)) / N - 0.5) * r * 1.8;
+      const l = this.m.local(_v.set(p.x - n.z * u + n.x * 0.3, p.y, p.z + n.x * u + n.z * 0.3));
+      // Highest open point in this column, so stray chips in the edge don't count.
+      let top = -1, open = 0;
+      for (let y = 0.3; y < 18; y += 0.25) if (this.field.sdf(l.x, l.y + y, l.z) < 0) { top = y; open++; }
+      if (open > 5) out.push([u, top]);
+    }
+    return out;
+  }
+
   private carve(lp: THREE.Vector3, ln: THREE.Vector3, r: number, h: Hit, glassR: number) {
     const m = this.m, depthIn = r * 0.35;
     // Stretch the breach irregularly; larger ones tear out whole bays between floor lines.
@@ -324,7 +341,7 @@ export class Building {
       const y0 = m.levels[f0] + 0.3, y1 = m.levels[f1 + 1] - 0.5;
       rad = clamp(r * 0.6, 1.5, 3.5);
       cy = (y0 + y1) / 2; tall = Math.max(0, ((y1 - y0) / 2) * 0.85 - rad);
-      along = Math.max(0.2, r * rr(0.75, 1.15) - rad); deep = Math.max(0, r * 0.9 - rad);
+      along = Math.max(0.2, r * rr(0.75, 1.15) - rad); deep = Math.max(0, r * 0.5 - rad);
     }
     const ax = Math.abs(ln.x), az = Math.abs(ln.z);
     const w: Wound = {
@@ -515,7 +532,7 @@ export class Building {
       this.spills.splice(this.spills.indexOf(old), 1);
     }
     const k = Math.cbrt(vol);
-    const height = clamp(k * 0.45, 0.6, 5), hx = clamp(Math.max(width, k * 1.2), 1.8, 14), hz = clamp(k * 0.65, 1.2, 7);
+    const height = clamp(k * 0.55, 0.7, 5), hx = clamp(Math.max(width * 0.9, k * 1.1), 1.8, 14), hz = clamp(k * 0.6, 1.2, 7);
     // local +z points away from the wall
     const pile = this.pile({ cx: x + nx * hz, cz: z + nz * hz, c: nz, s: -nx, ring: null, hx, hz, height, spill: hz * 0.9 + 1, stumps: false, talus: true,
       char: look.soot * 0.25, glow: look.glowAmt > 1 && look.index !== 3 ? new THREE.Color(look.glow).multiplyScalar(look.glowAmt * 0.3) : null, frost: look.index === 4 }, from);
@@ -693,7 +710,7 @@ export class Building {
     C.hold = mode === 'progressive' ? 0.3 : 0.5;
     // initial blast of dust and glass at the failure line
     this.ringBurst(y0 + 1.5, 1.4, dust);
-    if (mode !== 'topple' && y0 - m.bottom < 25) H.fx.channel(m.world(0, m.bottom, 0), m.radius, clamp(40 + m.height * 0.8, 40, 140), clamp(m.radius * 0.45, 6, 12), dust);
+    if (mode !== 'topple' && y0 - m.bottom < 25) H.fx.channel(m.world(0, m.bottom, 0), m.radius, clamp(50 + m.height * 0.8, 50, 150), clamp(m.radius * 0.55, 7, 14), dust);
     if (this.burning && h.explosive) H.fx.explosion(m.world(0, y0 + 3, 0), clamp(width * 0.4, 6, 16));
   }
 
@@ -813,21 +830,20 @@ export class Building {
     if (C.mode === 'pancake' && fl > C.steps) {
       C.steps = fl;
       if (fl % (m.floors > 30 ? 3 : m.floors > 14 ? 2 : 1) === 0) this.ringBurst(C.y0 + 1.5, 0.9, dust);
-      if (fl % 6 === 3) this.shed(C);
     }
     C.emit -= dt;
     if (C.emit <= 0) {
       C.emit = 0.6;
       const g = m.world(0, C.y0, 0);
-      const s = clamp(m.radius * 0.55, 6, 18);
-      if (C.f0 === 0 || C.y0 < 25) fx.surge(g, m.radius * 0.8, 16, 10 + Math.min(16, m.height * 0.15), s, dust, 12);
+      const s = clamp(m.radius * 0.6, 6, 20);
+      if (C.f0 === 0 || C.y0 < 25) fx.surge(g, m.radius * 0.8, 18, 12 + Math.min(18, m.height * 0.18), s, dust, 13);
       if (C.drop > 6) fx.plume(g, m.radius * 0.7, Math.min(C.drop * 0.6, 50), 8, s, dust, 12);
       fx.shake(g, 0.5, 0.8, 150 + m.height * 3);
     }
     if (least > C.len + Math.min(30, this.src.top - m.height) + 2 || C.t > 30) {
       const g = m.world(0, C.y0, 0);
       const s = clamp(m.radius * 0.65, 7, 22);
-      fx.surge(g, m.radius * 0.7, 44, 14 + Math.min(18, m.height * 0.18), s, dust, 16);
+      fx.surge(g, m.radius * 0.7, 50, 15 + Math.min(20, m.height * 0.2), s, dust, 16);
       fx.plume(g, m.radius * 0.8, clamp(m.height * 0.4, 10, 70), 32, s, dust, 16);
       fx.shake(g, 0.8, 1.5, 200 + m.height * 3);
       if (C.f0 > 0) {
@@ -841,25 +857,6 @@ export class Building {
       } else H.crush(g, m.radius + 8, 30, this.byPlayer, this.id);
       this.finishCollapse();
     }
-  }
-
-  /** Peel a slab of facade off the falling mass. */
-  private shed(C: Collapse) {
-    const { m, H } = this;
-    if (H.activePieces() >= H.B.pieces + 2) return;
-    const y = C.y0 + C.drop + (C.len - C.drop) * rr(0.3, 0.8);
-    if (y > C.y0 + C.len - 4) return;
-    const t = m.tierAt(y), [x, z] = t.ring[(R() * t.ring.length) | 0];
-    const s = clamp(m.radius * 0.3, 3, 8);
-    const u = this.cloneUniforms();
-    u.u.dxClip.value.set(-1e5, 1e5, 1, this.shell.u.u.dxClip.value.w);
-    u.u.dxKeepA.value.set(x, y, z, 1); u.u.dxKeepB.value.set(s, s * 1.2, s, 1.5);
-    const p = this.makePiece(u, new THREE.Vector3(x * 0.9, y, z * 0.9), s, s, y - s, y + s);
-    p.pivot.position.y -= C.drop;
-    const o = m.dirWorld(x, z).normalize();
-    p.vel.copy(o).multiplyScalar(rr(3, 6)); p.vel.y = -C.vel - 2;
-    p.spin.crossVectors(UP, o).multiplyScalar(rr(0.6, 1.4));
-    p.probes = [new THREE.Vector3(0, -s * 0.5, 0)];
   }
 
   private splitTower(C: Collapse, U: Piece) {

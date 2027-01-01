@@ -126,7 +126,7 @@ void main(){
   float al = clamp((P.a - er * (.35 + nz * .9)) / max(1. - er * .6, .2), 0., 1.);
   float inCloud = vS.z;
   // Cloud members get feathered rims so neighbours melt together.
-  al = mix(al, smoothstep(.0, .8, al) * smoothstep(1.05, .6, length(vUv)), inCloud * .6);
+  al = mix(al, smoothstep(.0, .9, al) * smoothstep(1.05, .5, length(vUv)), inCloud * .7);
   al *= vC.a;
   al *= softFade(vW.y, max(vW.z * mix(.6, .9, inCloud), .4));
   al *= smoothstep(0., max(vW.z * .3, .3), vW.x - vM.w);
@@ -139,8 +139,8 @@ void main(){
   // Inside a cloud, flatten each puff's own shading and let the shared gradient dominate.
   float macro = texture(tNoise, vWP.xz * .012 + vWP.y * .017 + uTime * .004).r;
   float crown = smoothstep(0., 45., vW.x - vM.w);
-  l2 = mix(l2, (.08 + lit * lit * 1.7 + lit * .2) * (.65 + .7 * macro) * mix(.75, 1.15, crown), inCloud);
-  amb = mix(amb, (.1 + amb * .85) * mix(.7, 1.1, crown), inCloud);
+  l2 = mix(l2, (.18 + lit * lit * 1.1 + lit * .4) * (.75 + .5 * macro) * mix(.7, 1.15, crown), inCloud);
+  amb = mix(amb, (.2 + amb * .75) * mix(.7, 1.1, crown), inCloud);
   vec3 col = vC.rgb * (uSun * l2 * vS.x + uSky * (amb * 1.2 + .25) + uGround * (low * .6 + .1));
   col += vC.rgb * uSun * vS.x * pow(max(-L.z, 0.), 4.) * (1. - P.a) * .8;
   col += vG.rgb * (low * .9 + N.b * .5 + .15) * uEmit;

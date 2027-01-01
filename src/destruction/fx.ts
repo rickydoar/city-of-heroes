@@ -12,6 +12,8 @@ export interface Fire {
   owner: number; light: Light | null; sound: SoundHandle | null; seed: number; floor: number;
   /** Height of the opening above pos for fires inside a wall breach. */
   gap: number;
+  /** Roots of tongues along the top of the opening: offset along the wall and height above pos. */
+  lips?: [number, number][];
 }
 
 const _c = new THREE.Color(), _c2 = new THREE.Color(), _v = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Vector3();
@@ -122,15 +124,15 @@ export class Fx {
         // Three interleaved layers: a wide binding haze, rolling masses, and billows riding the front.
         const role = i % 5;
         const haze = role === 0, front = role >= 3;
-        const s = speed * lobe * (haze ? rr(0.35, 0.6) : front ? rr(0.75, 1.0) : rr(0.5, 0.8));
-        const sz = size * (haze ? rr(1.1, 1.4) : front ? rr(0.6, 0.95) : rr(0.85, 1.15));
+        const s = speed * lobe * (haze ? rr(0.3, 0.6) : front ? rr(0.8, 1.1) : rr(0.55, 0.9));
+        const sz = size * (haze ? rr(1.2, 1.5) : front ? rr(0.65, 1.0) : rr(0.95, 1.3));
         const r0 = radius * rr(0.6, 1.0);
         _c.copy(color).multiplyScalar(rr(0.94, 1.05));
         this.smoke.add({
           x: c.x + Math.cos(a) * r0, y: c.y + sz * (haze ? 0.4 : 0.4 + lift * 0.6), z: c.z + Math.sin(a) * r0,
           vx: dx * s, vy: rr(0.2, 1.5) * (size / 10), vz: dz * s,
-          s0: sz * 0.5, s1: sz * rr(1.15, 1.5), life: life * rr(0.8, 1.25), color: _c, alpha: haze ? 0.5 : 1,
-          drag: rr(0.55, 0.75), rise: rr(0.2, 0.9), floor: c.y - sz * 0.2, shade, cloud,
+          s0: sz * 0.55, s1: sz * rr(1.3, 1.65), life: life * rr(0.8, 1.25), color: _c, alpha: haze ? 0.6 : 0.95,
+          drag: rr(0.45, 0.65), rise: rr(0.2, 0.9), floor: c.y - sz * 0.2, shade, cloud,
           mass: !front, soft: false, aspect: haze ? 1.8 : front ? 1 : 1.35, spin: rr(-0.4, 0.4), wind: 0.6, fadeIn: 0.06, delay: rr(0, 0.5),
         });
         continue;
@@ -168,21 +170,21 @@ export class Fx {
     const order = open.map((v, i) => i).sort((a, b) => open[b] - open[a]);
     const picked: number[] = [];
     for (const i of order) {
-      if (picked.length >= 4 || open[i] < radius + 20) break;
+      if (picked.length >= 5 || open[i] < radius + 20) break;
       if (picked.every((j) => Math.min(Math.abs(i - j), N - Math.abs(i - j)) >= 3)) picked.push(i);
     }
     for (const i of picked) {
       const a = (i / N) * 6.283, dx = Math.cos(a), dz = Math.sin(a);
       const dist = Math.min(reach, open[i] - radius * 0.5), drag = 0.35;
-      const k = this.n(14, c);
+      const k = this.n(18, c);
       for (let j = 0; j < k; j++) {
-        const lead = j / k, sp = dist * drag * (1.15 - lead * 0.7) * rr(0.9, 1.1);
-        const side = rr(-1, 1) * size * 0.6, sz = size * rr(0.8, 1.3) * (1 + lead * 0.3);
+        const lead = j / k, sp = dist * drag * (1.1 - lead * 0.8) * rr(0.9, 1.1);
+        const side = rr(-1, 1) * size * (0.7 + lead * 0.6), sz = size * rr(0.9, 1.35) * (1 + lead * 0.5);
         _c.copy(color).multiplyScalar(rr(0.95, 1.05));
         this.smoke.add({
           x: c.x + dx * radius * 0.7 - dz * side, y: c.y + sz * rr(0.4, 0.9), z: c.z + dz * radius * 0.7 + dx * side,
-          vx: dx * sp, vy: rr(0, 1), vz: dz * sp, s0: sz * 0.5, s1: sz * 1.3, life: life * rr(0.8, 1.2), color: _c, alpha: 1,
-          drag, rise: rr(0.2, 0.8), floor: c.y - sz * 0.3, mass: j % 3 !== 0, aspect: j % 3 ? 1.4 : 1, cloud: cl.id, wind: 0.5, delay: lead * 2.5, fadeIn: 0.05,
+          vx: dx * sp, vy: rr(0, 1), vz: dz * sp, s0: sz * 0.55, s1: sz * 1.5, life: life * rr(0.8, 1.2), color: _c, alpha: 0.95,
+          drag, rise: rr(0.2, 0.8), floor: c.y - sz * 0.3, mass: j % 3 !== 0, aspect: j % 3 ? 1.4 : 1, cloud: cl.id, wind: 0.5, delay: 0.8 + lead * 2.5, fadeIn: 0.05,
         });
       }
     }
@@ -198,7 +200,7 @@ export class Fx {
       const core = i % 2 === 0;
       const r = (core ? Math.sqrt(R()) * 0.7 : rr(0.6, 1.05)) * radius * (1.15 - u * 0.45), h = u * height;
       _c.copy(color).multiplyScalar(rr(0.94, 1.05));
-      const sz = size * (core ? rr(1.0, 1.35) : rr(0.6, 1.0));
+      const sz = size * (core ? rr(1.1, 1.5) : rr(0.65, 1.05));
       this.smoke.add({
         x: c.x + Math.cos(a) * r, y: c.y + h + sz * 0.4, z: c.z + Math.sin(a) * r,
         vx: Math.cos(a) * rr(1, 3) * (size / 8), vy: rr(2, 5) * (0.6 + size / 12), vz: Math.sin(a) * rr(1, 3) * (size / 8),
@@ -282,7 +284,7 @@ export class Fx {
       const want = i < this.B.lights && f.pos.distanceTo(this.camPos) < 200;
       if (want && !f.light) {
         f.light = this.light(_v.copy(f.pos).addScaledVector(f.normal, 1.2).setY(f.pos.y + f.size * 0.8), 0xff7a30, 2, Math.min(30, 8 + f.size * 4), Infinity);
-        if (i === 0) try { f.sound = this.ctx.audio?.play('fire.burn', { at: f.pos.clone(), volume: 0.5, loop: true }) ?? null; } catch { /* optional */ }
+        if (i === 0) try { f.sound = this.ctx.audio?.play('fire.loop', { at: f.pos.clone(), volume: 0.5, loop: true }) ?? null; } catch { /* optional */ }
       } else if (!want && f.light) { f.light.release(); f.light = null; f.sound?.stop(1); f.sound = null; }
       if (i < 4) { this.smoke.glowPos[i].set(f.pos.x, f.pos.y + f.size * 0.5, f.pos.z, f.size * 2.5 + 2); this.smoke.glowCol[i].set(0.5, 0.17, 0.04).multiplyScalar(Math.min(1, f.life / 5)); }
     });
@@ -296,7 +298,7 @@ export class Fx {
       if (dist > this.B.fxRange) continue;
       const wall = Math.abs(f.normal.y) < 0.5;
       const s = f.size * (0.4 + 0.6 * k);
-      f.acc += dt * (3 + f.size * 1.5) * Math.max(0.5, this.B.density) * (this.flames.load > 0.8 ? 0.4 : 1);
+      f.acc += dt * (3 + f.size * 1.5 + (f.lips?.length ?? 0) * 1.1) * Math.max(0.5, this.B.density) * (this.flames.load > 0.8 ? 0.4 : 1);
       const nx = f.normal.x, nz = f.normal.z;
       while (f.acc >= 1) {
         f.acc -= 1;
@@ -308,15 +310,16 @@ export class Fx {
           const gap = f.gap || 2.5;
           const tx = -nz * a, tz = nx * a;
           const roll = R();
-          if (roll < 0.65) {
+          if (roll < (f.lips ? 0.8 : 0.65) && f.lips?.length !== 0) {
             // Tongues curl out under the lintel and up the facade, each from one of a few roots so they stay distinct.
-            const roots = Math.max(2, Math.round(f.size * 1.3)), ri = (R() * roots) | 0;
+            const roots = f.lips?.length || Math.max(2, Math.round(f.size * 1.3)), ri = (R() * roots) | 0;
             const jit = Math.sin(ri * 12.9 + f.seed) * 0.5;
-            const u = ((ri + 0.5) / roots - 0.5) * f.size * 2 + jit * 0.4;
-            const inset = rr(0.3, 0.7), reach = inset + rr(0.6, 1.1);
-            x = f.pos.x - nz * u - nx * inset; z = f.pos.z + nx * u - nz * inset; y = f.pos.y + gap * (0.45 + jit * 0.4);
-            h = (2.4 + (0.5 + Math.sin(ri * 7.1 + f.seed) * 0.5) * 2.6) * rr(0.85, 1.15) * (0.55 + k * 0.45);
-            this.flames.add(kind, x, y, z, h * rr(0.2, 0.27), h, rr(1.2, 1.9), gain, { bx: nx * reach, bz: nz * reach, heat, a: 0.95 });
+            const lip = f.lips?.[ri];
+            const u = (lip ? lip[0] : ((ri + 0.5) / roots - 0.5) * f.size * 2) + jit * 0.3;
+            const inset = rr(0.2, 0.6), reach = inset + rr(0.8, 1.3);
+            x = f.pos.x - nz * u - nx * inset; z = f.pos.z + nx * u - nz * inset; y = f.pos.y + (lip ? lip[1] - rr(1.2, 1.9) : gap * (0.45 + jit * 0.4));
+            h = (2.8 + (0.5 + Math.sin(ri * 7.1 + f.seed) * 0.5) * 3.2) * rr(0.85, 1.15) * (0.55 + k * 0.45);
+            this.flames.add(kind, x, y, z, h * rr(0.19, 0.25), h, rr(1.2, 1.9), gain, { bx: nx * reach, bz: nz * reach, heat, a: 0.95 });
           } else if (roll < 0.93) {
             // burning contents deeper in the room
             const inset = rr(0.8, 3);
@@ -341,9 +344,9 @@ export class Fx {
         f.smokeAcc -= 1;
         const big = f.size;
         this.smoke.add({
-          x: f.pos.x + f.normal.x * (wall ? 1.2 : 0) + rr(-0.4, 0.4) * big, y: f.pos.y + (wall ? (f.gap || 2.5) + 3.5 : s * 2.2 + 1), z: f.pos.z + f.normal.z * (wall ? 1.2 : 0) + rr(-0.4, 0.4) * big,
-          vx: f.normal.x * 1.2 + rr(-0.5, 0.5), vy: rr(3, 5) + big * 0.6, vz: f.normal.z * 1.2 + rr(-0.5, 0.5),
-          s0: big * 0.5 + 0.4, s1: big * rr(2, 3.2) + 2.5, life: rr(6, 10) + big, color: _c.copy(SMOKE).multiplyScalar(rr(0.7, 1.8)), alpha: 0.75 * (0.4 + 0.6 * k),
+          x: f.pos.x + f.normal.x * (wall ? 1.5 : 0) + rr(-0.4, 0.4) * big, y: f.pos.y + (wall ? (f.lips?.[0]?.[1] ?? (f.gap || 2.5)) + 2.5 : s * 2.2 + 1), z: f.pos.z + f.normal.z * (wall ? 1.5 : 0) + rr(-0.4, 0.4) * big,
+          vx: f.normal.x * 2.2 + rr(-0.5, 0.5), vy: rr(3, 5) + big * 0.6, vz: f.normal.z * 2.2 + rr(-0.5, 0.5),
+          s0: big * 0.5 + 0.4, s1: big * rr(2, 3.2) + 2.5, life: rr(6, 10) + big, color: _c.copy(SMOKE).multiplyScalar(rr(0.7, 1.8)), alpha: 0.65 * (0.4 + 0.6 * k),
           drag: 0.5, rise: 3 + big * 0.5, soft: R() < 0.4, wind: 1.2, fadeIn: 0.15, heat: 0.1, shade: 0.8,
         });
       }
