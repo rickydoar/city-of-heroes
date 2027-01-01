@@ -154,16 +154,14 @@ export function shroud(ctx: GameContext, at: Vec3, R: number, dur: number) {
         fx.s(i % 2 ? 'burst' : 'puff', ring(g, a, 2, 1.2), { v: polar(a, R * rnd(2.2, 3.2), rnd(0.5, 3)), drag: 2.5, s0: 2, s1: rnd(5, 7), life: rnd(1.8, 2.8), col: INK, a: 0.9, em: GLOW, heat: i % 4 ? 0 : 0.6, cool: 0.4, fadeIn: 0.03 });
       }
       for (let i = 0; i < 12; i++) { const a = i * 0.52 + rnd(-0.2, 0.2); fx.stream(ring(g, a, 2, 0.3), ring(g, a, R * rnd(0.9, 1.2), rnd(1, 4)), { c: 0x0a0810, style: 'ink', w: 1.2, life: 0.8, grow: 0.15, speed: 3, wobble: 0.8, I: 0.7, bow: V(0, 1.5, 0), shape: (u) => 1.2 - u }); }
-      fx.crawl(g, R, 8, GLOW, { w: 0.6, life: 0.4 });
       fx.flow('wall', g, { mode: 4, c1: GLOW, c3: 0x0a0810, p: 1.5, q: 0.9, speed: 0.8, spin: 0.2, tiles: 6, life: 1, fadeIn: 0, fadeOut: 0.7, tick: (s, _, k) => { const r = R * (0.2 + 1.3 * out3(k)); s.obj.scale.set(r, 6 * (1 - k * 0.5), r); } });
-      front(fx, g, R * 1.6, GLOW, { life: 0.8, dust: INK, a: 0.8, I: 0.6 });
+      front(fx, g, R * 1.6, SHADE, { life: 0.8, dust: INK, a: 0.8, I: 0.4 });
       fx.shock(m, R * 1.8, { c: GLOW, I: 1.6, life: 0.8 });
-      fx.sparks(m, GLOW, 90, R * 3, { flat: true, life: 0.8, size: 0.06, len: 2, grav: 2 });
+      fx.sparks(m, GLOW, 50, R * 3, { flat: true, life: 0.8, size: 0.06, len: 2, grav: 2 });
       fx.motes(m, GLOW, 70, R * 1.2, { life: 3, size: 0.1, grav: 0.5 });
       fx.debris(g, 20, 16, 0.3, { em: GLOW, heat: 1.2, char: 0.8 });
-      fx.lamp(up(g, 5), GLOW, 2, 30, 0.8);
     },
-    zone: (g: Vec3, r: number, life: number) => fallout(fx, g, r, life, GLOW, { c2: SHADE, mode: 3, I: 0.9, mist: INK }),
+    zone: (g: Vec3, r: number, life: number) => fallout(fx, g, r, life, GLOW, { c2: SHADE, mode: 3, I: 0.6, mist: INK }),
     stop: () => sc.stop(),
   };
 }
