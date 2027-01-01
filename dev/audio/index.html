@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," />
+<title>Audio lab · Superhuman San Francisco</title>
+<style>
+  :root { --bg: #0d1017; --panel: #151a24; --line: #262d3b; --fg: #e8e4da; --dim: #8b93a5; --acc: #ffb35c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-serif; }
+  header { display: flex; gap: 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; flex-wrap: wrap; }
+  h1 { font-size: 15px; margin: 0; letter-spacing: .04em; color: var(--acc); }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--dim); margin: 0 0 8px; }
+  main { display: grid; grid-template-columns: 380px 1fr; gap: 14px; padding: 14px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  button { background: #202736; color: var(--fg); border: 1px solid #313a4d; border-radius: 5px; padding: 4px 8px; margin: 2px; cursor: pointer; font: inherit; font-size: 12px; }
+  button:hover { border-color: var(--acc); }
+  button.on { background: var(--acc); color: #111; border-color: var(--acc); }
+  input[type=text] { background: #0d1017; color: var(--fg); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; width: 100%; font: inherit; }
+  label { display: flex; align-items: center; gap: 8px; color: var(--dim); margin: 3px 0; }
+  label span { width: 80px; } label input { flex: 1; }
+  canvas { width: 100%; display: block; border-radius: 6px; background: #0a0d12; }
+  #log { font: 11px/1.5 ui-monospace, monospace; height: 180px; overflow: auto; color: var(--dim); white-space: pre; }
+  #log .x { color: #e07a6a; } #log .a { color: #8fd18f; }
+  .grp { margin-bottom: 10px; } .grp b { display: inline-block; width: 100px; color: var(--acc); font-weight: 600; vertical-align: top; padding-top: 5px; }
+  .grp div { display: inline-block; width: calc(100% - 110px); }
+  #status { color: var(--dim); margin-left: auto; font-family: ui-monospace, monospace; font-size: 12px; }
+  #match { margin-top: 6px; color: var(--acc); min-height: 18px; }
+  aside { position: sticky; top: 64px; align-self: start; max-height: calc(100vh - 70px); overflow: auto; }
+</style>
+</head>
+<body>
+<header><h1>SUPERHUMAN SF · AUDIO LAB</h1><button id="unlock">Click to enable audio</button><button id="stop">Stop all</button><span id="status">locked</span></header>
+<main>
+<aside>
+  <section><canvas id="scope" width="700" height="220"></canvas></section>
+  <section><h2>Name matching</h2><input id="q" type="text" placeholder="Try: frostNova_big, kaiju scream, ui.lvlUp" /><div id="match"></div></section>
+  <section><h2>Music</h2><div id="music"></div><label><span>intensity</span><input id="int" type="range" min="0" max="1" step="0.01" value="0.6"></label></section>
+  <section><h2>Mix</h2><div id="mix"></div></section>
+  <section><h2>Ambience</h2><div id="amb"></div></section>
+  <section><h2>Position (click to place source)</h2><canvas id="field" width="700" height="360"></canvas><label><input type="checkbox" id="pos" style="flex:none"> play positioned</label></section>
+  <section><h2>Game events</h2><div id="events"></div><div id="log"></div></section>
+</aside>
+<div><section><input id="filter" type="text" placeholder="Filter sounds" /></section><section id="lib"></section></div>
+</main>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>
