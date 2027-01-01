@@ -87,8 +87,16 @@ ${COMMON}
 float fres(float p){ return pow(1.-sat(abs(dot(normalize(vN),normalize(vV)))),p); }
 `;
 
+export const DEPTH = /* glsl */ `
+uniform sampler2D uDepth; uniform float uHasDepth; uniform vec2 uNearFar; uniform vec2 uRes; uniform float uGain;
+/** View depth of the opaque scene at uv. */
+float sceneZ(vec2 uv){ float d=texture2D(uDepth,uv).r; return uNearFar.x*uNearFar.y/(uNearFar.y-d*(uNearFar.y-uNearFar.x)); }
+/** Fade where a sprite meets geometry. */
+float softZ(float w){ if(uHasDepth<.5) return 1.; return sat((sceneZ(gl_FragCoord.xy/uRes)-1./gl_FragCoord.w)/w); }
+`;
+
 export const FLIP = /* glsl */ `
-uniform sampler2D uSmoke; uniform sampler2D uWisp; uniform sampler2D uBurst; uniform sampler2D uExpl; uniform sampler2D uPlasma; uniform sampler2D uPlasma2;
+${DEPTH}uniform sampler2D uSmoke; uniform sampler2D uWisp; uniform sampler2D uBurst; uniform sampler2D uExpl; uniform sampler2D uPlasma; uniform sampler2D uPlasma2;
 vec2 cell(vec2 uv, float f, float n){ f=mod(f,n*n); vec2 c=vec2(mod(f,n), n-1.-floor(f/n)); return (c+clamp(uv,.01,.99))/n; }
 vec3 flip(sampler2D s, vec2 uv, float f, float n){ float i=floor(f); return mix(texture2D(s,cell(uv,i,n)).rgb, texture2D(s,cell(uv,i+1.,n)).rgb, fract(f)); }
 vec3 flip1(sampler2D s, vec2 uv, float f, float n){ f=clamp(f,0.,n*n-1.001); float i=floor(f); return mix(texture2D(s,cell(uv,i,n)).rgb, texture2D(s,cell(uv,min(i+1.,n*n-1.),n)).rgb, fract(f)); }

@@ -41,9 +41,9 @@ void main(){
   p.y-=.5*aMisc.w*age*age; vel.y-=aMisc.w*age;
   if(aSwirl.w!=0.||aExt.z!=0.){
     vec3 r=p-aSwirl.xyz; float a=aSwirl.w*age*(1.+aExt.z*t*1.5); float c=cos(a),s=sin(a);
-    float sc=max(0.,1.-aExt.z*t*t);
-    r.xz=mat2(c,-s,s,c)*r.xz*sc; if(aExt.z>0.) r.y*=sc;
-    p=aSwirl.xyz+r; vel+=vec3(r.z,0.,-r.x)*aSwirl.w - r*aExt.z*2.;
+    float sc=max(0.,1.-aExt.z*t*(.4+.6*t));
+    r.xz=mat2(c,-s,s,c)*r.xz*sc; if(aExt.z>0.) r.y*=sc*sc;
+    p=aSwirl.xyz+r; vel+=vec3(r.z,0.,-r.x)*aSwirl.w*(1.+aExt.z*t*3.) - r*aExt.z*1.5/life;
   }
   float size=mix(aMisc.x,aMisc.y,1.-(1.-t)*(1.-t));
   vec4 mv=viewMatrix*vec4(p,1.);
@@ -67,7 +67,7 @@ void main(){
   float fade=smoothstep(0.,.06,t)*(1.-smoothstep(.5,1.,t));
   if(sh==8||sh==9) fade=smoothstep(0.,.03,t)*(1.-smoothstep(.7,1.,t));
   if(sh==2||sh==11) fade=smoothstep(0.,.15,t)*(1.-smoothstep(.4,1.,t));
-  fade*=smoothstep(size*.3,size*1.2+1.,-mv.z);
+  fade*=smoothstep(size*.6,size*2.+1.5,-mv.z);
   vCol=vec4(mix(aCol.rgb,aCol2.rgb,t),aCol2.w*fade); vLo=aCol2.rgb;
   gl_Position=projectionMatrix*mv;
 }`;
@@ -104,7 +104,7 @@ void main(){
     vec3 f=flip1(uExpl,uv,vAge*16.,5.); float m=f.b*f.g+f.r*f.g*.3;
     a=m*1.5*edge; c=heat(m*1.3,vLo/max(I,1e-3),c/max(I,1e-3))*I;
   } else { float f=max(0.,1.-r); a=exp(-r*r*12.)*.8+f*f*f*.15; }
-  gl_FragColor=vec4(c*a*vCol.a,1.);
+  gl_FragColor=vec4(c*a*vCol.a*uGain,1.);
 #else
   if(s==12){ float n=nz(vec2(vUv.y*.4+vSeed*7.,vSeed*3.)).g; a=exp(-vUv.x*vUv.x*6.)*smoothstep(1.,.2,abs(vUv.y))*(.4+n); gl_FragColor=vec4(c*(uAmb+uSunCol*.5),sat(a*vCol.a)); return; }
   vec3 f;
@@ -117,7 +117,7 @@ void main(){
   a=f.g*er*(s==8||s==9?smoothstep(.5,.4,max(abs(vUv.x),abs(vUv.y))*.5):edge);
   if(s==9){ float I=max(vLo.r,max(vLo.g,max(vLo.b,1e-3))); c=c*lit(f.r*2.,f.g)*(.4+f.r*1.6)+heat(f.b*1.25,vLo/I*.8,mix(vLo/I,vec3(1.),.25))*f.b*f.b*I*2.5; }
   else c=c*lit(f.r,f.g)*(.35+f.r*1.1);
-  if(s!=10) a*=smoothstep(-1.,-.35,vQ.y);
+  if(s!=10) a*=uHasDepth>.5?softZ(vSize*.8+.2):smoothstep(-1.,-.35,vQ.y);
   gl_FragColor=vec4(c,sat(a*vCol.a));
 #endif
 }`;

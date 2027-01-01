@@ -10,7 +10,7 @@ import { geo } from './fx/geometry';
 import { WARP } from './gravity';
 import { TK } from './telekinesis';
 
-const ION = pal('#9fd4ff', '#3f6fd8', 2.6);
+const ION = pal('#4f9dff', '#2450d0', 1.8);
 const ICE = pal('#cfeeff', '#5d9cc8', 1.8);
 const VOLT = pal('#d6e4ff', '#6d86e0', 3);
 const STONE = pal('#d8c3a5', '#7a6650', 1.4, true);
@@ -37,15 +37,16 @@ const lance = (len: number) => { const m = new THREE.Mesh(geo('shard'), assets.i
 
 export const synergies: SynergyDef[] = [
   synergy('orbitalBarrage', 'Orbital Barrage', ['telekinesis', 'energy'], 'orbit', 'Gather a dozen spheres of energy into orbit around you, then send them down on every enemy near your aim.', ION, 'energy', { act: { cd: 18, cost: 35, anim: 'castUp', cast(k) {
-    const n = 12, ts = targets(k, n);
+    const n = 12, ts = targets(k, n), f = k.fwd(), r = k.right();
     for (let i = 0; i < n; i++) {
-      const o = own(k, orb(k.fx, k.chest(), ION, 0.4, 6, { light: i === 0 }));
+      const o = own(k, orb(k.fx, k.chest(), ION, 0.24, 6, { light: i === 0, power: 0.45 }));
       const hold = 0.8 + i * 0.09;
-      k.during(hold, (_s, _dt, t) => { const a = (i / n) * 6.283 + t * 4; o.pos.copy(k.chest()).add(V(Math.cos(a) * 3, 1 + Math.sin(a * 2) * 0.6 + (i % 2), Math.sin(a) * 3)); }, () => {
+      // An upright wheel ahead of the hero keeps the spheres clear of the camera.
+      k.during(hold, (_s, _dt, t) => { const a = (i / n) * 6.283 + t * 3, R = (i % 2 ? 2.2 : 3) * easeOut(t * 3); o.pos.copy(k.chest()).addScaledVector(f, 2 + (i % 2) * 0.8).addScaledVector(r, Math.cos(a) * R * 1.2); o.pos.y += 2.2 + Math.sin(a) * R * 0.8; }, () => {
         if (k.disposed) return o.stop();
         const { e, p } = ts[i];
-        k.shoot({ from: o.pos, to: p, home: e, speed: 55, curve: V(rand(-20, 20), 40, rand(-20, 20)), turn: 5, color: ION, trail: 0.3, draw: (q) => { o.pos.copy(q); },
-          hit: (q) => { o.stop(); k.blast(q, 5, 16, { c: ION, fx: false, destr: 15 }); k.fx.explode(q, ION, 3, { quiet: i % 4 !== 0 }); } });
+        k.shoot({ from: o.pos, to: p, home: e, speed: 55, curve: r.clone().multiplyScalar(rand(-25, 25)).addScaledVector(f, 20).setY(rand(25, 40)), turn: 6, color: ION, trail: 0.2, draw: (q) => { o.pos.copy(q); },
+          hit: (q) => { o.stop(); k.blast(q, 5, 16, { c: ION, fx: false, destr: 15 }); if (i % 3 === 0) k.fx.explode(q, ION, 2.5, { quiet: i % 6 !== 0 }); else k.fx.impact(q, ION, 1.5); } });
       });
     }
   } } }),
@@ -55,14 +56,14 @@ export const synergies: SynergyDef[] = [
     for (let i = 0; i < n; i++) {
       const a = (i / (n - 1) - 0.5) * 2.6, from = k.chest().addScaledVector(r, Math.sin(a) * 3.5).add(V(0, 1 + Math.cos(a) * 2.5, 0));
       const m = lance(3); m.position.copy(from); m.quaternion.setFromUnitVectors(UP, ts[i].p.clone().sub(from).normalize()); k.fx.root.add(m);
-      k.fx.smokePuff(from, 0.8, 2, 0xc8dcea, { alpha: 0.3, life: 0.8 });
+      k.fx.smokePuff(from, 0.6, 1, 0xc8dcea, { alpha: 0.2, life: 0.8, shape: 'haze' });
       const wait = 0.5 + i * 0.07;
       k.during(wait, (s) => { m.scale.setScalar(easeOut(s * 2) + 0.01); }, () => {
         m.removeFromParent(); if (k.disposed) return;
         missile(k, m, from, ts[i].p, { home: ts[i].e, speed: 70, align: true, trail: 0.25, hit: (p, e) => {
           if (e) k.hit(e, 18, { status: ['freeze', 2.5] });
           k.aoe(p, 3.5, 6, { status: ['chill', 3, 0.4], destr: 10 });
-          k.fx.burst(p, ICE, { n: 24, shape: 'shard', speed: 12, size: 0.25, grav: 15, life: 0.7, alpha: 0.5 }); k.fx.smokePuff(p, 1.5, 3, 0xc8dcea, { alpha: 0.35, speed: 3 });
+          k.fx.burst(p, ICE, { n: 24, shape: 'shard', speed: 12, size: 0.25, grav: 15, life: 0.7, alpha: 0.5 }); k.fx.smokePuff(p, 1.5, 2, 0xc8dcea, { alpha: 0.3, speed: 3, shape: 'haze' });
           if (i % 3 === 0) { const g = k.ground(p); k.fx.spikes(g, 5, 2, 2.2, 2.5); k.fx.decal('frost', g, ICE, 4, 5); }
         } });
       });
@@ -73,8 +74,8 @@ export const synergies: SynergyDef[] = [
   synergy('teslaPuppets', 'Tesla Puppets', ['telekinesis', 'lightning'], 'bolt', 'Hoist a group of enemies into the air and run a current through them. Lightning jumps between the bodies and out to anyone nearby.', VOLT, 'electric', { act: { cd: 18, cost: 35, anim: 'lift', cast(k) {
     const at = k.aimGround(50); let fs = k.nearest(at, 18).slice(0, 8); if (!fs.length) fs = k.nearest(k.pos, 45).slice(0, 8); if (!fs.length) return false;
     fs.forEach((e) => k.lift(e, rand(4, 7), 4, 20, (p) => { k.fx.impact(p, VOLT, 2.5); }));
-    fs.forEach((e) => k.status(e, 'shock', 4));
-    const L = k.fx.light(k.center(fs[0]), VOLT.a, 150, 30, 4);
+    fs.forEach((e) => { k.status(e, 'shock', 4); k.status(e, 'stun', 4); });
+    const L = k.fx.light(k.center(fs[0]), VOLT.a, 60, 30, 4);
     k.zone(4, 0.3, () => {
       const live = fs.filter((e) => e.alive); if (!live.length) return;
       k.fx.bolt(k.sock('handR'), k.center(live[0]), VOLT, 0.18, 0.2); k.fx.sound('lightning.chain', k.center(live[0]), 0.6);

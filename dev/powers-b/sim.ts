@@ -43,8 +43,8 @@ export function createSim(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
     },
     light(p, c, i, r, d) {
       const s = lights.find((x) => !x.busy) ?? lights[0];
-      s.busy = true; s.l.position.copy(p); s.l.color.set(c); s.l.distance = r; s.i = i * 12; s.l.intensity = s.i; s.t = 0; s.d = d;
-      return { position: s.l.position, get intensity() { return s.i / 12; }, set intensity(v) { s.i = v * 12; }, release() { s.busy = false; s.l.intensity = 0; } };
+      s.busy = true; s.l.position.copy(p); s.l.color.set(c); s.l.distance = r; s.i = i * 6; s.l.intensity = s.i; s.t = 0; s.d = d;
+      return { position: s.l.position, get intensity() { return s.i / 6; }, set intensity(v) { s.i = v * 6; }, release() { s.busy = false; s.l.intensity = 0; } };
     },
   };
   ctx.audio = { play() { stats.sounds++; return { stop() {}, setPosition() {}, setVolume() {}, setPitch() {} }; }, setMusic() {}, setIntensity() {}, setVolume() {} };
@@ -192,10 +192,10 @@ export function createSim(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam
       stats.impacts++; stats.maxPower = Math.max(stats.maxPower, i.power); emit('world:impact', i);
       for (const b of live()) {
         const d = b.box.distanceToPoint(i.point); if (d > i.radius) continue;
-        const dmg = i.power * (1 - (d / i.radius) * 0.5) * 1.5; b.hp -= dmg;
+        const dmg = i.power * (1 - (d / i.radius) * 0.5) * 0.6; b.hp -= dmg;
         const at = b.box.clampPoint(i.point, V());
-        if (i.power > 8) { fx.debris(at, 6 + i.power / 4, 8, 0.35, { floor: 0 }); fx.smokePuff(at, 2 + i.power / 12, 5, 0x8a8078, { speed: 4, life: 2, alpha: 0.5 }); }
-        if (b.hp <= 0 || i.power >= 95) { b.fall = 0; for (let n = 0; n < 6; n++) fx.plume(V(b.x + (Math.random() - 0.5) * b.w, 0, b.z + (Math.random() - 0.5) * b.d), 9, 4); emit('world:destroyed', { kind: 'building', point: V(b.x, 0, b.z), size: b.h, byPlayer: true }); }
+        if (i.power > 8 && Math.random() < 0.5) { fx.debris(at, 4 + i.power / 6, 8, 0.3, { floor: 0 }); fx.smokePuff(at, 2 + i.power / 20, 2, 0x8a8078, { speed: 4, life: 2, alpha: 0.4 }); }
+        if (b.hp <= 0 || i.power >= 100) { b.fall = 0; for (let n = 0; n < 6; n++) fx.plume(V(b.x + (Math.random() - 0.5) * b.w, 0, b.z + (Math.random() - 0.5) * b.d), 9, 4); emit('world:destroyed', { kind: 'building', point: V(b.x, 0, b.z), size: b.h, byPlayer: true }); }
         else if (i.power >= 15) emit('world:destroyed', { kind: 'buildingPart', point: at, size: i.radius, byPlayer: true });
       }
       if (i.power >= 40) for (const q of props) {

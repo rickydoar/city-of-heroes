@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BaseKitModifier, BaseKitStats, BaseMove, BaseMoveEvent, DamageInfo, DamageType, Entity, GameContext, HeroAnim, HeroSocket, PowerId, PowerRuntime, Prop, StatusEffect, StatusId, SurfaceKind } from '@/contracts';
 import { powerScale } from '@/contracts';
+import { rubbleMesh } from '../fx/assets';
 import { clamp, easeIn, easeOut, getFx, lerp, rand, randDir, ringDir, UP, V, type Fx, type Live, type Pal } from '../fx/fx';
 
 export type Body = Prop | Entity;
@@ -34,6 +35,11 @@ export interface ShotOpts {
   color?: Pal; trail?: number; draw?: (p: THREE.Vector3, v: THREE.Vector3, t: number, dt: number) => void;
   hit?: (p: THREE.Vector3, e: Entity | null, n: THREE.Vector3) => void; noWorld?: boolean; life?: number;
 }
+
+/** Optional extras exposed by the real engine. */
+interface PlayerExtras { iframes?: number; sprinting?: boolean; drive?: unknown }
+interface CombatExtras { applyStatus?(t: Entity, s: StatusEffect): void }
+let uid = 0;
 
 interface Thrown { body: Body; t: number; last: THREE.Vector3; speed: number; done: (p: THREE.Vector3) => void }
 
@@ -74,7 +80,13 @@ export class Kit {
     this.pendingMod = mod;
     rt.onDispose(() => this.dispose());
     this.run((dt) => this.tick(dt));
+    if (rt.ctx.events.onAny) rt.onDispose(rt.ctx.events.onAny('kit:throwImpact', (e: { entity: Entity; point: THREE.Vector3 }) => {
+      const i = this.thrown.findIndex((t) => t.body === e.entity);
+      if (i >= 0) this.thrown.splice(i, 1)[0].done(e.point.clone());
+    }));
   }
+  private get px() { return this.p as unknown as PlayerExtras; }
+  private claimedMove: BaseMoveEvent | null = null;
   private pendingMod: BaseKitModifier | null;
   /** Register the aggregated modifier once all talents are installed. */
   commit() {
@@ -97,6 +109,8 @@ export class Kit {
   }
   private dispatch(map: typeof this.before, e: BaseMoveEvent, pre: boolean) {
     if (this.disposed) return;
+    // Moves replaced by someone else are theirs. Our own replacements still feed our follow-up hooks.
+    if (e.cancelled && (pre || this.claimedMove !== e)) return;
     if (e.move === 'throw') {
       const b = e.prop ?? e.targets?.[0] ?? this.ctx.kit.held() ?? this.lastHeld;
       if (pre) { if (b) this.lastHeld = b; }
@@ -108,6 +122,7 @@ export class Kit {
     }
     const lists = MELEE.includes(e.move) ? [map.melee, map[e.move]] : [map[e.move]];
     for (const l of lists) if (l) for (const f of l) f(e);
+    if (pre && e.cancelled) { this.claimedMove = e; if (e.move === 'dodge' && this.px.iframes !== undefined) this.px.iframes = Math.max(this.px.iframes, 0.3); }
   }
   private tick(dt: number) {
     const h = this.ctx.kit?.held?.();
@@ -118,6 +133,7 @@ export class Kit {
       const v = Math.max(sp, t.body.velocity.length());
       t.speed = Math.max(t.speed, v);
       t.last.copy(t.body.position);
+      if (isProp(t.body) && (t.body.health <= 0 || !t.body.object.parent)) { this.thrown.splice(i, 1); t.done(this.center(t.body)); continue; }
       if (t.t < 0.08) continue;
       const c = this.center(t.body);
       const near = this.foes(c, t.body.radius + 0.6).some((e) => e !== t.body);
@@ -159,7 +175,14 @@ export class Kit {
   /** Outgoing damage modifier (any source from the player). */
   outgoing(f: (t: Entity, i: DamageInfo) => void) { const tag = this.cur; this.mods.push((t, i) => { if (i.source === this.p && t !== this.p && !i.tags?.includes('proc')) { const c = this.cur; this.cur = tag; f(t, i); this.cur = c; } return i; }); }
   /** Incoming damage. Return false to negate. */
-  incoming(f: (i: DamageInfo) => boolean | void) { this.mods.push((t, i) => (t === this.p && f(i) === false ? null : i)); }
+  incoming(f: (i: DamageInfo) => boolean | void) {
+    this.mods.push((t, i) => {
+      if (t !== this.p) return i;
+      // Modifiers run before the engine's invulnerability check; don't spend defenses on hits that would miss.
+      if (this.p.invulnerable || !this.p.alive || ((this.px.iframes ?? 0) > 0 && !i.tags?.includes('dot'))) return i;
+      return f(i) === false ? null : i;
+    });
+  }
   onHurt(f: (src: Entity | undefined, dealt: number, i: DamageInfo) => void) { const w = this.wrap(f); this.rt.onDispose(this.ctx.events.on('entity:damaged', (e) => { if (e.target === this.p && e.dealt > 0) w(e.info.source, e.dealt, e.info); })); }
   onDealt(f: (t: Entity, dealt: number, i: DamageInfo) => void) { this.rt.onDispose(this.ctx.events.on('entity:damaged', (e) => { if (e.info.source === this.p && e.target !== this.p && e.dealt > 0 && !e.info.tags?.includes('proc')) f(e.target, e.dealt, e.info); })); }
   onKill(f: (t: Entity, i: DamageInfo) => void) { const w = this.wrap(f); this.rt.onDispose(this.ctx.events.on('entity:killed', (e) => { if (e.info.source === this.p && e.target.team !== 'player' && e.target.team !== 'civilian') w(e.target, e.info); })); }
@@ -249,7 +272,8 @@ export class Kit {
     const scaled = id === 'burn' || id === 'regen' || id === 'irradiated' || id === 'shield';
     return { id, duration, magnitude: scaled ? this.rt.dmg(mag) : mag, source: this.p, powerId: this.powerId };
   }
-  status(e: Entity, id: StatusId, dur: number, mag = 1) { if (e.alive) e.addStatus(this.statusOf([id, dur, mag])); }
+  apply(e: Entity, s: StatusEffect) { const c = this.ctx.combat as CombatExtras; if (c.applyStatus) c.applyStatus(e, s); else e.addStatus(s); }
+  status(e: Entity, id: StatusId, dur: number, mag = 1) { if (e.alive) this.apply(e, this.statusOf([id, dur, mag])); }
   hit(e: Entity, base: number, o: HitOpts = {}) {
     if (!e.alive) return 0;
     const i = this.info(base, { ...o, at: o.at ?? this.center(e) });
@@ -265,13 +289,27 @@ export class Kit {
   zap(e: Entity, base: number, o: HitOpts = {}) { return this.hit(e, base, { ...o, tags: ['proc', ...(o.tags ?? [])] }); }
   aoe(c: THREE.Vector3, r: number, base: number, o: AoeOpts = {}) {
     const i = this.info(base, { type: o.type, tags: ['aoe', ...(o.tags ?? [])] });
-    const hit = this.ctx.combat.damageArea({ ...i, center: c.clone(), radius: r, knockback: o.kb, lift: o.up, falloff: o.falloff ?? 0.3, status: o.status ? this.statusOf(o.status) : undefined, destruction: o.destr ?? clamp(base * 0.4 * (0.6 + this.m), 0, 100) });
+    const hit = this.ctx.combat.damageArea({ ...i, center: c.clone(), radius: r, knockback: o.kb, lift: o.up, falloff: o.falloff ?? 0.3, status: o.status ? this.statusOf(o.status) : undefined, destruction: this.budget(c, r, o.destr ?? clamp(base * 0.4 * (0.6 + this.m), 0, 100)) });
     if (o.pull) for (const e of hit) this.pull(e, c, o.pull);
     return hit;
   }
   /** Damage over time in an area without repeated destruction. */
   dot(c: THREE.Vector3, r: number, base: number, o: AoeOpts = {}) { return this.aoe(c, r, base, { falloff: 0, ...o, destr: o.destr ?? 0, tags: ['dot', 'proc', ...(o.tags ?? [])] }); }
-  smash(p: THREE.Vector3, r: number, power: number, dir?: THREE.Vector3, type = this.type) { this.ctx.destruction.impact({ point: p.clone(), radius: r, power: clamp(power, 0, 100), type, dir, byPlayer: true }); }
+  private hits: { p: THREE.Vector3; r: number; power: number; t: number }[] = [];
+  /** Each impact spawns its own debris, so drop weaker repeats that overlap a recent one. */
+  private budget(p: THREE.Vector3, r: number, power: number) {
+    power = clamp(power, 0, 100);
+    if (power <= 0) return 0;
+    const now = this.fx.time;
+    this.hits = this.hits.filter((h) => now - h.t < 0.5);
+    if (power < 60 && (this.hits.length > 10 || this.hits.some((h) => h.power >= power * 0.8 && h.p.distanceTo(p) < Math.max(h.r, r) * 0.6))) return 0;
+    this.hits.push({ p: p.clone(), r, power, t: now });
+    return power;
+  }
+  smash(p: THREE.Vector3, r: number, power: number, dir?: THREE.Vector3, type = this.type) {
+    power = this.budget(p, r, power);
+    if (power > 0) this.ctx.destruction.impact({ point: p.clone(), radius: r, power, type, dir, byPlayer: true });
+  }
   rubble(p: THREE.Vector3, kind: SurfaceKind = 'concrete', n = 10, speed = 10) { this.ctx.destruction.debris?.(p, kind, n, speed); }
   pull(e: Entity, c: THREE.Vector3, speed: number) {
     if (!e.alive || e.tags.has('boss') || claimed.has(e)) return;
@@ -284,14 +322,14 @@ export class Kit {
   }
   /** Fling loose props away from (or toward, if negative) a point. */
   shoveProps(c: THREE.Vector3, r: number, speed: number, up = 6, maxMass = 3000, max = 10) {
-    for (const q of this.props(c, r, maxMass).slice(0, max)) {
+    for (const q of this.props(c, r, maxMass).sort((a, b) => b.mass - a.mass).slice(0, max)) {
       const v = V().subVectors(q.position, c).setY(0).normalize().multiplyScalar(speed * rand(0.7, 1.2)); v.y = up * rand(0.7, 1.3);
       q.launch(v, this.p, this.info(6, { tags: ['thrown', 'proc'] }));
     }
   }
   heal(frac: number) { this.p.heal(this.p.maxHealth * frac); }
-  shield(frac: number, dur: number) { this.p.addStatus({ id: 'shield', duration: dur, magnitude: this.p.maxHealth * frac, source: this.p, powerId: this.powerId }); }
-  buff(id: StatusId, dur: number, mag = 1) { this.p.addStatus({ id, duration: dur, magnitude: id === 'regen' ? this.p.maxHealth * mag : mag, source: this.p, powerId: this.powerId }); }
+  shield(frac: number, dur: number) { this.apply(this.p, { id: 'shield', duration: dur, magnitude: this.p.maxHealth * frac, source: this.p, powerId: this.powerId }); }
+  buff(id: StatusId, dur: number, mag = 1) { this.apply(this.p, { id, duration: dur, magnitude: id === 'regen' ? this.p.maxHealth * mag : mag, source: this.p, powerId: this.powerId }); }
   energy(n: number) { this.p.energy = Math.min(this.p.maxEnergy, this.p.energy + n); }
   play(a: HeroAnim, duration?: number) { this.p.avatar?.play(a, duration ? { duration } : undefined); }
   get scale() { return powerScale(this.p.level); }
@@ -303,10 +341,14 @@ export class Kit {
     b.setHeld(true, this.p);
     if (!prop) this.status(b as Entity, 'held', o.maxTime ?? 12);
     const k = this;
+    // Area damage from the same power would shatter held props in the city, so pad their health while gripped.
+    const hp = prop ? (b as Prop).health : 0, padded = prop && Number.isFinite(hp) && hp > 0;
+    if (padded) b.health = 1e7;
+    const unpad = () => { if (padded && b.health > 1e6) b.health = hp; };
     const g: Grip = {
       body: b, pos: b.position.clone(), target: b.position.clone(), vel: V(), stiff: o.stiff ?? 8, spin: o.spin ?? (prop ? 1.5 : 0), t: 0, held: true, radius: b.radius,
       release(v) {
-        if (!g.held) return; g.held = false; claimed.delete(b); k.grips.delete(g); live.stop();
+        if (!g.held) return; g.held = false; claimed.delete(b); k.grips.delete(g); live.stop(); unpad();
         if (!isProp(b)) { b.removeStatus('held'); b.object.rotation.x = 0; b.object.rotation.z = 0; }
         b.setHeld(false, k.p);
         if (v) { if (isProp(b)) b.launch(v, k.p); else { b.velocity.set(0, 0, 0); b.applyImpulse(v); } }
@@ -317,7 +359,7 @@ export class Kit {
         if (isProp(b)) {
           const T = Math.max(0.15, from.distanceTo(to) / speed);
           const v = V().subVectors(to, from).divideScalar(T); v.y += 0.5 * 9.81 * T;
-          g.held = false; claimed.delete(b); k.grips.delete(g); live.stop();
+          g.held = false; claimed.delete(b); k.grips.delete(g); live.stop(); unpad();
           b.setHeld(false, k.p);
           b.launch(v, k.p, k.info(dmg, { type: ho.type, tags: ['thrown'] }));
           k.follow(b, ho, dmg);
@@ -356,7 +398,7 @@ export class Kit {
     };
     const live = this.run((dt) => {
       g.t += dt;
-      if (!isProp(b) && !b.alive) { g.release(); return false; }
+      if (isProp(b) ? !b.held : !b.alive) { g.release(); return false; }
       if (g.stiff < 0) return;
       if (g.t > (o.maxTime ?? 12)) { g.release(); return false; }
       if (g.stiff > 0) { const a = 1 - Math.exp(-g.stiff * dt); g.vel.subVectors(g.target, g.pos).multiplyScalar(a / Math.max(dt, 1e-3)); g.pos.addScaledVector(g.vel, dt); }
@@ -366,6 +408,7 @@ export class Kit {
     });
     claimed.set(b, () => g.release());
     this.grips.add(g);
+    if (prop && !(b as Prop).held) g.release();
     return g;
   }
   private landImpact(c: THREE.Vector3, dmg: number, ho: HurlOpts, e: Entity | null, self?: Body) {
@@ -386,8 +429,12 @@ export class Kit {
     const out: Grip[] = [];
     if (o.foes) for (const e of this.nearest(p, r)) { if (out.length >= n) break; if (this.movable(e, o.foeMass ?? 1500)) out.push(this.grip(e)); }
     if (o.props !== false) {
-      const ps = this.props(p, r, o.maxMass ?? 4000).sort((a, b) => (o.heavy ? b.mass / (400 + b.position.distanceToSquared(p)) - a.mass / (400 + a.position.distanceToSquared(p)) : a.position.distanceToSquared(p) - b.position.distanceToSquared(p)));
-      for (const q of ps) { if (out.length >= n) break; out.push(this.grip(q)); }
+      // The real city has hundreds of small props; prefer substantial ones and leave room for torn pavement.
+      const topped = !!o.fill;
+      const score = (q: Prop) => (o.heavy ? -(q.mass / (400 + q.position.distanceToSquared(p))) : q.position.distanceTo(p) - Math.min(8, Math.sqrt(q.mass) * 0.25));
+      const ps = this.props(p, r, o.maxMass ?? 4000).filter((q) => !topped || q.mass >= 25).map((q) => ({ q, s: score(q) })).sort((a, b) => a.s - b.s);
+      const cap = topped ? Math.max(out.length, Math.ceil(n * 0.65)) : n;
+      for (const { q } of ps) { if (out.length >= cap) break; const g = this.grip(q); if (g.held) out.push(g); }
     }
     const fill = o.fill === undefined ? 'rubble' : o.fill;
     while (fill && out.length < n) {
@@ -400,8 +447,12 @@ export class Kit {
     }
     return out;
   }
+  /** Temporary physics prop. Masonry and slabs always use this pack's fractured meshes. */
   spawnProp(kind: string, at: THREE.Vector3, size: number, obj?: THREE.Object3D): Prop | null {
-    const q = this.ctx.props?.spawn(kind, at, size, obj) ?? null;
+    if (!this.ctx.props) return null;
+    const q = this.ctx.props.spawn(kind, at, size, obj ?? rubbleMesh(kind, size * 0.6)) ?? null;
+    // The city derives mass from the bounding box, which overstates irregular chunks.
+    if (q) q.mass = Math.min(q.mass, Math.max(20, (kind === 'slab' ? 250 : 500) * size ** 3));
     return q;
   }
   /** Lift an enemy, hold, then optionally slam. Bosses and heavy foes are only staggered. */
@@ -509,7 +560,7 @@ export class Kit {
     return stop;
   }
   override(id: string, priority: number, update: (dt: number) => boolean) {
-    const off = this.p.addOverride({ id: 'powersB.' + id, priority, update: (dt) => !this.disposed && update(dt) });
+    const off = this.p.addOverride({ id: `powersB.${id}.${++uid}`, priority, update: (dt) => !this.disposed && update(dt) });
     this.rt.onDispose(off); return off;
   }
   /** Safe destination along dir. */
@@ -524,7 +575,7 @@ export class Kit {
   }
   moveDir() { const w = this.p.wishDir(V()); return w.lengthSq() > 0.01 ? w.setY(0).normalize() : this.fwd(); }
   get airborne() { return !this.p.onGround && this.pos.y - this.floorY(this.pos) > 1.2; }
-  get sprinting() { return !!this.ctx.input?.down('sprint') && Math.hypot(this.p.velocity.x, this.p.velocity.z) > 4; }
+  get sprinting() { return (this.px.sprinting ?? !!this.ctx.input?.down('sprint')) && Math.hypot(this.p.velocity.x, this.p.velocity.z) > 4; }
 
   /** Hover/fly on held jump while airborne. */
   hover(o: { speed: number; rise?: number; maxTime?: number; glide?: boolean; prio?: number; draw: (dt: number, t: number, vel: THREE.Vector3) => void; start?: () => void; end?: () => void }) {
@@ -538,7 +589,7 @@ export class Kit {
     });
     this.override('hover.' + this.id, o.prio ?? 5, (dt) => {
       const inp = this.ctx.input;
-      const want = inp.down('jump') && !this.p.onGround && !this.p.flying && air > 0.25 && used < (o.maxTime ?? Infinity) && this.p.controlEnabled !== false;
+      const want = inp.down('jump') && !this.p.onGround && !this.p.flying && air > 0.25 && used < (o.maxTime ?? Infinity) && !this.px.drive && this.p.controlEnabled !== false;
       if (!want) { finish(); return false; }
       if (!on) { on = true; t = 0; mark(); o.start?.(); }
       t += dt; used += dt;
@@ -554,11 +605,7 @@ export class Kit {
   // ---------- shared flourishes ----------
   /** Briefly darken the sky, then restore whatever weather was there. */
   dim(dur: number) {
-    const r = this.ctx.render; if (!r?.setWeather) return;
-    const prev = r.weather?.overcast;
-    r.setWeather({ overcast: Math.max(prev ?? 0, 0.6) }, 1);
-    let done = false; const back = () => { if (!done) { done = true; r.setWeather(prev === undefined ? {} : { overcast: prev }, 2); } };
-    this.rt.onDispose(back); this.during(dur, () => {}, back);
+    this.during(dur, () => {}, this.fx.overcast());
   }
   castFx(at = this.sock('handR'), size = 1) { this.fx.warp(at, 1.5 * size * this.s, 0.35); this.fx.flash(at, this.pal, 0.8 * size * this.s, 0.2); }
   /** Escalating ground blast. */
