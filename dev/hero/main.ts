@@ -67,7 +67,7 @@ function step(dt: number) {
   hero.update(dt);
   st.follow(hero.object.position);
 }
-function aura(p: PowerId | null, level = state.level) { state.power = p; state.level = level; hero.setAura(p, p ? STYLES[p].c1 : 0xffffff, level); }
+function aura(p: PowerId | null, level = state.level) { state.power = p; state.level = level; hero.setAura(p, p ? STYLES[p].c1 : 0xffffff, p ? level : 0); }
 function loco(n: string, sp = SPEEDS[n] ?? 0) { state.loco = n; state.speed = sp; }
 
 // --- UI ---

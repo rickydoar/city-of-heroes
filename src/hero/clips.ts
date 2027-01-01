@@ -1,4 +1,4 @@
-import { keyed, mirror, tremble, breathe, evalClip, type Clip, type Spec, type Key } from './anim';
+import { keyed, layered, pose, mirror, tremble, breathe, evalClip, type Clip, type Spec, type Key } from './anim';
 import { S, ARM, FORE, THIGH, SHIN, CI, newPose, bend, bendTorso, bendLook, swing, flex, type Pose } from './rig';
 
 const sin = Math.sin;
@@ -28,16 +28,19 @@ export function buildClips(mo: Record<string, Clip>): Record<string, Clip> {
 
   // ---------- locomotion ----------
   use('idle', 'idle', { fist: 0.25 });
-  use('idleHero', 'idle', {
-    fist: 0.55,
-    mod: (p, t) => { // broader, chest-out heroic carriage over the captured idle
-      bendTorso(p, -5); bendLook(p, 4);
-      for (let s = 0; s < 2; s++) { swing(p, ARM[s], s, 2, 9); flex(p, FORE[s], 14); }
-      breathe(p, t, 0.8);
-    },
+  // planted, chest-out heroic stance carrying the sway of the captured idle
+  const heroic = pose({
+    pos: [0.01, -0.012, 0], hips: [0, -6, -1.5], torso: [-6, 5, 2], look: [4, 3, -1], shrug: -2,
+    stepL: [0.185, 0.06, 0, 10], stepR: [0.19, -0.05, 0, 16],
+    armL: [0, 14, -10], elbowL: 20, armR: [-3, 14, -12], elbowR: 26, twist: -10, hands: [4, 0, 0], fist: 1,
+  });
+  C.idleHero = layered('idleHero', heroic, mo.idle, 0.6, (p, t) => {
+    breathe(p, t, 1.1);
+    bendLook(p, 0, sin(t * 0.45) * 6);
+    for (let s = 0; s < 2; s++) flex(p, FORE[s], sin(t * 0.9 + s * 2) * 3);
   });
   use('guard', 'guard', { fist: 1 });
-  for (const n of ['walk', 'jog', 'run', 'sprint']) use(n, n, { fist: n === 'walk' ? 0.25 : 0.6 });
+  for (const n of ['walk', 'jog', 'run', 'sprint']) use(n, n, { fist: n === 'walk' ? 0.25 : 0.7 });
   use('crouch', 'crouch');
   use('jump', 'jump', { mask: 'full', mod: (p, t, u) => { swing(p, THIGH[0], 0, 45 * u); flex(p, SHIN[0], -70 * u); flex(p, SHIN[1], -25 * u); } });
   K('fall', 1.2, [[0, { hips: [8, 0, 0], torso: [-4, 0, 0], look: [10, 0, 0], arms: [25, 55, 0], elbows: 35, legL: [35, 6, 0], kneeL: 60, legR: [-5, 6, 0], kneeR: 35, foot: -20, fist: 0.2, spread: 0.5 }]], {
@@ -59,7 +62,7 @@ export function buildClips(mo: Record<string, Clip>): Record<string, Clip> {
   K('landHard', 1.1, [
     [0, { ...kneel, pos: [0, -0.4, 0.02] }], [0.1, kneel, 'snap'], [0.5, { ...kneel, pos: [0, -0.55, 0.02], look: [-55, 4, 0], glow: 0.4 }],
     [1, { ...WIDE, pos: [0, -0.06, 0], arms: [5, 14, 0], elbows: 25, fist: 0.7, glow: 0, torso: [0, 0, 0], look: [0, 0, 0], hips: [0, 0, 0] }],
-  ], { mask: 'full', fadeIn: 0.04, fadeOut: 0.25, hit: 0.08, limb: 'handR', mod: (p, t, u) => tremble(p, t, 2 * Math.max(0, 1 - u * 4)) });
+  ], { mask: 'full', fadeIn: 0.04, fadeOut: 0.25, hit: 0.08, holdAt: 0.4, limb: 'handR', mod: (p, t, u) => tremble(p, t, 2 * Math.max(0, 1 - u * 4)) });
 
   // ---------- flight ----------
   K('hover', 4, [[0, { hips: [4, 0, 0], torso: [-4, 0, 0], look: [2, 0, 0], arms: [8, 20, 10], elbows: 22, legL: [14, 4, 0], kneeL: 32, legR: [2, 4, 0], kneeR: 14, foot: -38, fist: 0.45 }]], {

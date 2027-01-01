@@ -170,7 +170,7 @@ export class Rig {
         const th = THIGH[s], yaw = p[o + 3], heel = p[o + 4];
         const hp = Math.max(heel, 0);
         _t.set(p[o] - Math.sin(yaw) * (1 - Math.cos(hp)) * 0.13, this.ankle + p[o + 1] + Math.sin(hp) * 0.13, p[o + 2] - Math.cos(yaw) * (1 - Math.cos(hp)) * 0.13);
-        _pole.set(-Math.sin(yaw) + sd * 0.2 * Math.cos(yaw), 0.1, -Math.cos(yaw) - sd * 0.2 * Math.sin(yaw));
+        _pole.set(-Math.sin(yaw) + sd * 0.08 * Math.cos(yaw), 0.1, -Math.cos(yaw) - sd * 0.08 * Math.sin(yaw));
         this.ik(th, _t, _pole, w);
         _want.setFromEuler(_e.set(-heel, yaw, 0, 'YXZ'));
         L[th + 2].slerp(_q.copy(this.wq[th + 1]).invert().multiply(_want), w);

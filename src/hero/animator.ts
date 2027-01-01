@@ -53,8 +53,9 @@ const VARIANTS: Record<string, string[]> = {
   punch: ['punch', 'punch3', 'hook', 'punch4'], kick: ['kick', 'kickRound', 'kick2', 'kickSide'], kickSpin: ['kickSpin', 'kickTornado'], hit: ['hit', 'hit2'], throw: ['throw', 'throw2'],
 };
 
-interface Action { clip: Clip; req: string; t: number; rate: number; hold: boolean; w: number; out: boolean; hitDone: boolean; lower: number; fromLoco?: boolean; endAt?: number }
-export interface HeldInfo { pos: THREE.Vector3; radius: number; mass: number }
+interface Action { clip: Clip; req: string; t: number; rate: number; pre?: number; hold: boolean; w: number; out: boolean; hitDone: boolean; lower: number; fromLoco?: boolean; endAt?: number; air?: boolean; airT?: number }
+export interface HeldInfo { pos: THREE.Vector3; radius: number; mass: number; entity?: boolean; far?: boolean }
+const MELEE = /^(punch|hook|uppercut|kick|slam|stomp|clap|chop)/;
 
 const damp = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
 const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -68,11 +69,15 @@ export class Animator {
   held: HeldInfo | null = null;
   /** Model-space lean inputs. */
   turn = 0; climb = 0;
+  /** Model-space horizontal velocity (x right, z back). */
+  readonly vel = new THREE.Vector3();
+  /** The controller is sprinting, when known. */
+  sprinting: boolean | undefined;
   readonly out = newPose();
   private base = newPose(); private prev = newPose(); private tmp = newPose(); private tmp2 = newPose();
   private act = newPose(); private actPrev = newPose(); private actOut = newPose();
   private fade = 1; private fadeDur = 0.2;
-  private stanceW = 0; private jumpOver = false;
+  private jumpOver = false;
   /** Height of the water surface above the root while swimming. */
   swimDepth = 0.25;
   private phase = 0; private moveW = 0; private guardW = 0;
@@ -103,6 +108,10 @@ export class Animator {
   /** Seconds the current explicitly held action has run, or -1. */
   get heldFor() { const a = this.action; return a && a.hold && !a.out && !a.fromLoco && !a.clip.carry && a.clip.name !== 'dead' ? a.t / a.rate : -1; }
   get rate() { return this.action?.rate ?? 1; }
+  /** Seconds until the current action's impact. */
+  get hitIn() { const a = this.action; return a && a.clip.hit !== undefined ? Math.max(0, (a.clip.hit * a.clip.dur - a.t) / (a.pre ?? a.rate)) : 0; }
+  get requested() { return this.action?.req ?? null; }
+  get requestedDur() { return this.action ? this.action.clip.dur / this.action.rate : 0; }
   get airborne() { return AIR.has(this.loco); }
 
   setLocomotion(name: string, speed: number) {
@@ -127,33 +136,63 @@ export class Animator {
 
   play(name: string, o: { duration?: number; hold?: boolean; speed?: number } = {}) {
     let n = this.resolve(name, 'castOne');
-    const heavy = !!this.held && (this.held.mass > 150 || this.held.radius > 0.8);
-    if (n === 'lift' && heavy) n = 'liftHeavy';
+    const heavy = !!this.held && (this.held.mass > 150 || this.held.radius > 0.9 || !!this.held.entity);
+    if (n === 'lift' && this.isFar()) n = 'castOne';
+    else if (n === 'lift' && heavy) n = 'liftHeavy';
     if (n === 'carry' && this.isHigh()) n = 'carryHigh';
-    if (n === 'throw' && (heavy || this.carryHigh || this.wasHeavy > this.time)) n = 'throwHeavy';
+    else if (n === 'carry' && this.isFar()) n = 'carryFar';
+    const released = n === 'throw' && !this.held && this.wasHeld > this.time;
+    if (released && this.wasFar) n = 'castOne';
+    else if (n === 'throw' && (heavy || this.carryHigh || this.wasHeavy > this.time)) n = 'throwHeavy';
+    if (n === 'kick' && this.airborne) n = 'kickAir';
+    else if (n === 'kick' && (this.sprinting ?? this.loco === 'sprint') && this.targetSpeed > 7) n = 'kickFly';
+    if (n === 'dodge' && this.airborne) n = 'dash';
+    const cur = this.action && !this.action.out ? this.action : null;
+    // flinches and landings never interrupt a held action or a strike in progress
+    if (cur && (n === 'hit' || n === 'land') && (cur.hold || (cur.clip.limb && !cur.hitDone && cur.clip.hit !== undefined) || cur.clip.carry)) return;
+    if (cur?.clip.name === 'dead' && n !== 'dead' && n !== 'getUp' && this.loco === 'dead') return;
     const vars = VARIANTS[n];
     if (vars && name === n) {
-      const recent = this.time - (this.lastPlay[n] ?? -9) < 1.6;
+      const recent = this.time - (this.lastPlay[n] ?? -9) < 2.5;
       const i = recent || n === 'hit' ? ((this.counts[n] ?? 0) + 1) % vars.length : 0;
       this.counts[n] = i; this.lastPlay[n] = this.time; n = vars[i];
     }
     if (n === 'idle' || GROUND.has(n)) { this.stop(); return; }
-    const clip = this.clips[n];
-    const hold = o.hold ?? !!clip.hold;
-    if (hold && this.action && !this.action.out && this.action.clip === clip && this.action.hold) return;
-    let rate = o.speed ?? 1;
+    const clip = n === 'carryFar' ? this.carryClip('channel') : this.clips[n];
+    const hold = o.hold ?? (!!clip.hold && !(o.duration && !clip.carry && n !== 'dead'));
+    if (hold && cur && cur.clip === clip && cur.hold) return;
+    let rate = o.speed ?? 1, t = 0, pre: number | undefined;
+    const timed = !!o.duration && o.duration > 0 && !clip.loop && !hold;
     // an explicit duration already includes any speed scaling
-    if (o.duration && o.duration > 0 && !clip.loop && !hold) rate = THREE.MathUtils.clamp(clip.dur / o.duration, 0.6, 3 * Math.max(1, rate));
-    const a: Action = { clip, req: name, t: 0, rate, hold, w: 0, out: false, hitDone: false, lower: 1 };
+    if (timed) rate = THREE.MathUtils.clamp(clip.dur / o.duration!, 0.6, 3 * Math.max(1, rate));
+    if (clip.hit !== undefined && !hold && !clip.loop) {
+      const hitT = clip.hit * clip.dur;
+      if (released) t = Math.max(0, hitT - 0.06 * rate); // the object has already left the hands
+      else if (timed && MELEE.test(n)) {
+        // controllers resolve melee about a quarter of the way through the swing
+        const want = o.duration! * 0.28;
+        pre = THREE.MathUtils.clamp(hitT / want, rate, 5 * Math.max(1, o.speed ?? 1));
+        t = Math.max(0, hitT - want * pre) * 0.8;
+        rate = THREE.MathUtils.clamp((clip.dur - hitT) / (o.duration! - want), 0.6, 3 * Math.max(1, o.speed ?? 1));
+      } else if (/^cast(One|Two|Forward)/.test(n)) pre = Math.max(rate, hitT / 0.12); // projectiles spawn on activation
+    }
+    const a: Action = { clip, req: name, t, rate, pre, hold, w: 0, out: false, hitDone: false, lower: 1 };
+    if (n === 'slam' && this.airborne && timed) a.air = true;
     if (!hold && clip.loop) a.endAt = o.duration ?? Math.max(clip.dur, 1);
+    else if (!hold && clip.hold && o.duration) a.endAt = o.duration * rate;
     // let a pickup finish before settling into the carry loop
-    if (clip.carry && hold && this.action && !this.action.out && this.action.clip.carry && !this.action.hold && this.action.t < this.action.clip.dur * 0.7) { this.queued = a; return; }
-    this.queued = null;
+    if (clip.carry && hold && cur && cur.clip.carry && !cur.hold && cur.t < cur.clip.dur * 0.7) { this.queued = a; return; }
+    // resume carrying after an interruption
+    const resume = this.held && !clip.carry && !hold && n !== 'dead' && !n.startsWith('throw') ? (this.queued ?? (cur?.clip.carry && cur.hold ? cur : null)) : null;
+    this.queued = resume ? { ...resume, w: 0, out: false } : null;
     this.start(a);
     if (clip.limb && clip.fist === 1) this.combat = 4;
   }
-  private wasHeavy = 0;
-  private isHigh() { return !!this.held && (this.held.pos.y > 1.75 || this.held.mass > 150 || this.held.radius > 0.8); }
+  private wasHeavy = 0; private wasHeld = 0; private wasFar = false;
+  private isHigh() { const h = this.held; return !!h && (h.pos.y > 1.75 || h.mass > 150 || h.radius > 0.9 || !!h.entity) && !this.isFar(); }
+  private farClip?: Clip;
+  private carryClip(n: string) { return n === 'channel' ? (this.farClip ??= { ...this.clips.channel, name: 'carryFar', carry: true, mask: 'upper' }) : this.clips[n]; }
+  private isFar() { const h = this.held; return !!h && (h.far ?? Math.hypot(h.pos.x, h.pos.z) - h.radius > 2.2); }
 
   private start(a: Action) {
     if (this.action) { this.actPrev.set(this.actOut); this.prevW = this.action.w; this.prevLower = this.action.lower; this.xfade = 0; a.w = this.action.w; }
@@ -163,7 +202,7 @@ export class Animator {
   }
   private lowerFor(c: Clip) {
     if (c.mask === 'upper') return 0;
-    if (this.airborne) return c.name === 'dead' || c.name === 'kickAir' ? 1 : 0;
+    if (this.airborne) return c.name === 'dead' || c.name === 'kickAir' || c.name === 'slam' || c.name === 'dash' || c.name === 'mantle' ? 1 : 0;
     if (c.mask === 'full') return 1;
     return 1 - sstep(0.8, 2.5, this.speed);
   }
@@ -172,6 +211,7 @@ export class Animator {
     const match = (a: Action | null) => !!a && (!name || a.req === name || a.clip.name === name || a.clip.name === this.resolve(name, ''));
     if (match(this.queued)) this.queued = null;
     if (match(this.action)) this.action!.out = true;
+    if (!name) this.queued = null;
   }
 
   private sampleLoco(dt: number) {
@@ -238,23 +278,27 @@ export class Animator {
 
   update(dt: number) {
     this.time += dt; this.locoT += dt; this.combat -= dt;
+    if (this.held) { this.wasHeld = this.time + 0.3; this.wasFar = this.isFar(); }
     if (this.held && this.isHigh()) this.wasHeavy = this.time + 0.5;
+    if (!this.held && this.queued && this.action && !this.action.clip.carry) this.queued = null;
     this.sampleLoco(dt);
-    this.stanceW = damp(this.stanceW, this.hero && GROUND.has(this.loco) ? (1 - this.moveW) * (1 - this.guardW) : 0, 8, dt);
     const p = this.out; p.set(this.base);
 
     let carry = 0;
     const a = this.action;
     if (a) {
+      if (a.clip.name === 'dodge' && a.t === 0 && this.vel.z > 3 && this.vel.z > Math.abs(this.vel.x)) a.clip = this.clips.dodgeSide;
       const c = a.clip;
-      a.t += dt * a.rate;
-      const stopAt = a.hold && !c.loop ? (c.holdAt ?? 1) * c.dur : Infinity;
+      if (a.air && !this.airborne) a.air = false;
+      a.t += dt * (a.pre && !a.hitDone ? a.pre : a.rate);
+      if (a.air) { a.t = Math.min(a.t, 0.34 * c.dur); if ((a.airT = (a.airT ?? 0) + dt) > 3) a.air = false; }
+      const stopAt = a.hold && !c.loop ? (c.holdAt ?? (c.hit !== undefined ? Math.min(1, c.hit + 0.2) : 1)) * c.dur : Infinity;
       const t = Math.min(a.t, stopAt);
       if (!a.hitDone && c.hit !== undefined && t >= c.hit * c.dur) { a.hitDone = true; this.onHit?.(c); }
       const fo = c.fadeOut ?? 0.2;
       if (!a.hold && !a.out) {
         const end = a.endAt ?? c.dur;
-        if (this.queued) { if (t >= Math.min(end * 0.8, end - fo * a.rate)) { const q = this.queued; this.queued = null; this.start(q); } }
+        if (this.queued) { if (t >= Math.min(end * (c.carry ? 0.8 : 0.9), end - fo * a.rate)) { const q = this.queued; this.queued = null; this.start(q); } }
         else if (t >= end - fo * a.rate) a.out = true;
       }
       if (a.out) a.w -= dt / fo; else a.w = Math.min(1, a.w + dt / (c.fadeIn ?? 0.12));
@@ -270,9 +314,10 @@ export class Animator {
       }
     }
     // carrying: adapt to where the controller actually holds the object
-    if (a && !a.out && a.clip.hold && a.clip.carry && this.held) {
+    if (a && !a.out && a.clip.hold && a.clip.carry && this.held && this.action === a) {
       const high = this.isHigh();
-      if (high !== (a.clip.name === 'carryHigh')) { const r = a.req; this.play('carry', { hold: true }); if (this.action) this.action.req = r; }
+      const want = this.isFar() ? 'channel' : high ? 'carryHigh' : 'carry';
+      if ((want === 'channel' ? 'carryFar' : want) !== a.clip.name) this.start({ ...a, clip: this.carryClip(want), t: 0 });
       this.carryHigh = high;
     } else if (!this.held && this.wasHeavy < this.time) this.carryHigh = false;
     this.carryW = damp(this.carryW, this.held ? carry : 0, 14, dt);
@@ -290,7 +335,7 @@ export class Animator {
     const chest = rig.wp[CI.upper];
     _c.copy(h.pos);
     const far = _c.distanceTo(chest) - h.radius;
-    if (far > 1.6) return; // held at range (telekinesis): keep the authored pose
+    if (far > 1.6 || h.far) return; // held at range (telekinesis): keep the authored pose
     const w = this.carryW * (1 - sstep(1.1, 1.6, far));
     const r = THREE.MathUtils.clamp(h.radius, 0.12, 0.6);
     for (let s = 0; s < 2; s++) {
@@ -306,17 +351,6 @@ export class Animator {
   /** Keep feet from sinking through the floor. */
   private ground = (rig: Rig) => {
     if (this.airborne || this.loco === 'dead') return;
-    // widen the captured idle into a planted heroic stance
-    const wide = this.stanceW * (1 - (this.action ? this.action.w * this.action.lower : 0));
-    if (wide > 0.01) {
-      for (let s = 0; s < 2; s++) { _feet[s].copy(rig.wp[THIGH[s] + 2]); _fq[s].copy(rig.wq[THIGH[s] + 2]); }
-      rig.wp[0].y -= 0.025 * wide; rig.fk();
-      for (let s = 0; s < 2; s++) {
-        _g.copy(_feet[s]); _g.x += (s ? 1 : -1) * 0.07 * wide; _g.z += (s ? 0.05 : -0.05) * wide;
-        rig.ik(THIGH[s], _g, null, 1); rig.orient(THIGH[s] + 2, _fq[s]);
-      }
-      return;
-    }
     for (let s = 0; s < 2; s++) {
       const f = rig.wp[THIGH[s] + 2];
       if (f.y < rig.ankle * 0.8) {
@@ -327,5 +361,4 @@ export class Animator {
     }
   };
 }
-const _feet = [new THREE.Vector3(), new THREE.Vector3()], _fq = [new THREE.Quaternion(), new THREE.Quaternion()];
 const _c = new THREE.Vector3(), _g = new THREE.Vector3(), _pole = new THREE.Vector3(), _q = new THREE.Quaternion();

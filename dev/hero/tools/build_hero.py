@@ -17,6 +17,7 @@ from hull import grid_mesh
 from skel import CH, target_canon
 from texlib import raw, TEX
 import civilian
+from physique import warp, warp_n, warp_joints
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../public/hero')
 os.makedirs(OUT, exist_ok=True)
@@ -35,6 +36,7 @@ def put(a, dt):
 
 def add_mesh(name, mat, form, v, n, uv, W, t, game=False):
     f = 1 if game else FLIP
+    if not game: v, n = warp(v, W), warp_n(v, n, W)
     si, sw = top4(W)
     sw8 = np.round(sw * 255).astype(int); sw8[:, 0] += 255 - sw8.sum(1)
     big = len(v) > 65535
@@ -50,7 +52,8 @@ def save(img, name, q=90, size=None):
     im.save(f'{OUT}/{name}', quality=q)
 
 
-HG = {n: HEADS[i] * FLIP for i, n in enumerate(order)}
+HJ, TJ = warp_joints(HEADS), warp_joints(TAILS)
+HG = {n: HJ[i] * FLIP for i, n in enumerate(order)}
 
 # ---------- civilian ----------
 cv = civilian.load_civilian(HG, order)
@@ -104,9 +107,10 @@ uu, inv = np.unique(quv, return_inverse=True); quv = inv.reshape(quv.shape); uvs
 A_ = adjacency(len(v), q)
 c0 = coords(v, ah[:, 0], ah[:, 1]); D0 = plates(c0)
 under = np.zeros(len(v))
-for kname in D0: under = np.maximum(under, ss(0.015, -0.015, D0[kname]))
+for kname in D0:
+    if PLATE_STYLE[kname][0]: under = np.maximum(under, ss(0.015, -0.015, D0[kname]))
 vs = smooth(v, A_, 60, under, 0.5, True)
-vs = smooth(vs, A_, 6, under * 0.6, 0.5)
+vs = smooth(vs, A_, 8, under * 0.6, 0.5)
 n0 = normals(v, tri(q))
 vb = v + (vs - v) * under[:, None] - n0 * (0.002 * under)[:, None]
 bq = np.ones(len(q), bool)  # full body kept: the aura sheath reuses this mesh
@@ -136,7 +140,8 @@ def refine(v, n, W, ah, q, qu, uv, d):
 
 parts = []; occ = [sample_surface(vb, tri(q), 60000)]
 for kname, (hh, mat, bev) in PLATE_STYLE.items():
-    if kname in ('boot', 'gauntlet', 'vest', 'strap', 'belt', 'collar'):
+    if not hh: continue
+    if kname in SOFT:
         r = plate(sv, sn, sW, q2, uv2[qu2], D2[kname], hh, bev)
     else:
         pv, pn, pw, pah, pq, pqu = refine(sv, sn, sW, sah, q2, qu2, uv2, D2[kname])
@@ -193,7 +198,7 @@ def transfer(p, k=8):
     return (WTS[i] * w[..., None]).sum(1)
 def head_w(p):
     w = transfer(p); r = np.zeros_like(w); r[:, BI['head']] = 1
-    k = np.maximum(ss(1.60, 1.65, p[:, 1]), ss(0.09, 0.12, p[:, 2]) * ss(1.57, 1.6, p[:, 1]))[:, None]
+    k = np.maximum(ss(1.61, 1.66, p[:, 1]), ss(0.09, 0.115, p[:, 2]) * ss(1.59, 1.61, p[:, 1]))[:, None]
     return w * (1 - k) + r * k
 wW = head_w(wv_)
 MD = mask_plates(wv_)
@@ -205,7 +210,14 @@ add_mesh('hood', 'mask', 'hero', a, b, c, e, t)
 parts = []
 gq, gqu = wq[good], huv[hqd[good]]
 for kname, (hh, mat, bev) in MASK_STYLE.items():
-    r = plate(wv_, wn, wW, gq, gqu, MD[kname], hh, bev, relief=MASK_RELIEF.get(kname))
+    if kname in ('rim', 'visor'):
+        sel = (MD[kname][gq] < 0.02).any(1)
+        (a, b, c), lq, _ = compact([wv_, wn, wW], gq[sel])
+        cu = gqu[sel]; r2, q3, qu3, uv3 = subdiv_uv({'pos': a, 'n': b, 'W': c}, lq, np.arange(cu.size // 2).reshape(-1, 4), cu.reshape(-1, 2))
+        r2, q3, qu3, uv3 = subdiv_uv(r2, q3, qu3, uv3)
+        r = plate(r2['pos'], nz(r2['n']), r2['W'], q3, uv3[qu3], mask_plates(r2['pos'])[kname], hh, bev)
+    else:
+        r = plate(wv_, wn, wW, gq, gqu, MD[kname], hh, bev, relief=MASK_RELIEF.get(kname))
     if r is not None: parts.append(r)
 add_mesh('maskplates', 'mask', 'hero', *merge(parts))
 bake('mask', 2048 if TS >= 2048 else 1024, huv, tri(hqd), np.c_[hv, wn[winv]], lambda c: mask_surface(c[:, :3], nz(c[:, 3:])), 1.0, 1024)
@@ -217,29 +229,27 @@ bn, _ = weld_normals(bv, bt)
 z0, z1 = bv[:, 2].min(), bv[:, 2].max()
 def boot_fn(c):
     p, n = c[:, :3], nz(c[:, 3:]); y, z = p[:, 1], p[:, 2]
-    S = Surf(p, n, 'pad')
+    S = Surf(p, n, 'boot')
     side = np.abs(p[:, 0] - np.interp(z, B[:, 0, 2], B[:, :, 0].mean(1)))
-    toe = (z1 - 0.07) - z + side * 0.4
-    heel = z - (z0 + 0.075) + (y - 0.05) * 0.6
-    S.h += 0.0012 * folds(z, y, p, np.exp(-((z - 0.1) / 0.04) ** 2))
-    S.h[np.minimum(toe, heel) < 0] = 0
-    S.put(toe, 'rubber', 0.003, 0.005); S.put(heel, 'shell', 0.003, 0.005)
-    S.seam(toe - 0.008, y + side); S.groove(heel + 0.008)
-    lace = np.maximum(side - 0.018, np.maximum(0.06 - z, z - 0.15))
-    S.put(lace, 'knit', -0.001)
-    S.put(np.maximum(np.abs(np.mod(z + side * 0.5, 0.016) - 0.008) - 0.003, lace - 0.004), 'strap', 0.002, 0.002, 1.8)
-    st = np.abs((z - 0.07) - (y - 0.06) * 0.8) - 0.014
-    S.put(st, 'strap', 0.002, 0.002); S.put(np.maximum(np.abs(y - 0.07) - 0.012, np.maximum(st + 0.002, 0.03 - side)), 'metal', 0.002, 0.002)
-    sole = y - 0.026 - 0.006 * ss(0.05, 0.0, z)
+    S.h += 0.0012 * folds(z, y, p, np.exp(-((z - 0.1) / 0.035) ** 2) * (y > 0.05))
+    # instep guard continuing the shin plate, toe cap and heel counter
+    inst = np.maximum(side - (0.03 - 0.12 * np.maximum(z - 0.08, 0)), np.maximum(0.07 - z, z - (z1 - 0.075)))
+    inst = np.maximum(inst, 0.04 - y)
+    toe = (z1 - 0.06) - z + side * 0.5
+    heel = np.maximum(z - (z0 + 0.07) + (y - 0.04) * 0.8, y - 0.11)
+    for d, mat in ((inst, 'shell2'), (toe, 'shell'), (heel, 'shell')):
+        S.h[d < 0] = 0; S.put(d, mat, 0.003, 0.005); S.groove(d + 0.007, 0.0012, 0.001)
+    S.put(np.maximum(np.abs(inst + 0.014) - 0.003, 0.1 - z) + (inst > 0), 'trim', 0.001, 0.002)
+    sole = y - 0.018
     S.h[sole < 0] = 0
-    S.put(sole, 'rubber', 0.003, 0.002, 1.3)
-    S.groove(np.mod(z, 0.014) - 0.007, 0.002, 0.002, (y < 0.012).astype(float))
-    S.groove(sole + 0.008, 0.001, 0.001)
-    return S.finish(np.where(sole < 0, -1, heel), 0.4 + 0.4 * ss(0.08, 0.0, y))
+    S.put(sole, 'rubber', 0.003, 0.002, 1.2)
+    S.groove(np.mod(z, 0.014) - 0.007, 0.002, 0.002, (y < 0.01).astype(float))
+    S.groove(sole + 0.004, 0.001, 0.001)
+    return S.finish(np.minimum.reduce([np.where(sole < 0, -1, 1.0), np.where(inst < 0, inst, 1.0), np.where(toe < 0, toe, 1.0), np.where(heel < 0, heel, 1.0)]), 0.15 + 0.3 * ss(0.06, 0.0, y))
 bake('boot', 1024, buv, bt, np.c_[bv, bn], boot_fn, 1.0, 512)
 bW = np.zeros((len(bv), len(order)))
 ballz = HEADS[BI['ball_l'], 2]
-tb = ss(ballz - 0.03, ballz + 0.03, bv[:, 2]); tc = ss(0.09, 0.15, bv[:, 1]) * 0.6
+tb = ss(ballz - 0.03, ballz + 0.03, bv[:, 2]); tc = ss(0.09, 0.17, bv[:, 1]) * 0.8
 bW[:, BI['ball_l']] = tb; bW[:, BI['calf_l']] = tc * (1 - tb); bW[:, BI['foot_l']] = (1 - tb) * (1 - tc)
 mir = [BI[n[:-2] + '_r'] if n.endswith('_l') else i for i, n in enumerate(order)]
 add_mesh('boots', 'boot', 'hero', np.r_[bv, bv * [-1, 1, 1]], np.r_[bn, bn * [-1, 1, 1]], np.r_[buv, buv], np.r_[bW, bW[:, mir]], np.r_[bt, bt[:, ::-1] + len(bv)])
@@ -247,7 +257,7 @@ add_mesh('boots', 'boot', 'hero', np.r_[bv, bv * [-1, 1, 1]], np.r_[bn, bn * [-1
 # ---------- write ----------
 canon = Rot.from_matrix(target_canon(HG)).as_quat()
 bones = [dict(name=n, parent=BI[rig[n]['parent']] if rig[n]['parent'] else -1,
-              head=(HEADS[i] * FLIP).round(5).tolist(), tail=(TAILS[i] * FLIP).round(5).tolist()) for i, n in enumerate(order)]
+              head=(HJ[i] * FLIP).round(5).tolist(), tail=(TJ[i] * FLIP).round(5).tolist()) for i, n in enumerate(order)]
 hdr = json.dumps(dict(height=HEIGHT, bones=bones, meshes=meshes, canon=canon.round(6).tolist())).encode()
 while len(hdr) % 4: hdr += b' '
 with open(f'{OUT}/hero.bin', 'wb') as fh:

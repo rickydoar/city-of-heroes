@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CI, NCH, S, ARM, FORE, HAND, CLAV, THIGH, SHIN, FOOT, IKO, HKO, FIST, D2R, newPose, mixPose, setQ, bend, bendTorso, bendLook, swing, type Pose } from './rig';
+import { CI, NCH, S, ARM, FORE, HAND, CLAV, THIGH, SHIN, FOOT, IKO, HKO, FIST, D2R, newPose, mixPose, setQ, preRot, bend, bendTorso, bendLook, swing, type Pose } from './rig';
 
 export type Limb = 'handL' | 'handR' | 'footL' | 'footR' | 'both';
 export interface Clip {
@@ -189,4 +189,23 @@ export function breathe(p: Pose, t: number, a = 1) {
   const b = Math.sin(t * 1.8);
   bendTorso(p, -1.5 * b * a); bendLook(p, b * a);
   swing(p, ARM[0], 0, 0, b * a); swing(p, ARM[1], 1, 0, b * a);
+}
+
+/** Layer the captured motion of `src` (relative to its first frame) over an authored pose. */
+export function layered(name: string, base: Pose, src: Clip, amount: number, mod?: Clip['mod']): Clip {
+  const ref = newPose(), cur = newPose(); src.sample(0, ref);
+  const inv = Array.from({ length: NCH }, (_, i) => new THREE.Quaternion().fromArray(ref, i * 4).invert());
+  const d = new THREE.Quaternion(), id = new THREE.Quaternion();
+  return {
+    name, dur: src.dur, loop: true, mask: 'auto', mod,
+    sample(t, out) {
+      src.sample(t, cur); out.set(base);
+      for (let i = 0; i < CI.thighL; i++) {
+        d.fromArray(cur, i * 4).multiply(inv[i]);
+        _q.copy(id).slerp(d, amount);
+        preRot(out, i, _q);
+      }
+      out[S.px] += (cur[S.px] - ref[S.px]) * amount; out[S.pz] += (cur[S.pz] - ref[S.pz]) * amount;
+    },
+  };
 }
