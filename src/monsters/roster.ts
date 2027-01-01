@@ -93,8 +93,8 @@ export const ROSTER: Def[] = [
   {
     kind: 'hound', name: 'Spineback Hound', family: 'mammal', tier: 1, min: 1, max: 25, voice: 'small',
     desc: 'A feral dog with bone spurs through its hide. Circles in packs, runs down fleeing targets and drags them to a stop.',
-    scale: 0.85, radius: 0.5, height: 1.15, mass: 55, hp: 30, speed: 10, cost: 0.8, pack: [3, 5], flank: 1,
-    resist: { cold: 1.4, electric: 1.3, kinetic: 0.75 }, tags: ['ground', 'melee', 'fast', 'antiRanged', 'mammal'], counters: ['speed', 'energy', 'fire'],
+    scale: 0.85, radius: 0.5, height: 1.15, mass: 55, hp: 34, speed: 10, cost: 0.8, pack: [3, 5], flank: 1,
+    resist: { cold: 1.3, electric: 1.3, kinetic: 0.75 }, tags: ['ground', 'melee', 'fast', 'antiRanged', 'mammal'], counters: ['speed', 'energy', 'fire'],
     attacks: [melee('bite', 1.3, 5, { windup: 0.4, cd: 1.4 }), leap(4, 16, 7, { cd: 5, lead: 0.9, status: ['slow', 2, 0.4] })],
     variants: [{ name: 'Ashen Hound', from: 12, look: { gain: 0.6, bruise: 0xff9060, glow: 0xff5010, glowMode: 1, glowAmt: 1.5 }, resist: { fire: 0.5, cold: 1.6 }, extra: spit('ember', 26, 6, { type: 'fire', status: ['burn', 3, 2] }) }],
   },
@@ -119,7 +119,7 @@ export const ROSTER: Def[] = [
     desc: 'An armored beetle whose iridescent shell scatters energy blasts. Takes wing to ram distant targets and sprays scalding chemicals. Heavy blows crack the shell.',
     scale: 1.1, radius: 0.8, height: 0.95, mass: 150, hp: 50, speed: 7, cost: 1.5, pack: [1, 3], armor: 0.7,
     resist: { energy: 0.5, fire: 0.6, force: 1.4, kinetic: 1.4, cold: 1.3 }, tags: ['ground', 'armored', 'antiRanged', 'insect'], counters: ['energy', 'fire', 'ice'],
-    attacks: [charge(7, 35, 10, 24, { wreck: 4 }), breath('acid', 8, 3, 'fire', { status: ['burn', 2, 2] }), leap(8, 30, 8, { air: true, cd: 8 }), melee('bite', 1.4, 7)],
+    attacks: [charge(7, 35, 10, 24, { wreck: 4 }), breath('acid', 8, 2.4, 'fire', { status: ['burn', 2, 1.5] }), leap(8, 30, 8, { air: true, cd: 8 }), melee('bite', 1.4, 7)],
     variants: [{ name: 'Cobalt Scarab', from: 22, look: { hue: 2.2, sat: 0.8 }, resist: { electric: 0.5, energy: 0.7, fire: 1.4, force: 1.3 }, extra: spit('shard', 40, 7, { type: 'electric' }) }],
   },
   {
@@ -224,7 +224,7 @@ export interface Affix { id: string; name: string; look: SkinLook; hp?: number; 
 export const AFFIXES: Affix[] = [
   { id: 'hulking', name: 'Hulking', look: { gain: 0.85 }, hp: 1.5, extra: slam(7, 12, { id: 'quake', act: 'stomp', wreck: 12 }) },
   { id: 'frenzied', name: 'Frenzied', look: { bruise: 0xd06060, bruiseAmt: 1 }, speed: 1.35, extra: leap(6, 35, 10, { id: 'pounce', air: true, lead: 1, cd: 5 }) },
-  { id: 'venomous', name: 'Venomous', look: { hue: 0.9, wet: 0.7 }, extra: volley('acid', 55, 5, 5, { id: 'venom', type: 'radiation', status: ['slow', 2, 0.4] }) },
+  { id: 'venomous', name: 'Venomous', look: { hue: 0.9, wet: 0.7 }, extra: volley('acid', 55, 4, 4, { id: 'venom', cd: 8, type: 'radiation', status: ['slow', 2, 0.4] }) },
   { id: 'warded', name: 'Warded', look: { rim: 0x8090ff, rimAmt: 0.3 }, shield: 0.4, resist: { energy: 0.6, force: 0.7 } },
   { id: 'searing', name: 'Searing', look: { glow: 0xff5a18, glowMode: 1, glowAmt: 2 }, resist: { fire: 0.4 }, extra: nova('ember', 9, 12, 'fire', { id: 'flare', status: ['burn', 3, 3] }) },
   { id: 'regenerating', name: 'Regenerating', look: { wet: 0.8, bruise: 0xc07080, bruiseAmt: 1 }, regen: 0.02, thorns: 2 },

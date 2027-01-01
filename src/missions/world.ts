@@ -1,3 +1,4 @@
+import { monsterHealth } from '@/core/balance';
 import * as THREE from 'three';
 import { MAX_LEVEL, powerScale, type DamageInfo, type Entity, type GameContext, type StatusEffect, type StatusId, type Team, type Vec3 } from '@/contracts';
 import { Person, model, prop, makeMats } from './assets';
@@ -32,7 +33,7 @@ export class Target implements Entity {
   constructor(private ctx: GameContext, private o: TargetOpts) {
     this.team = o.team ?? 'monster'; this.name = o.name; this.kind = o.kind; this.level = o.level;
     this.radius = o.radius; this.height = o.height;
-    this.maxHealth = this.health = o.hp * powerScale(o.level);
+    this.maxHealth = this.health = o.hp * powerScale(o.level) * monsterHealth(o.level);
     this.position = o.at.clone(); this.object.position.copy(o.at);
     this.tags = new Set(['structure', 'noxp', 'ground', 'static', ...(o.tags ?? [])]);
     ctx.entities.add(this);

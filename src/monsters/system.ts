@@ -226,10 +226,10 @@ export class Monsters implements MonsterSystem, GameModule {
     if (!m.alerted) this.alert(m, src);
   }
   private alert(m: Monster, src: Entity) {
-    m.alerted = true; m.target = src; m.gcd = Math.max(m.gcd, this.range(0.3, 1.2));
+    m.alerted = true; m.target = src; m.gcd = Math.max(m.gcd, this.range(0.1, 0.6));
     if (this.rand() < 0.5 || m.elite) this.voice(m, m.def.voice === 'large' ? 'roar' : 'growl');
     this.ctx.events.emitAny('monster:alerted', { entity: m, target: src });
-    for (const o of this.list) if (o !== m && o.alive && !o.alerted && o.team === m.team && ((m.group && o.group === m.group) || flat(o.position, m.position) < 25)) { o.alerted = true; o.target = src; o.gcd = this.range(0.5, 1.8); }
+    for (const o of this.list) if (o !== m && o.alive && !o.alerted && o.team === m.team && ((m.group && o.group === m.group) || flat(o.position, m.position) < 25)) { o.alerted = true; o.target = src; o.gcd = this.range(0.3, 1.2); }
   }
   onHurt(m: Monster, info: DamageInfo, dir: THREE.Vector3, frac: number) {
     if (m.far) return;
@@ -289,10 +289,10 @@ export class Monsters implements MonsterSystem, GameModule {
     const r = m.run; if (!r) return;
     r.decal?.release(); m.run = null; this.release(m);
     if (r.fired && (r.a.kind === 'leap')) { m.airborne = true; }
-    m.gcd = Math.max(m.gcd, 0.6);
+    m.gcd = Math.max(m.gcd, 0.5);
   }
   private release(m: Monster) { if (m.hasToken) { m.hasToken = false; const t = m.tokenOn!; this.tokens.set(t, Math.max(0, (this.tokens.get(t) ?? 1) - 1)); } }
-  private maxTokens(m: Monster) { return m.level < 10 ? 2 : m.level < 30 ? 3 : 4; }
+  private maxTokens(m: Monster) { return m.level < 5 ? 2 : m.level < 25 ? 3 : 4; }
 
   // ---------- frame ----------
   update(dt: number) {
@@ -365,7 +365,7 @@ export class Monsters implements MonsterSystem, GameModule {
     const regen = (m.def.regen ?? 0) + (m.affix?.regen ?? 0);
     if (regen && !m.has('burn')) m.heal(m.maxHealth * regen * dt);
     if ((m.elite || m.def.tier >= 5) && !m.enraged && m.health < m.maxHealth * 0.4) { m.enraged = 1; this.voice(m, 'roar'); m.tags.add('enraged'); }
-    m.ccImmune -= dt; m.shockLock -= dt; m.staggerT -= dt; m.downT -= dt; m.dodgeT -= dt; m.poise = Math.max(0, m.poise - dt * 0.08);
+    m.ccImmune -= dt; m.poiseLock -= dt; m.shockLock -= dt; m.staggerT -= dt; m.downT -= dt; m.dodgeT -= dt; m.poise = Math.max(0, m.poise - dt * 0.08);
     m.gcd -= dt * (m.enraged ? 1.4 : 1);
     for (const [k, v] of m.cds) if (v > 0) m.cds.set(k, v - dt);
 
@@ -486,7 +486,7 @@ export class Monsters implements MonsterSystem, GameModule {
       if (gap < keep * 0.55 && gap > 2.5) { _b.set(m.position.x - dx / d * 6 - dz / d * 3 * m.strafe, 0, m.position.z - dz / d * 6 + dx / d * 3 * m.strafe); this.steer(m, _b, sp * 0.8); return toYaw; }
       if (gap >= keep * 0.55) { this.orbit(m, t, d, d, sp * 0.35); return toYaw; }
     }
-    if ((busy || (m.gcd > 0.4 && gap < 6)) && !m.elite && m.def.mass < 3000 && t.team !== 'civilian') {
+    if ((busy || (m.gcd > 0.7 && gap < 6)) && !m.elite && m.def.mass < 3000 && t.team !== 'civilian') {
       if (gap > 9) { this.steer(m, t.position, sp); return null; }
       this.orbit(m, t, d, m.radius + t.radius + (busy ? 4.5 : reach + 1), sp * 0.4); return toYaw;
     }
@@ -523,7 +523,7 @@ export class Monsters implements MonsterSystem, GameModule {
       if (t.team === 'civilian' && a.kind !== 'melee') continue;
       if (a.kind === 'summon' && this.list.filter((o) => o.alive && o.summoner === m).length >= 3) continue;
       const ranged = a.kind === 'spit' || a.kind === 'volley' || a.kind === 'lob' || a.kind === 'grapple';
-      if (ranged && t === this.ctx.player && this.time - this.lastRanged < (m.level < 15 ? 0.9 : 0.5)) continue;
+      if (ranged && t === this.ctx.player && this.time - this.lastRanged < (m.level < 15 ? 0.7 : 0.45)) continue;
       let w = a.weight ?? (a.kind === 'melee' ? 1 : 1.6);
       if (tSpeed > 14 && (a.kind === 'zone' || a.kind === 'grapple' || a.kind === 'nova' || a.status)) w *= 2.5;
       if (air && a.kind === 'grapple') w *= 3;
@@ -549,7 +549,7 @@ export class Monsters implements MonsterSystem, GameModule {
   }
 
   private begin(m: Monster, a: Attack, t: Entity) {
-    const windup = a.windup * (m.level < 5 ? 1.25 : 1) * (m.enraged ? 0.85 : 1);
+    const windup = a.windup * (m.level < 5 ? 1.1 : 1) * (m.enraged ? 0.85 : 1);
     const r: Running = { a, t: 0, windup, total: 0, fired: false, target: t, aim: V(), from: m.position.clone(), dir: V(), tick: 0, hitSet: new Set(), travel: 0 };
     const d = m.position.distanceTo(t.position);
     if (a.kind === 'leap') r.travel = clamp(d / 28, 0.45, 1.1);
@@ -595,7 +595,7 @@ export class Monsters implements MonsterSystem, GameModule {
       if (r.decal) r.decal.u.uT.value = Math.min(1, r.t / (r.windup + r.travel));
       if (u <= r.travel + dt && r.travel > 0 && !r.hitSet.has(m)) this.active(m, r, u, dt);
     }
-    if (m.run && r.t >= r.total) { r.decal?.release(); m.run = null; this.release(m); m.gcd = this.range(0.5, 1.3) * (m.level < 10 ? 1.4 : 1) * (m.def.cost >= 4 ? 1.5 : 1); }
+    if (m.run && r.t >= r.total) { r.decal?.release(); m.run = null; this.release(m); m.gcd = this.range(0.3, 0.9) * (m.level < 10 ? 1.2 : 1) * (m.def.cost >= 4 ? 1.2 : 1); }
   }
 
   private active(m: Monster, r: Running, u: number, dt: number) {
@@ -786,7 +786,7 @@ export class Monsters implements MonsterSystem, GameModule {
     }
     const kx = m.knock.x, kz = m.knock.z;
     pos.x += (vel.x + kx) * dt; pos.z += (vel.z + kz) * dt; pos.y += vel.y * dt;
-    const decay = Math.exp(-(m.airborne && !flying ? 0.6 : 7) * dt); m.knock.x *= decay; m.knock.z *= decay;
+    const decay = Math.exp(-(m.airborne && !flying ? (m.alive ? 1.4 : 0.6) : 7) * dt); m.knock.x *= decay; m.knock.z *= decay;
     m.avoidT -= dt;
     if (!m.far || m.launched) {
       _c.set(pos.x, pos.y + 0.5, pos.z);

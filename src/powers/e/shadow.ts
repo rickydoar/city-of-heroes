@@ -10,6 +10,8 @@ interface State {
   landSpeed: number;
   palls: Pall[];
   nightUntil: number;
+  /** Healing allowance in level-1 health, refilled over time. */
+  thirst: number; thirstT: number;
   dots: Map<Entity, number>;
   hooks: {
     siphon: ((e: Entity | null, p: Vec3) => void)[];
@@ -34,7 +36,8 @@ const isNight = (k: K) => {
 };
 const target = (k: K, range: number) => {
   const a = k.aim(range);
-  const e = a.e && a.e.position.distanceTo(k.pos) <= range + a.e.radius ? a.e : k.nearest(a.p, 8) ?? k.nearest(k.pos, range * 0.6);
+  const reach = (x: Entity) => Math.hypot(x.position.x - k.pos.x, Math.max(0, x.position.y - k.pos.y, k.pos.y - x.position.y - x.height), x.position.z - k.pos.z) - x.radius;
+  const e = a.e && reach(a.e) <= range ? a.e : k.nearest(a.p, 8) ?? k.nearest(k.pos, range * 0.6);
   return { e, p: e ? center(e) : a.p, dir: e ? center(e).sub(k.chest()).normalize() : a.dir };
 };
 const spot = (k: K, range: number) => { const t = target(k, range); return t.e ? k.ground(t.e.position) : k.aimGround(range); };
@@ -42,6 +45,12 @@ const moveTarget = (k: K, e: BaseMoveEvent, r = 12) => e.targets.find((x) => x.a
 const front = (k: K, e: BaseMoveEvent, d = 2) => k.ground(k.pos.clone().addScaledVector(dirOf(k, e), d));
 
 function feed(k: K, amount: number) {
+  // Draining a crowd can't heal faster than about 3% of max health a second, with room for a burst.
+  const s = st(k);
+  s.thirst = Math.min(15, s.thirst + Math.max(0, k.now - s.thirstT) * 3); s.thirstT = k.now;
+  amount = Math.min(amount, s.thirst);
+  if (amount <= 0) return;
+  s.thirst -= amount;
   k.heal(amount);
   for (const h of st(k).hooks.drain) h(amount);
 }
@@ -58,6 +67,7 @@ function blind(k: K, e: Entity, dur: number, vis = true) {
   if (vis && e.alive) S.blindfold(k.fx, head(e), Math.min(3, e.height / 1.8), k.m);
 }
 function scare(k: K, e: Entity, dur: number) {
+  if (!k.cd('fear' + e.id, dur + 3)) return;
   k.status(e, 'fear', dur);
   if (e.alive) wisps(k.fx, head(e), 4 + k.m * 4, 0.35, SHADOW, 0.4, 2.5);
 }
@@ -177,17 +187,17 @@ const I = {
 // ---------- actives ----------
 const abilities = [
   ability({
-    id: 'shadow.siphon', name: 'Siphon', powerId: 'shadow', icon: I.siphon, kind: 'instant', cooldown: 0.6, energy: 0, range: 30, preferredSlot: 'primary', anim: 'castOne',
+    id: 'shadow.siphon', name: 'Siphon', powerId: 'shadow', icon: I.siphon, kind: 'instant', cooldown: 0.5, energy: 0, range: 40, preferredSlot: 'primary', anim: 'castOne',
     description: 'You lash out with a strand of shadow that drains life from the target and heals you.',
     cast(k) {
-      const { e, p, dir } = target(k, 30), hand = k.muzzle(1);
-      const end = e ? p : hand.clone().addScaledVector(dir, Math.min(30, hand.distanceTo(p)));
+      const { e, p, dir } = target(k, 40), hand = k.muzzle(1);
+      const end = e ? p : hand.clone().addScaledVector(dir, Math.min(40, hand.distanceTo(p)));
       S.lash(k.fx, hand, end, 0.16 * k.sc(0.8), 0.4, SHADOW, k.m);
       wisps(k.fx, hand, 3 + k.m * 4, 0.25, SHADOW, 0.2, 1);
       sfx(k.fx, 'shadow.drain', hand, 0.6, rnd(0.9, 1.1));
       if (e) {
         impact(k.fx, end, DRAIN, 0.3 + k.m * 0.4);
-        drink(k, e, 11, 2, 'shadow.siphon');
+        drink(k, e, 14, 1.5, 'shadow.siphon');
       } else {
         impact(k.fx, end, SHADOW, 0.3);
         k.wreckSoft(end, 1.2, 3, dir);
@@ -196,15 +206,15 @@ const abilities = [
     },
   }),
   ability({
-    id: 'shadow.grasp', name: 'Grasping Shadows', powerId: 'shadow', icon: I.grasp, cooldown: 9, energy: 20, range: 35, preferredSlot: 'slot1', anim: 'castGround',
+    id: 'shadow.grasp', name: 'Grasping Shadows', powerId: 'shadow', icon: I.grasp, cooldown: 9, energy: 20, range: 40, preferredSlot: 'slot1', anim: 'castGround',
     description: 'You send your shadow across the ground, where tendrils erupt and hold enemies in place.',
     cast(k) {
       k.use('graspN');
-      const c = spot(k, 35), r = 6 * k.sc(0.4), dur = 3.5;
+      const c = spot(k, 40), r = 6 * k.sc(0.4), dur = 3.5;
       S.seep(k.fx, k.pos, c, 0.8 * k.sc(0.6), 0.7);
       S.thicket(k.fx, c, r, 2.6 * k.sc(0.6), dur, k.m);
       feel(k.fx, c, 0.3, SHADOW); sfx(k.fx, 'shadow.grasp', c, 0.9, 0.8);
-      const foes = k.aoe(c, r, 16, { id: 'shadow.grasp', dest: 8 + k.m * 10 });
+      const foes = k.aoe(c, r, 26, { id: 'shadow.grasp', dest: 8 + k.m * 10 });
       foes.forEach((e, i) => bind(k, e, dur, i < 6));
       for (const h of st(k).hooks.grasp) h(c, r, dur, foes);
     },
@@ -247,7 +257,7 @@ const abilities = [
           if (i === 0 || i === 6) scare(k, e, 2.5);
           k.status(e, 'slow', 1, 0.5);
           if (!isBig(e)) k.pull(e, c, 5);
-          drink(k, e, 7, 0.6, id, false);
+          drink(k, e, 11, 0.5, id, false);
           if (j < 3 && i % 3 === 0) S.drain(k.fx, () => top, chestOf(e), 0.9, 0.4, k.m * 0.3);
           if (j < 3 && i % 3 === 1) S.snare(k.fx, e.position, Math.min(e.radius, 4), Math.min(e.height, 8) * 1.5, 1.2, 0.5, SHADOW, chestOf(e));
         });
@@ -261,7 +271,7 @@ const abilities = [
         k.after(0.5, () => {
           S.crush(k.fx, c, r * 0.8, k.m, SHADOW);
           feel(k.fx, c, 1, SHADOW, true);
-          k.aoe(c, r, 60, { id, tags: ['aoe', 'ultimate'], dest: 70, up: 8, kb: 6 });
+          k.aoe(c, r, 110, { id, tags: ['aoe', 'ultimate'], dest: 70, up: 8, kb: 6 });
         });
       });
     },
@@ -275,10 +285,10 @@ const hunger = branch('shadow', 'hunger', 0, [
       st(k).hooks.siphon.push((e, p) => {
         k.proc('forkedLash');
         const more = k.sorted(p, 12).filter((x) => x !== e).slice(0, 2);
-        for (const x of more) { S.lash(k.fx, p, center(x), 0.12 * k.sc(0.6), 0.4, SHADOW, k.m * 0.5); drink(k, x, 7, 1.5, 'shadow.forkedLash'); }
+        for (const x of more) { S.lash(k.fx, p, center(x), 0.12 * k.sc(0.6), 0.4, SHADOW, k.m * 0.5); drink(k, x, 8, 0.8, 'shadow.forkedLash'); }
         if (!more.length) {
           S.lash(k.fx, k.sock('handL'), p, 0.12, 0.4, DRAIN, k.m * 0.5);
-          if (e) drink(k, e, 5, 1, 'shadow.forkedLash', false);
+          if (e) drink(k, e, 5, 0.5, 'shadow.forkedLash', false);
         }
       });
     }],
@@ -296,14 +306,14 @@ const hunger = branch('shadow', 'hunger', 0, [
       st(k).hooks.siphon.push((e, p) => {
         k.proc('sapping');
         wisps(k.fx, p, 5 + k.m * 5, 0.4, DRAIN, 0.5, -1.5);
-        if (e) k.status(e, 'weaken', 5, 0.3);
+        if (e) k.status(e, 'weaken', 5, 0.2);
       });
     }],
     ['lastBreath', 'Last Breath', 'When you kill an enemy, your shadow drinks what life remains and restores health and energy.', (k) => {
       k.onKill((e) => {
         k.proc('lastBreath');
         const from = center(e);
-        feed(k, 8); k.energy(10);
+        feed(k, 6); k.energy(10);
         if (k.cd('lastBreathFx', 0.15)) { S.drain(k.fx, chestOf(k.pl), () => from, 0.7, 0.3, k.m); S.ink(k.fx, e.position, 1.5, 3, DRAIN); }
       });
     }],
@@ -313,11 +323,12 @@ const hunger = branch('shadow', 'hunger', 0, [
       let pool = 0;
       st(k).hooks.drain.push((n) => {
         k.proc('gorged');
-        pool = Math.min(30, pool + n * 0.8);
+        pool = Math.min(10, pool + n * 0.4);
         if (!k.cd('gorged', 1)) return;
-        k.buff('shield', 6, pool);
+        const room = 15 - (k.pl.statuses.get('shield')?.magnitude ?? 0) / k.rt.dmg(1);
+        if (room > 0) k.buff('shield', 6, Math.min(pool, room));
         S.coil(k.fx, () => k.pos, 0.6, 1.8, 1.2, DRAIN, 1 + Math.round(k.m));
-        pool *= 0.5;
+        pool = 0;
       });
     }],
     ['desperate', 'Desperate Thirst', 'When you fall below 30% health, strands of shadow burst from you and drain every enemy nearby.', (k) => {
@@ -327,7 +338,7 @@ const hunger = branch('shadow', 'hunger', 0, [
         const r = 14 * k.sc(0.4);
         implode(k.fx, k.chest(), 6, DRAIN, 0.6); S.ink(k.fx, k.pos, 5, 3, DRAIN);
         k.sorted(k.pos, r).slice(0, 8).forEach((e, i) => drink(k, e, 18, 6, 'shadow.desperate', i < 6, true));
-        feed(k, 10);
+        k.heal(10);
         k.ctx.render?.fx?.tint(0x300810, 0.3, 1);
       });
     }],
@@ -359,7 +370,7 @@ const hunger = branch('shadow', 'hunger', 0, [
       const foes = k.sorted(k.pos, 16).slice(0, 2);
       if (!foes.length) return;
       k.proc('creepingHunger');
-      for (const e of foes) { S.seep(k.fx, k.pos, e.position, 0.4, 0.8, DRAIN); drink(k, e, 7, 2, 'shadow.creepingHunger', true, true); }
+      for (const e of foes) { S.seep(k.fx, k.pos, e.position, 0.4, 0.8, DRAIN); drink(k, e, 12, 1.5, 'shadow.creepingHunger', true, true); }
     });
   }]],
   [['famine', 'Great Famine', 'Casting Siphon unleashes a vast hunger around you for eight seconds. Dozens of strands drain every enemy in reach and leave them exposed.', (k) => {
@@ -376,7 +387,7 @@ const hunger = branch('shadow', 'hunger', 0, [
         if (i % 3 === 0) { S.roll(k.fx, k.pos, r * 0.6, 14, DRAIN); S.ink(k.fx, k.pos, r * 0.6, 3, DRAIN); }
         k.sorted(k.pos, r).slice(0, 12).forEach((e, j) => {
           k.status(e, 'vulnerable', 2, 0.25);
-          drink(k, e, 5, 0.8, 'shadow.famine', false, true);
+          drink(k, e, 9, 0.5, 'shadow.famine', false, true);
           if (j < 6 && (i + j) % 2 === 0) S.drain(k.fx, me, chestOf(e), 1.4, 0.3, 0.5);
         });
       });
@@ -412,7 +423,7 @@ const grasp = branch('shadow', 'grasp', 2, [
       st(k).hooks.grasp.push((c, r, dur) => {
         k.proc('constrict');
         k.zone(c, r, dur, 0.5, (foes, i) => foes.forEach((e, j) => {
-          k.hit(e, 4, { id: 'shadow.constrict', tags: ['proc', 'dot'], status: ['vulnerable', 1.5, 0.2] });
+          k.hit(e, 6, { id: 'shadow.constrict', tags: ['proc', 'dot'], status: ['vulnerable', 1.5, 0.2] });
           if (j < 4 && i % 2) impact(k.fx, center(e), SHADOW, 0.25);
         }));
       });
@@ -439,7 +450,7 @@ const grasp = branch('shadow', 'grasp', 2, [
       st(k).hooks.grasp.push((c, r) => {
         k.proc('crushingGrip');
         k.props(c, r + 12, 4000).slice(0, 4).forEach((x, i) => hoist(k, x, () => up(c, 0.5), i * 0.1));
-        k.after(1, () => { S.crush(k.fx, c, r * 0.6, k.m); k.aoe(c, r, 16, { id: 'shadow.crushingGrip', dest: 25, tags: ['proc', 'aoe'] }); });
+        k.after(1, () => { S.crush(k.fx, c, r * 0.6, k.m); k.aoe(c, r, 24, { id: 'shadow.crushingGrip', dest: 25, tags: ['proc', 'aoe'] }); });
       });
     }],
     ['reel', 'Reeling Punch', 'Your punches throw out a tendril that snags an enemy out of reach and drags it to you.', (k) => {
@@ -480,7 +491,7 @@ const grasp = branch('shadow', 'grasp', 2, [
       const d = flat(c.clone().sub(k.pos));
       let next = 0;
       k.wave(c, d, 22, 30, 3.5, (e) => {
-        k.hit(e, 22, { id: 'shadow.rending', tags: PROC, up: isBig(e) ? 0 : 12, kb: isBig(e) ? 0 : 4, status: ['stun', 1.2] });
+        k.hit(e, 34, { id: 'shadow.rending', tags: PROC, up: isBig(e) ? 0 : 12, kb: isBig(e) ? 0 : 4, status: ['stun', 1.2] });
       }, (p, dist) => {
         if (dist < next) return;
         next += 3;
@@ -506,12 +517,12 @@ const grasp = branch('shadow', 'grasp', 2, [
         if (i % 2) tendril(k.fx, b.clone().lerp(c, rnd(0.3, 0.6)), rnd(7, 11) * k.sc(0.3), 0.5 * k.sc(0.3), SHADOW, 2, { delay: rnd(0.1, 0.5) });
       }
       feel(k.fx, c, 0.8, SHADOW, true); sfx(k.fx, 'shadow.ultimate', c, 1, 0.5);
-      k.sorted(c, r).slice(0, 10).forEach((e) => slam(k, e, 8, 35, 'shadow.colossus', c.clone().add(v3(rnd(-2, 2), 0, rnd(-2, 2)))));
+      k.sorted(c, r).slice(0, 10).forEach((e) => slam(k, e, 8, 45, 'shadow.colossus', c.clone().add(v3(rnd(-2, 2), 0, rnd(-2, 2)))));
       k.props(c, r + 10, 15000, true).slice(0, 6).forEach((x, i) => hoist(k, x, () => up(c, 1), i * 0.05));
       k.after(1, () => {
         S.crush(k.fx, c, r * 0.8, k.m);
         feel(k.fx, c, 1, SHADOW, true);
-        k.aoe(c, r, 45, { id: 'shadow.colossus', dest: 85, tags: ['proc', 'aoe'], kb: 10, up: 6 });
+        k.aoe(c, r, 60, { id: 'shadow.colossus', dest: 85, tags: ['proc', 'aoe'], kb: 10, up: 6 });
       });
     });
   }, { capstone: true }]],
@@ -535,7 +546,7 @@ const dread = branch('shadow', 'dread', 4, [
       st(k).hooks.pall.push((z, dur) => {
         k.proc('smother');
         k.every(dur, 0.5, (i) => k.foes(z.c, z.r).forEach((e, j) => {
-          k.hit(e, 3.5, { id: 'shadow.smother', tags: ['proc', 'dot'], status: ['weaken', 1.5, 0.25] });
+          k.hit(e, 5, { id: 'shadow.smother', tags: ['proc', 'dot'], status: ['weaken', 1.5, 0.2] });
           if (j < 3 && i % 3 === 0) S.coil(k.fx, () => e.position, Math.min(e.radius, 3) + 0.2, Math.min(e.height, 6), 1.4, SHADOW, 1);
         }));
       });
@@ -559,7 +570,7 @@ const dread = branch('shadow', 'dread', 4, [
     }],
     ['startle', 'Startling Burst', 'When you are hit, shadow bursts off your body and sends your attacker and nearby enemies fleeing.', (k) => {
       k.onHurt((src) => {
-        if (!k.cd('startle', 6)) return;
+        if (!k.cd('startle', 10)) return;
         k.proc('startle');
         impact(k.fx, k.chest(), SHADOW, 1); S.roll(k.fx, k.pos, 6, 12);
         const set = new Set(k.foes(k.pos, 8));
@@ -619,7 +630,7 @@ const dread = branch('shadow', 'dread', 4, [
           k.status(e, 'vulnerable', 1.5, 0.25);
           if (j < 4) {
             S.lash(k.fx, hand, center(e), 0.6, 0.5, SHADOW, k.m);
-            k.hit(e, 14, { id: 'shadow.dreadTitan', tags: PROC });
+            k.hit(e, 18, { id: 'shadow.dreadTitan', tags: PROC });
             if (j === 0) { const g = k.ground(e.position); S.crush(k.fx, g, 4, k.m, SHADOW, i % 2 === 1); k.wreckSoft(g, 6, 40); }
           }
         });
@@ -770,14 +781,14 @@ export const shadow: PowerDef = {
   baseAbility: 'shadow.siphon', abilities, talents: T.talents,
   install(rt) {
     const k = makeK(rt, SHADOW, 'shadow', 'shadow');
-    const s: State = { veils: new Map(), landSpeed: 0, palls: [], nightUntil: 0, dots: new Map(), hooks: { siphon: [], grasp: [], pall: [], drain: [] } };
+    const s: State = { veils: new Map(), landSpeed: 0, palls: [], nightUntil: 0, thirst: 15, thirstT: 0, dots: new Map(), hooks: { siphon: [], grasp: [], pall: [], drain: [] } };
     rt.state.sh = s;
     k.on(k.ctx.events.on('player:landed', (e) => { s.landSpeed = e.speed; }));
     k.on(() => { if (s.veils.size) { s.veils.clear(); k.pl.avatar?.setOpacity(1); } });
     k.onMove('melee', (e) => {
       const t = e.targets[0];
       if (!t) return;
-      feed(k, 1.5 * Math.min(3, e.targets.length));
+      feed(k, 1 * Math.min(3, e.targets.length));
       const from = center(t);
       S.drain(k.fx, chestOf(k.pl), () => from, 0.35, 0.1, 0);
     });

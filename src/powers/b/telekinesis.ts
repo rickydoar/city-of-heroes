@@ -255,7 +255,7 @@ export const telekinesis = tree({
     k.stats((s) => {
       s.grabRange = Math.max(s.grabRange, k.lv(25, 60)); s.maxLiftMass = Math.max(s.maxLiftMass, 400);
       s.canGrabEnemies = true; s.maxGrabEnemyMass = Math.max(s.maxGrabEnemyMass, 200);
-      s.meleeRange = Math.max(s.meleeRange, k.lv(7, 14)); s.meleeArc = Math.max(s.meleeArc, 0.5); s.meleeType = 'force'; s.meleeKnockback *= 1.8; s.throwSpeed *= 1.3;
+      s.meleeRange = Math.max(s.meleeRange, k.lv(7, 14)); s.meleeArc = Math.max(s.meleeArc, 0.5); s.meleeType = 'force'; s.meleeDamage *= 1.15; s.meleeKnockback *= 1.3; s.throwSpeed *= 1.3; s.throwDamage *= 1.25;
       s.meleeDestruction = Math.max(s.meleeDestruction, 3 + k.m * 12);
     });
     k.anim_((m) => (m === 'punch' ? 'castOne' : m === 'kick' || m === 'finisher' ? 'castTwo' : m === 'grab' ? 'castOne' : null));
