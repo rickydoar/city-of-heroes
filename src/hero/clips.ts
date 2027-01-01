@@ -39,7 +39,7 @@ export function buildClips(mo: Record<string, Clip>): Record<string, Clip> {
     bendLook(p, 0, sin(t * 0.45) * 6);
     for (let s = 0; s < 2; s++) flex(p, FORE[s], sin(t * 0.9 + s * 2) * 3);
   });
-  use('guard', 'guard', { fist: 1 });
+  use('guard', 'guard', { fist: 1, mod: (p, t) => breathe(p, t * 2, 1.2) });
   for (const n of ['walk', 'jog', 'run', 'sprint']) use(n, n, { fist: n === 'walk' ? 0.25 : 0.7 });
   use('crouch', 'crouch');
   use('jump', 'jump', { mask: 'full', mod: (p, t, u) => { swing(p, THIGH[0], 0, 45 * u); flex(p, SHIN[0], -70 * u); flex(p, SHIN[1], -25 * u); } });
@@ -83,13 +83,21 @@ export function buildClips(mo: Record<string, Clip>): Record<string, Clip> {
   K('flyFast', 3, [[0, { hips: [82, 0, -6], torso: [-10, -8, 0], look: [-62, 6, 0], armR: [172, 8, 0], elbowR: 4, fistR: 1, armL: [-8, 10, 0], elbowL: 8, fistL: 0.9, legL: [-2, 2, 0], kneeL: 10, legR: [0, 2, 0], kneeR: 3, foot: -60, glow: 0.5 }]], { loop: true, mask: 'full', mod: flyMod(1.6) });
 
   // ---------- melee (captured) ----------
-  const melee = { fist: 1, fadeIn: 0.06, fadeOut: 0.18, glow: 0.25 };
-  const punchy = (amt: number) => (p: Pose, _t: number, u: number) => { // extra drive through the strike
-    const k = Math.exp(-(((u - 0.33) / 0.14) ** 2));
-    bendTorso(p, 8 * k * amt); p[S.pz] -= 0.08 * k * amt; p[S.glow] = 0.2 + 0.6 * k;
+  const melee = { fist: 1, fadeIn: 0.05, fadeOut: 0.16, glow: 0.25, strike: true };
+  // rises into the impact, holds through the follow-through, then eases out
+  const drive = (u: number, h: number) => { const k = u < h ? u / h : Math.max(0, 1 - Math.max(0, u - h - 0.2) / (0.8 - h)); return k * k * (3 - 2 * k); };
+  const punchy = (h: number, amt: number, turn: number) => (p: Pose, _t: number, u: number) => { // extra drive through the strike
+    const k = drive(u, h);
+    bendTorso(p, 10 * k * amt, turn * k); bendLook(p, -8 * k * amt, -turn * k * 0.8);
+    p[S.pz] -= 0.07 * k * amt; p[S.glow] = 0.2 + 0.6 * k;
   };
-  for (const n of ['punch', 'punchAlt', 'punch3', 'punch4', 'hook', 'uppercut']) use(n, n, { ...melee, mod: punchy(n === 'uppercut' ? 0.5 : 1) });
-  for (const n of ['kick', 'kick2', 'kickRound', 'kickSide', 'kickSpin', 'kickTornado', 'kickAir', 'kickFly']) use(n, n, { ...melee, mask: 'full', fadeIn: 0.07, mod: (p, _t, u) => { p[S.glow] = 0.2 + 0.7 * Math.exp(-(((u - 0.4) / 0.15) ** 2)); } });
+  for (const n of ['punch', 'punchAlt', 'punch3', 'punch4', 'hook', 'uppercut']) {
+    use(n, n, { ...melee, mod: punchy(mo[n].hit ?? 0.3, n === 'uppercut' ? 0.3 : n === 'punchAlt' ? 0.7 : 1, n === 'punch' ? 8 : 0) });
+  }
+  for (const n of ['kick', 'kick2', 'kickRound', 'kickSide', 'kickSpin', 'kickTornado', 'kickAir', 'kickFly']) {
+    const h = mo[n].hit ?? 0.35;
+    use(n, n, { ...melee, mask: 'full', fadeIn: 0.06, mod: (p, _t, u) => { p[S.glow] = 0.2 + 0.7 * drive(u, h); } });
+  }
 
   // ---------- strength moves ----------
   K('slam', 0.95, [

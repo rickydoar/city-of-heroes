@@ -251,7 +251,7 @@ bW = np.zeros((len(bv), len(order)))
 ballz = HEADS[BI['ball_l'], 2]
 tb = ss(ballz - 0.03, ballz + 0.03, bv[:, 2]); tc = ss(0.09, 0.17, bv[:, 1]) * 0.8
 bW[:, BI['ball_l']] = tb; bW[:, BI['calf_l']] = tc * (1 - tb); bW[:, BI['foot_l']] = (1 - tb) * (1 - tc)
-mir = [BI[n[:-2] + '_r'] if n.endswith('_l') else i for i, n in enumerate(order)]
+mir = [BI[n[:-2] + '_l'] if n.endswith('_r') else i for i, n in enumerate(order)]  # right bones take the left weights
 add_mesh('boots', 'boot', 'hero', np.r_[bv, bv * [-1, 1, 1]], np.r_[bn, bn * [-1, 1, 1]], np.r_[buv, buv], np.r_[bW, bW[:, mir]], np.r_[bt, bt[:, ::-1] + len(bv)])
 
 # ---------- write ----------

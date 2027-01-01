@@ -12,6 +12,8 @@ export interface Clip {
   holdAt?: number;
   fadeIn?: number; fadeOut?: number;
   hit?: number; limb?: Limb;
+  /** Melee strike: keeps its full body through the controller's lunge. */
+  strike?: boolean;
   speed?: number;
   fist?: number | [number, number];
   spread?: number;

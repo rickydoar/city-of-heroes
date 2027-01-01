@@ -1,5 +1,5 @@
 """Load CMU BVH and Rocketbox clips and retarget them to canonical rotations."""
-import os, re
+import json, os, re, struct
 import numpy as np
 from scipy.spatial.transform import Rotation as Rot, Slerp
 from scipy.ndimage import gaussian_filter1d
@@ -147,3 +147,48 @@ def yaw_of(m):
 
 
 def roty(a): return Rot.from_euler('y', a).as_matrix()
+
+
+_glb = {}
+def load_glb(path, clip, fps=30):
+    """Sample one clip of a skeleton-only glTF (Bip01 rig, +Z forward)."""
+    if path not in _glb:
+        b = open(path, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]
+        _glb[path] = (json.loads(b[20:20 + n]), b[28 + n:])
+    j, buf = _glb[path]
+    def acc(i):
+        a = j['accessors'][i]; v = j['bufferViews'][a['bufferView']]
+        k = {'SCALAR': 1, 'VEC3': 3, 'VEC4': 4}[a['type']]
+        return np.frombuffer(buf, '<f4', a['count'] * k, v.get('byteOffset', 0) + a.get('byteOffset', 0)).reshape(-1, k).astype(float)
+    nodes = j['nodes']; N = len(nodes)
+    par = [-1] * N
+    for i, nd in enumerate(nodes):
+        for c in nd.get('children', []): par[c] = i
+    order = []
+    def visit(i):
+        order.append(i)
+        for c in nodes[i].get('children', []): visit(c)
+    for r in j['scenes'][0]['nodes']: visit(r)
+    T0 = np.array([nd.get('translation', [0, 0, 0]) for nd in nodes], float)
+    R0 = Rot.from_quat([nd.get('rotation', [0, 0, 0, 1]) for nd in nodes]).as_matrix()
+    S0 = np.array([nd.get('scale', [1, 1, 1])[0] for nd in nodes], float)
+    def world(Tr, Rr):
+        P = np.zeros_like(Tr); R = np.zeros_like(Rr); S = np.ones(N)
+        for i in order:
+            p = par[i]
+            if p < 0: P[:, i], R[:, i], S[i] = Tr[:, i], Rr[:, i], S0[i]
+            else:
+                P[:, i] = P[:, p] + np.einsum('fij,fj->fi', R[:, p], Tr[:, i] * S[p]); R[:, i] = R[:, p] @ Rr[:, i]; S[i] = S[p] * S0[i]
+        return P @ FLIP.T, FLIP @ R @ FLIP
+    an = next(a for a in j['animations'] if a['name'] == clip)
+    dur = max(acc(s['input'])[-1, 0] for s in an['samplers'])
+    ts = np.linspace(0, dur, max(2, int(round(dur * fps)) + 1)); F = len(ts)
+    Tr = np.repeat(T0[None], F, 0); Rr = np.repeat(R0[None], F, 0)
+    for ch in an['channels']:
+        s = an['samplers'][ch['sampler']]; t = acc(s['input'])[:, 0]; v = acc(s['output'])
+        i, kind = ch['target']['node'], ch['target']['path']
+        t, u = np.unique(t, return_index=True); v = v[u]
+        if kind == 'translation': Tr[:, i] = np.stack([np.interp(ts, t, v[:, k]) for k in range(3)], 1)
+        elif kind == 'rotation': Rr[:, i] = Slerp(t, Rot.from_quat(v))(np.clip(ts, t[0], t[-1])).as_matrix() if len(t) > 1 else Rot.from_quat(v[0]).as_matrix()
+    P, R = world(Tr, Rr); rp, rr = world(T0[None], R0[None])
+    return Src([nd.get('name', '') for nd in nodes], P, R, rp[0], rr[0], (F - 1) / dur, 'rb')

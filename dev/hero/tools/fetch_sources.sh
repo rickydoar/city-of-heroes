@@ -28,4 +28,4 @@ for p in body head; do for k in color normal specular; do get "$RB/Avatars/Adult
 for a in all_animations_max_motextr_static/m_crouch_idle.max.fbx all_animations_max_motextr_static/m_idle_neutral_01.max.fbx all_animations_max_motextr_xy/m_run_fast_01.max.fbx all_animations_max_motextr_xy/m_run_neutral.max.fbx all_animations_max_motextr_xy/m_run_slow_01.max.fbx all_animations_max_motextr_xy/m_walk_neutral.max.fbx ; do get "$RB/Animations/$a" "rbd/$(basename "$a")"; done
 [ -s rbx/Male_Adult_12.npz ] || blender -b --python "$HERE/blender_extract.py" -- "$S/rbx" "$S"/rbd/*.fbx
 
-for c in 115_06 124_01 126_10 127_23 13_17 135_04 135_07 135_11 137_40 140_08 14_01 141_05 143_20 144_05 144_20 144_21 16_03 17_10 75_16 77_09 79_01 79_93 79_94 82_06 87_01 90_05 90_18 ; do get "$RAW/una-dinosauria/cmu-mocap/master/data/$(printf %03d "${c%_*}")/$c.bvh" "bvh/$c.bvh"; done
+for c in 115_06 124_01 126_10 127_23 13_17 135_04 135_07 135_11 137_40 140_08 14_01 141_05 143_20 144_05 16_03 17_10 75_16 77_09 79_01 79_93 79_94 82_06 87_01 90_05 90_18 ; do get "$RAW/una-dinosauria/cmu-mocap/master/data/$(printf %03d "${c%_*}")/$c.bvh" "bvh/$c.bvh"; done

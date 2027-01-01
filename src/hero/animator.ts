@@ -50,10 +50,10 @@ export function resolveAnim(name: string, clips: Record<string, Clip>, fallback:
 }
 
 const VARIANTS: Record<string, string[]> = {
-  punch: ['punch', 'punch3', 'hook', 'punch4'], kick: ['kick', 'kickRound', 'kick2', 'kickSide'], kickSpin: ['kickSpin', 'kickTornado'], hit: ['hit', 'hit2'], throw: ['throw', 'throw2'],
+  punch: ['punch', 'hook', 'punch3', 'punch4'], kick: ['kickRound', 'kick', 'kickSide', 'kick2'], kickSpin: ['kickSpin', 'kickTornado'], hit: ['hit', 'hit2'], throw: ['throw', 'throw2'],
 };
 
-interface Action { clip: Clip; req: string; t: number; rate: number; pre?: number; hold: boolean; w: number; out: boolean; hitDone: boolean; lower: number; fromLoco?: boolean; endAt?: number; air?: boolean; airT?: number }
+interface Action { clip: Clip; req: string; t: number; rate: number; pre?: number; hold: boolean; w: number; out: boolean; hitDone: boolean; lower: number; fromLoco?: boolean; endAt?: number; air?: boolean; airT?: number; age?: number }
 export interface HeldInfo { pos: THREE.Vector3; radius: number; mass: number; entity?: boolean; far?: boolean }
 const MELEE = /^(punch|hook|uppercut|kick|slam|stomp|clap|chop)/;
 
@@ -170,10 +170,12 @@ export class Animator {
       if (released) t = Math.max(0, hitT - 0.06 * rate); // the object has already left the hands
       else if (timed && MELEE.test(n)) {
         // controllers resolve melee about a quarter of the way through the swing
-        const want = o.duration! * 0.28;
-        pre = THREE.MathUtils.clamp(hitT / want, rate, 5 * Math.max(1, o.speed ?? 1));
+        const want = o.duration! * 0.28, sp = Math.max(1, o.speed ?? 1);
+        pre = THREE.MathUtils.clamp(hitT / want, rate, 5 * sp);
         t = Math.max(0, hitT - want * pre) * 0.8;
-        rate = THREE.MathUtils.clamp((clip.dur - hitT) / (o.duration! - want), 0.6, 3 * Math.max(1, o.speed ?? 1));
+        // let the follow-through outlast very short swings so the pose reads; the next strike cuts it
+        const tail = clip.strike ? Math.max(o.duration! - want, 0.36 / sp) : o.duration! - want;
+        rate = THREE.MathUtils.clamp((clip.dur - hitT) / tail, 0.6, 3 * sp);
       } else if (/^cast(One|Two|Forward)/.test(n)) pre = Math.max(rate, hitT / 0.12); // projectiles spawn on activation
     }
     const a: Action = { clip, req: name, t, rate, pre, hold, w: 0, out: false, hitDone: false, lower: 1 };
@@ -204,6 +206,7 @@ export class Animator {
     if (c.mask === 'upper') return 0;
     if (this.airborne) return c.name === 'dead' || c.name === 'kickAir' || c.name === 'slam' || c.name === 'dash' || c.name === 'mantle' ? 1 : 0;
     if (c.mask === 'full') return 1;
+    if (c.strike && (this.action?.clip !== c || (this.action.age ?? 0) < 0.3)) return 1;
     return 1 - sstep(0.8, 2.5, this.speed);
   }
 
@@ -291,6 +294,7 @@ export class Animator {
       const c = a.clip;
       if (a.air && !this.airborne) a.air = false;
       a.t += dt * (a.pre && !a.hitDone ? a.pre : a.rate);
+      a.age = (a.age ?? 0) + dt;
       if (a.air) { a.t = Math.min(a.t, 0.34 * c.dur); if ((a.airT = (a.airT ?? 0) + dt) > 3) a.air = false; }
       const stopAt = a.hold && !c.loop ? (c.holdAt ?? (c.hit !== undefined ? Math.min(1, c.hit + 0.2) : 1)) * c.dur : Infinity;
       const t = Math.min(a.t, stopAt);
@@ -304,7 +308,7 @@ export class Animator {
       if (a.out) a.w -= dt / fo; else a.w = Math.min(1, a.w + dt / (c.fadeIn ?? 0.12));
       a.lower = damp(a.lower, this.lowerFor(c), 10, dt);
       evalClip(c, c.loop ? t : Math.min(t, c.dur), this.act);
-      if (this.xfade < 1) { this.xfade = Math.min(1, this.xfade + dt / Math.max(0.08, c.fadeIn ?? 0.12)); mixPose(this.actOut, this.actPrev, this.act, sstep(0, 1, this.xfade)); }
+      if (this.xfade < 1) { this.xfade = Math.min(1, this.xfade + dt / (c.strike ? 0.06 : Math.max(0.08, c.fadeIn ?? 0.12))); mixPose(this.actOut, this.actPrev, this.act, sstep(0, 1, this.xfade)); }
       else this.actOut.set(this.act);
       if (a.w <= 0 && a.out) this.action = null;
       else {
